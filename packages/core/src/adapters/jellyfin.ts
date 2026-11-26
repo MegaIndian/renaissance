@@ -100,6 +100,11 @@ export interface JellyfinAdapterOptions {
    * first note does not wait for megabytes of cover art. Absent: Jellyfin's own stream.
    */
   flacProxy?: string;
+  /**
+   * The containers this device plays directly, in the universal endpoint's `Container` syntax;
+   * anything else is transcoded to mp3. Defaults to `UNIVERSAL_CONTAINERS` (what browsers play).
+   */
+  containers?: string;
 }
 
 export interface RequestTimeouts {
@@ -949,7 +954,7 @@ export class JellyfinAdapter implements ServerAdapter {
       UserId: session.userId,
       DeviceId: this.options.deviceId,
       ApiKey: session.token,
-      Container: UNIVERSAL_CONTAINERS,
+      Container: this.options.containers ?? UNIVERSAL_CONTAINERS,
       TranscodingContainer: 'mp3',
       TranscodingProtocol: 'http',
       AudioCodec: 'mp3',
