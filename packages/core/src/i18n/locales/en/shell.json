@@ -72,7 +72,8 @@
     "favorites": "Favourites",
     "primary": "Navigation",
     "back": "Back",
-    "discover": "Discover"
+    "discover": "Discover",
+    "history": "History"
   },
   "player": {
     "play": "Play",

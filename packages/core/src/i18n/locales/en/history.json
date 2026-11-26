@@ -1,0 +1,26 @@
+{
+  "history": {
+    "title": "History",
+    "filter": "Show",
+    "filterAll": "All",
+    "filterSkipped": "Skipped",
+    "filterCompleted": "Completed",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "skipped": "Skipped",
+    "completed": "Completed",
+    "empty": "Nothing played yet",
+    "emptyBody": "Songs you play on this device show up here, grouped by day.",
+    "emptyFiltered": "No plays match this filter.",
+    "off": "History is off",
+    "offBody": "New plays are not being kept. Turn it on in Settings.",
+    "openSettings": "Open Settings",
+    "showMore": "Show more",
+    "playAgain": "Play again",
+    "playsCount_one": "{{count, number}} play",
+    "playsCount_other": "{{count, number}} plays",
+    "cleared_one": "Cleared {{count, number}} play from history",
+    "cleared_other": "Cleared {{count, number}} plays from history",
+    "notSaved": "History could not be saved in this browser; it lasts until you close the tab."
+  }
+}

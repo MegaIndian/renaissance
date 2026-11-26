@@ -1,0 +1,26 @@
+{
+  "history": {
+    "title": "ઇતિહાસ",
+    "filter": "બતાવો",
+    "filterAll": "બધાં",
+    "filterSkipped": "છોડેલાં",
+    "filterCompleted": "પૂરાં સાંભળેલાં",
+    "today": "આજે",
+    "yesterday": "ગઈકાલે",
+    "skipped": "છોડ્યું",
+    "completed": "પૂરું સાંભળ્યું",
+    "empty": "હજી કંઈ વગાડ્યું નથી",
+    "emptyBody": "આ ઉપકરણ પર તમે વગાડેલાં ગીતો અહીં દિવસ પ્રમાણે દેખાશે.",
+    "emptyFiltered": "આ પસંદગીમાં કોઈ ગીત નથી.",
+    "off": "ઇતિહાસ બંધ છે",
+    "offBody": "નવાં વગાડેલાં ગીતો સચવાતાં નથી. સેટિંગ્સમાં તેને ચાલુ કરો.",
+    "openSettings": "સેટિંગ્સ ખોલો",
+    "showMore": "વધુ બતાવો",
+    "playAgain": "ફરી વગાડો",
+    "playsCount_one": "{{count, number}} વખત વગાડ્યું",
+    "playsCount_other": "{{count, number}} વખત વગાડ્યું",
+    "cleared_one": "ઇતિહાસમાંથી {{count, number}} ગીત કાઢી નાખ્યું",
+    "cleared_other": "ઇતિહાસમાંથી {{count, number}} ગીતો કાઢી નાખ્યાં",
+    "notSaved": "આ બ્રાઉઝરમાં ઇતિહાસ સાચવી શકાયો નહીં; ટૅબ બંધ કરો ત્યાં સુધી જ રહેશે."
+  }
+}

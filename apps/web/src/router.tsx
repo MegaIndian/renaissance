@@ -57,6 +57,13 @@ export const routes: RouteObject[] = [
         ),
       },
       {
+        path: 'history',
+        lazy: lazyRoute(
+          withStrings(() => import('./routes/History'), ['history', 'library', 'tracks']),
+          (m) => m.History,
+        ),
+      },
+      {
         path: 'search',
         lazy: lazyRoute(
           withStrings(() => import('./routes/Search'), ['search', 'library', 'tracks']),
@@ -80,7 +87,7 @@ export const routes: RouteObject[] = [
       {
         path: 'settings',
         lazy: lazyRoute(
-          withStrings(() => import('./routes/Settings'), ['settings']),
+          withStrings(() => import('./routes/Settings'), ['settings', 'history']),
           (m) => m.Settings,
         ),
       },
