@@ -26,14 +26,7 @@ import { useCatalogue } from '../lib/useCatalogue';
 import { useStoreValue } from '../lib/useStore';
 import { shortcutKey } from '../lib/platform';
 import { Artwork, colorIndex } from './Artwork';
-import {
-  PreviewButton,
-  RemoteArt,
-  RowGlyph,
-  rowHeading,
-  rowSubtitle,
-  stopPreview,
-} from './CatalogueRow';
+import { PreviewButton, RemoteArt, RowGlyph, rowHeading, rowSubtitle } from './CatalogueRow';
 import { Icon } from './Icon';
 import { focusRing, focusWithin } from './focus';
 
@@ -131,10 +124,8 @@ export function AskBar({
     };
   }, [open]);
 
-  // A preview stops when the panel closes.
-  useEffect(() => {
-    if (!open) stopPreview();
-  }, [open]);
+  // A preview keeps playing when the panel closes: after an add it is what plays while the song
+  // downloads, and it stops by itself (30 seconds) or when the full song is Ready.
 
   // Kinds ordered by their best match, so "Artist 499" lists that artist first, not the songs
   // whose titles merely contain 499.

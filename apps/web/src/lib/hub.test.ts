@@ -17,12 +17,15 @@ import {
   requestsStore,
   rowStatus,
   rowStatusText,
+  findLibraryTrack,
   setHubForTests,
   startHub,
 } from './hub';
 import type { CatalogueRow } from './hub';
 import { i18n } from './i18n';
+import * as actions from './actions';
 import * as library from './library';
+import { track } from '../test/fakes';
 import { sessionStore } from './session';
 import { toastStore } from './toast';
 
@@ -347,5 +350,55 @@ describe('following the session', () => {
     await vi.waitFor(() => expect(hubStore.get().status).toBe('unreachable'));
     again();
     fetchMock.mockRestore();
+  });
+});
+
+describe('a tap on + ends with the song playing', () => {
+  const inLibrary = (tracks: ReturnType<typeof track>[]) =>
+    library.libraryStore.set((s) => ({ ...s, snapshot: { ...s.snapshot, tracks } }));
+
+  it('matches a library song to the request without "(feat. …)", the newest first', () => {
+    inLibrary([
+      track('old', {
+        title: 'Crazy in Love',
+        artistName: 'Beyoncé',
+        dateAdded: '2025-01-01T00:00:00Z',
+      }),
+      track('new', {
+        title: 'Crazy In Love (feat. JAŸ-Z)',
+        artistName: 'Beyoncé',
+        dateAdded: '2026-12-05T20:52:00Z',
+      }),
+      track('other', { title: 'Crazy in Love', artistName: 'Kylie' }),
+    ]);
+    expect(findLibraryTrack('Crazy in Love', 'Beyoncé feat. Jay-Z')?.id).toBe('new');
+    expect(findLibraryTrack('Halo', 'Beyoncé')).toBeUndefined();
+    inLibrary([]);
+  });
+
+  it('plays the asked-for song when Ready, and only a song this tab asked for', async () => {
+    const refresh = vi.spyOn(library, 'refreshLibrary').mockResolvedValue();
+    const playNow = vi.spyOn(actions, 'playNow').mockImplementation(() => {});
+    inLibrary([track('jf-fireman', { title: 'Fireman', artistName: 'Lil Wayne' })]);
+    const hub = fakeHub();
+    setHubForTests(hub.client);
+    const state = await addRow(song, t);
+    if (state.kind !== 'requested') throw new Error('not requested');
+    const mine = { ...request(), id: state.requestId, status: 'ready' as const };
+    applyEvent({ type: 'ready', request: mine }, t);
+    await vi.waitFor(() => expect(playNow).toHaveBeenCalledTimes(1));
+    expect(playNow.mock.calls[0]![0].map((x) => x.id)).toEqual(['jf-fireman']);
+    applyEvent(
+      {
+        type: 'ready',
+        request: { ...request(), id: '55555555-5555-4555-8555-555555555555', status: 'ready' },
+      },
+      t,
+    );
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    expect(playNow).toHaveBeenCalledTimes(1);
+    inLibrary([]);
+    playNow.mockRestore();
+    refresh.mockRestore();
   });
 });

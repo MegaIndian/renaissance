@@ -6,6 +6,7 @@
  * Lidarr or slskd: only these words.
  */
 import { HubClientError, createHubClient, createStore, normalize } from '@renaissance/core';
+import type { Track } from '@renaissance/core';
 import type {
   CatalogueAlbum,
   CatalogueSearch,
@@ -17,7 +18,10 @@ import type {
 } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 
-import { refreshLibrary } from './library';
+import { playNext, playNow } from './actions';
+import { libraryStore, refreshLibrary } from './library';
+import { getPlayer } from './player';
+import { startPreview, stopPreview } from './preview';
 import { swallow } from './log';
 import { sessionStore } from './session';
 import type { SessionState } from './session';
@@ -208,6 +212,56 @@ function putRequest(request: MusicRequest): void {
  * One tap: the row's catalogue entry goes to the hub. The row says what happened; the toast says
  * it too, with an Undo while nothing has been downloaded (DESIGN.md rule 10).
  */
+/**
+ * Requests this tab added, by id: when one is Ready its song plays at once (nothing playing) or
+ * goes next in the queue, so a tap on + ends with the song playing, not with a search for it.
+ */
+const playWhenReady = new Set<string>();
+
+/** A title without "(feat. …)" and edition brackets, for matching a library song to a request. */
+function baseTitle(title: string): string {
+  return normalize(
+    title
+      .replace(/\s*[([]?\s*(?:feat|ft|featuring|with)\.?\s+[^)\]]*[)\]]?/gi, ' ')
+      .replace(/\s*[([][^)\]]*[)\]]/g, ' '),
+  );
+}
+
+/** The newest library song with this title by this artist, if the library has it. */
+export function findLibraryTrack(title: string, artist: string): Track | undefined {
+  const want = baseTitle(title);
+  const who = normalize(
+    artist.split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i)[0] ?? artist,
+  );
+  const matches = libraryStore.get().snapshot.tracks.filter((track) => {
+    if (baseTitle(track.title) !== want) return false;
+    const names = [track.artistName, track.albumArtistName ?? ''].map(normalize);
+    return names.some((n) => n.length > 0 && (n.includes(who) || who.includes(n)));
+  });
+  return matches.sort((a, b) => (b.dateAdded ?? '').localeCompare(a.dateAdded ?? ''))[0];
+}
+
+/** Plays the song now when nothing is playing, else puts it next in the queue. */
+function playOrQueue(track: Track, t: TFunction): void {
+  stopPreview();
+  if (getPlayer().snapshot.status === 'playing') playNext([track], t);
+  else playNow([track]);
+}
+
+async function playWhenListed(request: MusicRequest, t: TFunction): Promise<void> {
+  await refreshLibrary().catch(swallow('library refresh after Ready'));
+  const name = request.matched ?? { title: request.title, artist: request.artist };
+  const track = findLibraryTrack(name.title, name.artist);
+  if (track) playOrQueue(track, t);
+}
+
+/** While a song downloads, its 30-second preview plays, unless the player is already playing. */
+function previewWhileFetching(row: CatalogueRow): void {
+  if (row.kind !== 'song' || !row.item.preview) return;
+  if (getPlayer().snapshot.status === 'playing') return;
+  void startPreview(row.item.preview);
+}
+
 export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState> {
   const { client, userId } = hubStore.get();
   if (!client) {
@@ -223,7 +277,10 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
     const result = await client.createRequest(newRequestFor(row));
     if ('alreadyHere' in result) {
       state = { kind: 'already' };
-      toast(t('catalogue.toastAlready', { title }));
+      // Already on the server: the + plays it (or queues it next), there is nothing to wait for.
+      const track = findLibraryTrack(title, row.item.artist);
+      if (track) playOrQueue(track, t);
+      else toast(t('catalogue.toastAlready', { title }));
     } else if ('alreadyRequested' in result) {
       putRequest(result.request);
       state = {
@@ -232,10 +289,14 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
         name: result.request.requestedByName,
         mine: result.request.requestedBy === userId,
       };
+      playWhenReady.add(result.request.id);
+      previewWhileFetching(row);
       toast(t('catalogue.toastWatching', { title }));
     } else {
       putRequest(result);
       state = { kind: 'requested', requestId: result.id };
+      playWhenReady.add(result.id);
+      previewWhileFetching(row);
       toast(t('catalogue.toastRequested', { title }), {
         undo: () => void cancelRow(row, result.id, t),
       });
@@ -283,8 +344,11 @@ export function applyEvent(event: HubEvent, t: TFunction): void {
     toast(
       t('catalogue.toastReady', { title: event.request.matched?.title ?? event.request.title }),
     );
-    // The new song is on the server: the library picks it up now, not at the next refresh.
-    void refreshLibrary().catch(swallow('library refresh after Ready'));
+    // The new song is on the server: the library picks it up now, not at the next refresh, and a
+    // song this tab asked for plays (or goes next in the queue).
+    if (event.request.kind === 'track' && playWhenReady.delete(event.request.id))
+      void playWhenListed(event.request, t);
+    else void refreshLibrary().catch(swallow('library refresh after Ready'));
   }
 }
 

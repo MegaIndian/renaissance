@@ -1,11 +1,12 @@
 import { formatDuration, splitTitleVersion } from '@renaissance/core';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 
 import type { CatalogueRow, RowStatus } from '../lib/hub';
 import { rowStatusText } from '../lib/hub';
+import { startPreview, stopPreview } from '../lib/preview';
 import { Icon } from './Icon';
 import { PlaceholderArt } from './PlaceholderArt';
 import { focusRing } from './focus';
@@ -39,18 +40,12 @@ export function RemoteArt({ src, index }: { src: string | undefined; index: numb
 /** The title sits beside the art, so the image itself is decorative. */
 const decorativeAlt = '';
 
-/** One 30-second preview at a time across the app. */
-let current: { audio: HTMLAudioElement; stop: () => void } | null = null;
-
-export function stopPreview(): void {
-  current?.stop();
-}
-
 /** Deezer's 30-second preview behind a small play glyph; a second tap, or another preview, stops it. */
 export function PreviewButton({ src, title }: { src: string; title: string }) {
   const { t } = useTranslation();
   const [playing, setPlaying] = useState(false);
-  useEffect(() => () => (playing ? stopPreview() : undefined), [playing]);
+  // Closing the list leaves a playing preview alone: it may be the one an add started (it stops
+  // by itself after 30 seconds, or when the song is Ready).
   function toggle(event: MouseEvent): void {
     // The row itself adds; the preview only plays.
     event.stopPropagation();
@@ -58,19 +53,7 @@ export function PreviewButton({ src, title }: { src: string; title: string }) {
       stopPreview();
       return;
     }
-    stopPreview();
-    const audio = new Audio(src);
-    const stop = (): void => {
-      audio.pause();
-      setPlaying(false);
-      if (current?.audio === audio) current = null;
-    };
-    current = { audio, stop };
-    audio.onended = stop;
-    void audio.play().then(
-      () => setPlaying(true),
-      () => stop(),
-    );
+    void startPreview(src, () => setPlaying(false)).then((started) => setPlaying(started));
   }
   return (
     <button
