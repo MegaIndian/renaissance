@@ -26,7 +26,14 @@ import {
   recordingScore,
 } from '../src/catalogue/service.js';
 import { createEventBus } from '../src/events/bus.js';
-import { fileTitle, lookupTitle, mapTrack, pathInAlbum, reasonFor } from '../src/fetch/pipeline.js';
+import {
+  CATALOGUE_BUSY_RETRIES,
+  fileTitle,
+  lookupTitle,
+  mapTrack,
+  pathInAlbum,
+  reasonFor,
+} from '../src/fetch/pipeline.js';
 import type { Pipeline, PipelineDeps } from '../src/fetch/pipeline.js';
 import { URL_USERNAME, score } from '../src/fetch/rank.js';
 import { emptyPolicy } from '../src/fetch/rules.js';
@@ -812,7 +819,7 @@ describe('titles in file names and in requests (functionality U, W)', () => {
     // The hub waits a busy catalogue out itself first (production AL); after its own retries
     // the request fails with the reason the apps word as "try again in a minute".
     expect(await busyPipeline.run(gujarati.id)).toMatchObject({ status: 'finding' });
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < CATALOGUE_BUSY_RETRIES; i++) {
       expect(busyPipeline.dueRetries()).toEqual([gujarati.id]);
       await busyPipeline.run(gujarati.id);
     }

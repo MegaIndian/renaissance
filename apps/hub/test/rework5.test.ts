@@ -829,7 +829,7 @@ describe('the pipeline minors (functionality AD; production AL; design AR)', () 
     await runner.idle();
     const waiting = t.stores.requests.get(req.id)!;
     expect(waiting.status).toBe('finding');
-    expect(waiting.detail).toContain('trying again in a minute (1 of 3)');
+    expect(waiting.detail).toContain('trying again in a few seconds (1 of 6)');
     expect(waiting.reason).toBeUndefined();
     // The tick a minute later runs it again; MusicBrainz answers now.
     await runner.tick();
@@ -837,7 +837,7 @@ describe('the pipeline minors (functionality AD; production AL; design AR)', () 
     expect(t.stores.requests.get(req.id)?.status).toBe('ready');
     expect(t.pipeline.dueRetries()).toEqual([]);
     expect(reasonFor(new HttpError('musicbrainz', 0, 'no answer'))).toBe('catalogue_busy');
-    expect(CATALOGUE_BUSY_RETRIES).toBe(3);
+    expect(CATALOGUE_BUSY_RETRIES).toBe(6);
     // A request cancelled while it waits is not run again.
     const busy = fakeCatalogue();
     busy.findSong = async () => {

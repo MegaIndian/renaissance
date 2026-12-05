@@ -11,6 +11,8 @@ import type { Logger } from '../log.js';
 import type { Pipeline } from './pipeline.js';
 
 export const ALBUM_POLL_MS = 60_000;
+/** How often due catalogue-busy retries are looked for. */
+export const RETRY_CHECK_MS = 2_000;
 
 export function createRunner(options: {
   pipeline: Pipeline;
@@ -25,6 +27,7 @@ export function createRunner(options: {
   const queue: string[] = [];
   let running: Promise<void> | undefined;
   let timer: NodeJS.Timeout | undefined;
+  let retryTimer: NodeJS.Timeout | undefined;
 
   async function drain(): Promise<void> {
     try {
@@ -105,12 +108,20 @@ export function createRunner(options: {
       void tick();
       timer = setInterval(() => void tick(), options.albumPollMs ?? ALBUM_POLL_MS);
       timer.unref();
+      // A song waiting out a busy MusicBrainz runs again within seconds of its retry time, not at
+      // the next album poll (a minute later): the person is watching the row.
+      retryTimer = setInterval(() => {
+        for (const id of pipeline.dueRetries()) enqueue(id);
+      }, RETRY_CHECK_MS);
+      retryTimer.unref();
     },
     /** The minute tick, callable by tests; a tick already running makes this one a no-op. */
     tick,
     stop(): void {
       if (timer) clearInterval(timer);
+      if (retryTimer) clearInterval(retryTimer);
       timer = undefined;
+      retryTimer = undefined;
     },
   };
 }

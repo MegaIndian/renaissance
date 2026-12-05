@@ -117,8 +117,8 @@ export const QUEUED_TIMEOUT_MS = 45_000;
 export const SLOW_ETA_S = 90;
 export const SLOW_CHECK_AFTER_MS = 15_000;
 /** A MusicBrainz 503 on a request's lookup is retried by the hub itself, this many times a minute apart (production AL). */
-export const CATALOGUE_BUSY_RETRIES = 3;
-export const CATALOGUE_BUSY_RETRY_MS = 60_000;
+export const CATALOGUE_BUSY_RETRIES = 6;
+export const CATALOGUE_BUSY_RETRY_MS = 10_000;
 export const TRACKS_TIMEOUT_MS = 90_000;
 export const ALBUM_DEADLINE_MS = 7 * 24 * 60 * 60_000;
 export const MISSING_TRANSFER_POLLS = 5;
@@ -1112,7 +1112,7 @@ export function createPipeline(deps: PipelineDeps) {
           }
           return undefined;
         }
-        // MusicBrainz over its share: the hub tries again itself, a minute later, a few times,
+        // MusicBrainz over its share: the hub tries again itself, 10 s later, a few times,
         // before it asks a person to tap Retry (production AL). The row stays `finding` with the
         // reason in its detail; the minute tick re-enqueues it.
         if (reason === 'catalogue_busy') {
@@ -1124,7 +1124,7 @@ export function createPipeline(deps: PipelineDeps) {
             try {
               return update(id, {
                 status: 'finding',
-                detail: `The music catalogue was busy (${detail}); trying again in a minute (${tries} of ${CATALOGUE_BUSY_RETRIES})`,
+                detail: `The music catalogue was busy (${detail}); trying again in a few seconds (${tries} of ${CATALOGUE_BUSY_RETRIES})`,
               });
             } catch {
               busyTries.delete(id);
