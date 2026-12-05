@@ -241,11 +241,20 @@ export function findLibraryTrack(title: string, artist: string): Track | undefin
   return matches.sort((a, b) => (b.dateAdded ?? '').localeCompare(a.dateAdded ?? ''))[0];
 }
 
-/** Plays the song now when nothing is playing, else puts it next in the queue. */
+/**
+ * Plays the song now when nothing is playing, else puts it next in the queue. A paused queue is
+ * kept: the song goes in after the current one and starts there.
+ */
 function playOrQueue(track: Track, t: TFunction): void {
   stopPreview();
-  if (getPlayer().snapshot.status === 'playing') playNext([track], t);
-  else playNow([track]);
+  const player = getPlayer();
+  const { status, queue } = player.snapshot;
+  if (status === 'playing') playNext([track], t);
+  else if (queue.index < 0) playNow([track]);
+  else {
+    player.playNext([track]);
+    player.jumpTo(queue.index + 1);
+  }
 }
 
 async function playWhenListed(request: MusicRequest, t: TFunction): Promise<void> {
