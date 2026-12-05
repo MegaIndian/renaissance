@@ -160,7 +160,16 @@ export function score(c: Candidate, want: Want): { scored?: Scored; excluded?: s
     s -= queue;
     reasons.push(`queue ${c.queueLength}`);
   }
-  if (c.uploadSpeed > 1_000_000) s += 3;
+  // Speed decides how long the person waits for Ready (bytes per second, as slskd reports it).
+  if (c.uploadSpeed >= 5_000_000) {
+    s += 14;
+    reasons.push('fast');
+  } else if (c.uploadSpeed >= 2_000_000) s += 10;
+  else if (c.uploadSpeed >= 1_000_000) s += 6;
+  else if (c.uploadSpeed > 0 && c.uploadSpeed < 300_000) {
+    s -= 12;
+    reasons.push('slow');
+  }
 
   if (tokenOverlap(want.artist, path) >= 0.5) {
     s += 10;

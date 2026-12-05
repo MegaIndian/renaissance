@@ -78,6 +78,11 @@ export interface PipelineDeps {
   rootFolder?: string;
   log: Logger;
   sleep?: (ms: number) => Promise<void>;
+  /** Overrides of `SLOW_ETA_S` and `SLOW_CHECK_AFTER_MS` (tests). */
+  slowEtaSeconds?: number;
+  slowCheckAfterMs?: number;
+  /** Override of `LIBRARY_WAIT_MS` (tests). */
+  libraryWaitMs?: number;
   now?: () => number;
   downloadTimeoutMs?: number;
   tracksTimeoutMs?: number;
@@ -103,7 +108,14 @@ export const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
  * slow uploader's queue is not worth the download timeout, and the estimate must not count the
  * wait as transfer time (functionality AD).
  */
-export const QUEUED_TIMEOUT_MS = 3 * 60_000;
+export const QUEUED_TIMEOUT_MS = 45_000;
+/**
+ * A transfer whose estimate, measured over at least `SLOW_CHECK_AFTER_MS` of sending, says it needs
+ * more than this many seconds still moves on to the next sharer while there is one: the person is
+ * waiting on the row.
+ */
+export const SLOW_ETA_S = 90;
+export const SLOW_CHECK_AFTER_MS = 15_000;
 /** A MusicBrainz 503 on a request's lookup is retried by the hub itself, this many times a minute apart (production AL). */
 export const CATALOGUE_BUSY_RETRIES = 3;
 export const CATALOGUE_BUSY_RETRY_MS = 60_000;
@@ -111,6 +123,8 @@ export const TRACKS_TIMEOUT_MS = 90_000;
 export const ALBUM_DEADLINE_MS = 7 * 24 * 60 * 60_000;
 export const MISSING_TRANSFER_POLLS = 5;
 export const POLL_MS = 3_000;
+/** How long a song import waits for Jellyfin to list it before it is called Ready anyway. */
+export const LIBRARY_WAIT_MS = 180_000;
 export const ARRIVAL_CHECK_MS = 10 * 60_000;
 
 /**
@@ -508,8 +522,10 @@ export function createPipeline(deps: PipelineDeps) {
     const graceMisses = deps.missingTransferPolls ?? MISSING_TRANSFER_POLLS;
     let lastFailure = 'no file was tried';
     const triedUsers = new Set<string>();
+    // Only transfers that started count as attempts; a sharer refusing the queue costs nothing.
+    let attempts = 0;
     for (const pick of ranked) {
-      if (triedUsers.size >= maxAttempts) break;
+      if (attempts >= maxAttempts) break;
       const { username, filename, size } = pick.candidate;
       if (triedUsers.has(username)) continue;
       triedUsers.add(username);
@@ -520,7 +536,24 @@ export function createPipeline(deps: PipelineDeps) {
         detail: describePick(pick),
         progress: { unit: 'percent', done: 0, total: 100 },
       });
-      await slskd.enqueue(username, [{ filename, size }]);
+      try {
+        await slskd.enqueue(username, [{ filename, size }]);
+      } catch (error) {
+        // slskd can answer 500 and still queue the file (seen 2026-12-05); only a file it has no
+        // record of counts as refused, and a refusal moves on to the next sharer.
+        const queued =
+          !deps.dryRun &&
+          (await slskd.transfers(username).catch(() => [])).some((x) => x.filename === filename);
+        if (!queued) {
+          lastFailure = `${baseName(filename)} from ${username}: ${error instanceof Error ? error.message : String(error)}`;
+          log.warn(
+            { request: req.id, username, error: lastFailure },
+            'enqueue refused, trying the next file',
+          );
+          continue;
+        }
+      }
+      attempts += 1;
       if (deps.dryRun) {
         // Nothing was enqueued: the file is treated as downloaded so the mapping step can be shown.
         update(req.id, {
@@ -575,6 +608,20 @@ export function createPipeline(deps: PipelineDeps) {
           lastFailure = `${baseName(filename)} from ${username}: still ${t.state} with nothing sent after ${Math.round(queuedTimeout / 60_000)} minutes`;
           await removeTransfer(slskd, req, username, t.id);
           break;
+        }
+        // Crawling: hand the song to the next sharer while there is one to try.
+        if (
+          firstByteAt !== undefined &&
+          now() - firstByteAt >= (deps.slowCheckAfterMs ?? SLOW_CHECK_AFTER_MS) &&
+          attempts < maxAttempts &&
+          ranked.some((p) => !triedUsers.has(p.candidate.username))
+        ) {
+          const left = etaSeconds(bytes, size, now() - firstByteAt);
+          if (left !== undefined && left > (deps.slowEtaSeconds ?? SLOW_ETA_S)) {
+            lastFailure = `${baseName(filename)} from ${username}: too slow (about ${left} s left)`;
+            await removeTransfer(slskd, req, username, t.id);
+            break;
+          }
         }
         const percent = size > 0 && bytes > 0 ? Math.min(99, Math.floor((bytes / size) * 100)) : 0;
         if (percent !== lastPercent) {
@@ -705,6 +752,31 @@ export function createPipeline(deps: PipelineDeps) {
     update(requestId, { status: 'importing', detail });
   }
 
+  /**
+   * Ready means playable: after the import, wait (up to `libraryWaitMs`) until Jellyfin lists the
+   * song, so the app's Ready row can be played at once. A song Jellyfin is slow to list is still
+   * Ready when the wait runs out; the next library sync shows it.
+   */
+  async function untilListed(req: MusicRequest): Promise<void> {
+    if (deps.dryRun || !deps.library.configured) return;
+    const name = req.matched ?? { title: req.title, artist: req.artist };
+    const input: Parameters<JellyfinLibrary['find']>[0] = {
+      kind: 'track',
+      title: name.title,
+      artist: name.artist,
+    };
+    if (req.recordingId) input.recordingId = req.recordingId;
+    const tries = Math.ceil((deps.libraryWaitMs ?? LIBRARY_WAIT_MS) / POLL_MS);
+    for (let i = 0; i < tries; i++) {
+      const found = await deps.library.find(input).catch(() => undefined);
+      if (found) return;
+      if (i === 0)
+        update(req.id, { status: 'importing', detail: 'Waiting for the library to list it' });
+      await sleep(POLL_MS);
+    }
+    log.warn({ request: req.id }, 'Jellyfin did not list the import in time');
+  }
+
   /** Ready: the item lands in the asker's collection and in every watcher's; all of them hear it. */
   function finish(req: MusicRequest, detail: string): MusicRequest {
     const itemId =
@@ -772,6 +844,7 @@ export function createPipeline(deps: PipelineDeps) {
         detail: `Importing the file downloaded earlier: ${baseName(resolved.sourceFile)}`,
       });
       await importTrack(resolved, lidarr, resolved.sourceFile);
+      await untilListed(resolved);
       return finish(live(resolved.id), `Imported ${baseName(resolved.sourceFile)}`);
     }
     const policy = parseRules(rules.list(resolved.requestedBy));
@@ -792,9 +865,15 @@ export function createPipeline(deps: PipelineDeps) {
     let ranked: Scored[] = [];
     let excludedCount = 0;
     const tried: string[] = [];
-    for (const query of queries) {
+    // Every wording is searched at once: the Soulseek server answers nothing for some artist names
+    // (searches with "beyonce" time out empty, 2026-12-05), and one after another each dead wording
+    // cost the whole search timeout. The first wording in order with usable files still wins.
+    const searches = queries.map((query) => slskd.search(query).catch((error: unknown) => error));
+    for (const [index, query] of queries.entries()) {
       live(resolved.id);
-      const responses = await slskd.search(query);
+      const answer = await searches[index]!;
+      if (answer instanceof Error) throw answer;
+      const responses = answer as Awaited<ReturnType<SlskdClient['search']>>;
       const candidates = toCandidates(responses);
       const result = rank(candidates, want);
       const summary = `"${query}": ${candidates.length} files, ${result.ranked.length} usable`;
@@ -822,6 +901,7 @@ export function createPipeline(deps: PipelineDeps) {
       detail: `Importing ${baseName(pick.candidate.filename)}`,
     });
     await importTrack(current, lidarr, pick.candidate.filename);
+    await untilListed(current);
     return finish(live(current.id), `Imported ${baseName(pick.candidate.filename)}`);
   }
 

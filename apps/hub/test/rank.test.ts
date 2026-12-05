@@ -30,7 +30,7 @@ describe('path helpers', () => {
 describe('score', () => {
   it('rewards a matching lossless file with a free slot', () => {
     const r = score(base, want).scored!;
-    expect(r.score).toBe(15 + 40 + 25 + 15 + 3 + 10);
+    expect(r.score).toBe(15 + 40 + 25 + 15 + 10 + 10);
     expect(r.reasons).toEqual([
       'title 100% in name',
       'duration matches',
@@ -40,9 +40,17 @@ describe('score', () => {
     ]);
   });
 
+  it('prefers fast sharers and marks slow ones, since speed is the wait for Ready', () => {
+    const fast = score({ ...base, uploadSpeed: 6_000_000 }, want).scored!;
+    const slow = score({ ...base, uploadSpeed: 108_000 }, want).scored!;
+    expect(fast.reasons).toContain('fast');
+    expect(slow.reasons).toContain('slow');
+    expect(fast.score - slow.score).toBe(26);
+  });
+
   it('grades mp3 by bitrate and penalises queues', () => {
     expect(score({ ...base, extension: 'mp3', bitRate: 320 }, want).scored!.score).toBe(
-      15 + 40 + 20 + 15 + 3 + 10,
+      15 + 40 + 20 + 15 + 10 + 10,
     );
     expect(
       score(
@@ -58,10 +66,10 @@ describe('score', () => {
       ).scored!.score,
     ).toBe(15 + 40 + 12 - 20 + 10);
     expect(score({ ...base, extension: 'mp3', bitRate: 192 }, want).scored!.score).toBe(
-      15 + 40 + 5 + 15 + 3 + 10,
+      15 + 40 + 5 + 15 + 10 + 10,
     );
     expect(score({ ...base, extension: 'mp3', bitRate: 128 }, want).scored!.score).toBe(
-      15 + 40 - 10 + 15 + 3 + 10,
+      15 + 40 - 10 + 15 + 10 + 10,
     );
     expect(score({ ...base, extension: 'mp3' }, want).scored!.reasons).toContain('mp3');
   });
@@ -79,7 +87,7 @@ describe('score', () => {
 
   it('penalises live, remix and sped up versions unless asked for, and excludes them under a rule', () => {
     const live = { ...base, filename: 'x\\Lil Wayne\\03 - Fireman (Live).flac' };
-    expect(score(live, want).scored!.score).toBe(15 + 40 + 25 + 15 + 3 + 10 - 30);
+    expect(score(live, want).scored!.score).toBe(15 + 40 + 25 + 15 + 10 + 10 - 30);
     expect(score(live, { ...want, policy: parseRules(['no live versions']) }).excluded).toBe(
       'rule: no live',
     );
@@ -87,22 +95,22 @@ describe('score', () => {
       'live in name',
     );
     const explicit = { ...base, filename: 'x\\Lil Wayne\\03 - Fireman (Explicit).flac' };
-    expect(score(explicit, want).scored!.score).toBe(15 + 40 + 25 + 15 + 3 + 10);
+    expect(score(explicit, want).scored!.score).toBe(15 + 40 + 25 + 15 + 10 + 10);
   });
 
   it('follows the lossless and small-file preferences', () => {
     expect(
       score(base, { ...want, policy: { ...emptyPolicy(), preferLossless: true } }).scored!.score,
-    ).toBe(15 + 40 + 35 + 15 + 3 + 10);
+    ).toBe(15 + 40 + 35 + 15 + 10 + 10);
     expect(
       score(base, { ...want, policy: { ...emptyPolicy(), preferSmall: true } }).scored!.score,
-    ).toBe(15 + 40 + 5 + 15 + 3 + 10);
+    ).toBe(15 + 40 + 5 + 15 + 10 + 10);
     expect(
       score(
         { ...base, extension: 'mp3', bitRate: 320 },
         { ...want, policy: { ...emptyPolicy(), preferSmall: true } },
       ).scored!.score,
-    ).toBe(15 + 40 + 25 + 15 + 3 + 10);
+    ).toBe(15 + 40 + 25 + 15 + 10 + 10);
   });
 });
 
@@ -176,7 +184,7 @@ describe('dj folders and remixes', () => {
     const r = score(pack, want).scored!;
     expect(r.reasons).toContain('remix in name');
     expect(r.reasons).toContain('dj folder');
-    expect(r.score).toBe(15 + 40 + 20 + 15 + 3 + 10 - 45 - 25);
+    expect(r.score).toBe(15 + 40 + 20 + 15 + 10 + 10 - 45 - 25);
     const plain = score({ ...base, extension: 'mp3', bitRate: 320 }, want).scored!;
     expect(plain.score).toBeGreaterThan(r.score + 60);
   });

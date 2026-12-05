@@ -4,8 +4,9 @@
  */
 import type { InstantResults, LibraryHit } from '@renaissance/core';
 
-import { httpJson } from '../http.js';
+import { httpJson, mediaBrowserAuth } from '../http.js';
 import type { Fetch } from '../http.js';
+import { cleanTitle } from '../fetch/clean.js';
 import { normalize, tokenOverlap } from '../text.js';
 
 export interface JellyfinItem {
@@ -55,7 +56,10 @@ export function matchesTrack(
   recordingId?: string,
 ): boolean {
   if (recordingId && item.ProviderIds?.MusicBrainzTrack === recordingId) return true;
-  if (normalize(item.Name) !== normalize(title)) return false;
+  // "Crazy In Love (feat. JAŸ-Z)" in the file is the catalogue's "Crazy in Love": the featured
+  // artist and edition tags are not part of the title.
+  if (normalize(item.Name) !== normalize(title) && cleanTitle(item.Name) !== cleanTitle(title))
+    return false;
   const names = [...(item.Artists ?? []), item.AlbumArtist ?? ''].filter(Boolean);
   return names.some((n) => tokenOverlap(artist, n) >= 0.6 || tokenOverlap(n, artist) >= 0.6);
 }
@@ -93,7 +97,7 @@ export function jellyfinLibrary(options: {
     const res = await httpJson<ItemsResult>(
       'jellyfin',
       url.toString(),
-      { headers: { 'x-emby-token': token }, timeoutMs: 8_000 },
+      { headers: { authorization: mediaBrowserAuth(token) }, timeoutMs: 8_000 },
       doFetch,
     );
     return res.body?.Items ?? [];
@@ -158,19 +162,48 @@ export function jellyfinLibrary(options: {
       });
       return found.map(toHit);
     },
-    /** Ask Jellyfin to look for new files after an import. */
+    /**
+     * Ask Jellyfin to look for new files after an import: only the music libraries, so a song is
+     * listed in seconds instead of waiting on a scan of every film and show. Falls back to the whole
+     * library when Jellyfin lists no music library.
+     */
     async refresh(): Promise<boolean> {
       if (!configured || !options.apiKey) return false;
       if (options.dryRun) {
-        options.log?.info({ dryRun: true }, 'would POST jellyfin Library/Refresh');
+        options.log?.info({ dryRun: true }, 'would refresh the Jellyfin music libraries');
         return true;
       }
-      await httpJson(
+      const auth = { authorization: mediaBrowserAuth(options.apiKey) };
+      const folders = await httpJson<{ ItemId?: string; CollectionType?: string }[]>(
         'jellyfin',
-        `${options.url}/Library/Refresh`,
-        { method: 'POST', headers: { 'x-emby-token': options.apiKey }, okStatuses: [204] },
+        `${options.url}/Library/VirtualFolders`,
+        { headers: auth, timeoutMs: 8_000 },
         doFetch,
-      );
+      ).catch(() => undefined);
+      const music = (folders?.body ?? []).filter((f) => f.CollectionType === 'music' && f.ItemId);
+      if (music.length === 0) {
+        await httpJson(
+          'jellyfin',
+          `${options.url}/Library/Refresh`,
+          { method: 'POST', headers: auth, okStatuses: [204] },
+          doFetch,
+        );
+        return true;
+      }
+      for (const folder of music) {
+        const url = new URL(`${options.url}/Items/${folder.ItemId!}/Refresh`);
+        url.searchParams.set('Recursive', 'true');
+        url.searchParams.set('MetadataRefreshMode', 'Default');
+        url.searchParams.set('ImageRefreshMode', 'Default');
+        url.searchParams.set('ReplaceAllMetadata', 'false');
+        url.searchParams.set('ReplaceAllImages', 'false');
+        await httpJson(
+          'jellyfin',
+          url.toString(),
+          { method: 'POST', headers: auth, okStatuses: [204] },
+          doFetch,
+        );
+      }
       return true;
     },
   };

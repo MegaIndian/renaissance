@@ -44,6 +44,7 @@ async function build(
     lidarr: lidarr.client,
     pingMs: 50,
     albumPollMs: 60_000,
+    libraryWaitMs: 0,
     ...extra,
   };
   for (const key of omit) delete options[key];

@@ -81,6 +81,8 @@ export function createPipeline(deps: PipelineDeps): ReturnType<typeof realCreate
   return realCreatePipeline({
     ...(stores.collection ? { collection: stores.collection } : {}),
     ...(stores.rules ? { rules: stores.rules } : {}),
+    // The fake library never lists an import; the wait has its own test (pipeline.test.ts).
+    libraryWaitMs: 0,
     ...deps,
   });
 }

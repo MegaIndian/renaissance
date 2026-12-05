@@ -197,7 +197,13 @@ describe('pipeline: a single', () => {
     expect(progressEvent.request.progress?.etaSeconds).toBeGreaterThanOrEqual(1);
     expect(result?.steps.filter((s) => s.status === 'downloading')).toHaveLength(2);
     expect(t.events.some((e) => e.type === 'ready')).toBe(true);
-    expect(t.slskd.searches).toEqual(['lil wayne fireman']);
+    // Every wording is searched at once; the first with usable files wins.
+    expect(t.slskd.searches).toEqual([
+      'lil wayne fireman',
+      'wayne fireman',
+      'fireman tha carter ii',
+      'fireman',
+    ]);
     expect(t.slskd.enqueued).toEqual([
       { username: 'cuchillo', files: [{ filename: FLAC, size: 30_000_000 }] },
     ]);
@@ -270,7 +276,7 @@ describe('pipeline: a single', () => {
     );
     const result = await t.pipeline.run(req.id);
     expect(result?.status).toBe('ready');
-    expect(t.slskd.searches).toEqual(['lil wayne fireman', 'wayne fireman']);
+    expect(t.slskd.searches.slice(0, 2)).toEqual(['lil wayne fireman', 'wayne fireman']);
     expect(result?.steps.some((s) => s.detail?.includes('"lil wayne fireman": 0 files'))).toBe(
       true,
     );
@@ -940,5 +946,50 @@ describe('request service: duplicates', () => {
     t.stores.requests.update(first.request.id, { status: 'failed', reason: 'no_results' });
     t.stores.requests.update(other.request.id, { status: 'ready' });
     expect((await service.create(mom, { kind: 'track', ...firemanSong })).kind).toBe('request');
+  });
+});
+
+describe('pipeline: Ready means playable', () => {
+  it('waits until Jellyfin lists the import, then calls it Ready', async () => {
+    let finds = 0;
+    const base = fakeLibrary().library;
+    const library = {
+      ...base,
+      find: async () => {
+        finds += 1;
+        // Listed on the third look after the import (the first look is the "already here" check).
+        return finds >= 4 ? ({ item: {}, hit: {} } as never) : undefined;
+      },
+    } as typeof base;
+    const t = setup({ library, libraryWaitMs: 60_000 });
+    const req = t.stores.requests.create(
+      { kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
+      sahil.id,
+    );
+    const result = await t.pipeline.run(req.id);
+    expect(result?.status).toBe('ready');
+    expect(finds).toBe(4);
+  });
+});
+
+describe('pipeline: a sharer refusing the queue', () => {
+  it('moves on to the next sharer when slskd refuses the enqueue', async () => {
+    const t = setup({
+      slskdResults: {
+        'lil wayne fireman': [response('refuser', [{}]), response('cuchillo', [{}])],
+      },
+    });
+    const enqueue = t.slskd.client.enqueue.bind(t.slskd.client);
+    t.slskd.client.enqueue = async (username, files) => {
+      if (username === 'refuser') throw new Error('slskd answered 500');
+      return enqueue(username, files);
+    };
+    const req = t.stores.requests.create(
+      { kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
+      sahil.id,
+    );
+    const result = await t.pipeline.run(req.id);
+    expect(result?.status).toBe('ready');
+    expect(t.slskd.enqueued.map((e) => e.username)).toEqual(['cuchillo']);
   });
 });

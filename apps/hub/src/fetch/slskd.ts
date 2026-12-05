@@ -2,7 +2,7 @@
  * slskd (Soulseek) client: search, enqueue a download, read transfer state. Every write is skipped
  * and logged when `dryRun` is on; searches always run (they change nothing).
  */
-import { httpJson, sleep } from '../http.js';
+import { HttpError, httpJson, sleep } from '../http.js';
 import type { Fetch } from '../http.js';
 import type { Logger } from '../log.js';
 import type { Candidate } from './rank.js';
@@ -77,6 +77,9 @@ export function toCandidates(responses: readonly SlskdResponse[]): Candidate[] {
 }
 
 export const SEARCH_TIMEOUT_MS = 12_000;
+/** Waits for a free search slot when slskd answers 429: up to 20 x 1.5 s. */
+export const SEARCH_SLOT_TRIES = 20;
+export const SEARCH_SLOT_WAIT_MS = 1_500;
 
 export function slskdClient(options: {
   url: string;
@@ -94,22 +97,33 @@ export function slskdClient(options: {
   return {
     async search(text, opts = {}) {
       const timeout = opts.timeoutMs ?? SEARCH_TIMEOUT_MS;
-      const started = await httpJson<SlskdSearch>(
-        'slskd',
-        `${api}/searches`,
-        {
-          method: 'POST',
-          headers,
-          body: {
-            searchText: text,
-            searchTimeout: timeout,
-            filterResponses: true,
-            responseLimit: 250,
-            fileLimit: 10_000,
+      // slskd answers 429 while too many searches are running (the pipeline starts every wording
+      // at once): wait for a slot instead of failing the request.
+      const start = () =>
+        httpJson<SlskdSearch>(
+          'slskd',
+          `${api}/searches`,
+          {
+            method: 'POST',
+            headers,
+            body: {
+              searchText: text,
+              searchTimeout: timeout,
+              filterResponses: true,
+              responseLimit: 250,
+              fileLimit: 10_000,
+            },
+            okStatuses: [429],
           },
-        },
-        doFetch,
-      );
+          doFetch,
+        );
+      let started = await start();
+      for (let i = 0; i < SEARCH_SLOT_TRIES && started.status === 429; i++) {
+        await wait(SEARCH_SLOT_WAIT_MS);
+        started = await start();
+      }
+      if (started.status === 429)
+        throw new HttpError('slskd', 429, 'slskd answered 429 on /api/v0/searches');
       const id = started.body.id;
       const deadline = Date.now() + timeout + 8_000;
       let state = started.body.state;

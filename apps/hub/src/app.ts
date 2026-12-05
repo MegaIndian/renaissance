@@ -67,6 +67,8 @@ export interface BuildOptions {
   pingMs?: number;
   /** Milliseconds between Lidarr album polls. */
   albumPollMs?: number;
+  /** How long a song import waits for Jellyfin to list it; tests set 0. */
+  libraryWaitMs?: number;
   /** Start the pipeline runner (recovery and album polling) with the server. */
   startRunner?: boolean;
 }
@@ -191,6 +193,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     lidarrDownloadsDir: config.lidarrDownloadsDir,
     dryRun: config.dryRun,
     albumDeadlineMs: config.albumDeadlineMs,
+    ...(options.libraryWaitMs !== undefined ? { libraryWaitMs: options.libraryWaitMs } : {}),
     ...(config.lidarr.rootFolder ? { rootFolder: config.lidarr.rootFolder } : {}),
     ...(config.lidarrFailedImportsDir
       ? { lidarrFailedImportsDir: config.lidarrFailedImportsDir }
