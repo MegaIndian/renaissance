@@ -17,6 +17,10 @@ minimumReleaseAgeExclude:
   - expo-router@58.0.32 # apps/mobile pins it; 12:04 UTC
   - expo@58.0.26 # apps/mobile pins it; 12:01 UTC
   - i18next@27.1.5 # core and mobile depend on it; 12:42 UTC
+# cross-spawn <7.1.1 has Windows command and argument injection (GHSA-w3gc-668g-rf8f and two more,
+# audit failing since early December 2026); every path is build and dev tooling (react-native, eslint).
+overrides:
+  cross-spawn@<7.1.1: ^7.1.1
 # Supply-chain policy: a package must be at least a day old before it is installed (pnpm default, made explicit).
 minimumReleaseAge: 1440
 # `pnpm audit --audit-level high` runs in CI. Advisories listed here are known and unpatched upstream:
