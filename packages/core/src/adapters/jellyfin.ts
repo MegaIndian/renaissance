@@ -906,7 +906,7 @@ export class JellyfinAdapter implements ServerAdapter {
     return this.url(`/Audio/${encodeURIComponent(track.id)}/universal`, {
       UserId: session.userId,
       DeviceId: this.options.deviceId,
-      api_key: session.token,
+      ApiKey: session.token,
       Container: UNIVERSAL_CONTAINERS,
       TranscodingContainer: 'mp3',
       TranscodingProtocol: 'http',
@@ -918,7 +918,7 @@ export class JellyfinAdapter implements ServerAdapter {
 
   downloadUrl(session: Session, track: Track): string {
     return this.url(`/Items/${encodeURIComponent(track.id)}/Download`, {
-      api_key: session.token,
+      ApiKey: session.token,
     }).toString();
   }
 
@@ -983,15 +983,16 @@ export class JellyfinAdapter implements ServerAdapter {
   subscribe(session: Session, events: ServerEvents): () => void {
     const Socket = this.options.WebSocket;
     if (!Socket) return () => undefined;
-    const url = this.url('/socket', { api_key: session.token, deviceId: this.options.deviceId });
+    const url = this.url('/socket', { ApiKey: session.token, deviceId: this.options.deviceId });
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     let socket: WebSocket | undefined;
     let closed = false;
     let retry = 1000;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // The upgrade carries the token as `api_key` and a refusal never passes through `fetch`, so a
-    // revoked token would reconnect forever. Two closes in a row before any open ask `/Users/Me`
-    // once, through `fetch`, where a 401 ends the session (see `createAdapter` on the web).
+    // The upgrade carries the token as `ApiKey` (Jellyfin 12 refuses `api_key`) and a refusal
+    // never passes through `fetch`, so a revoked token would reconnect forever. Two closes in a
+    // row before any open ask `/Users/Me` once, through `fetch`, where a 401 ends the session
+    // (see `createAdapter` on the web).
     let failedBeforeOpen = 0;
     let probed = false;
     let opened = false;

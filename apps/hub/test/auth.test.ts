@@ -27,7 +27,7 @@ describe('jellyfinAuthenticator', () => {
     const stores = memoryStores();
     const { fetch, calls } = fakeFetch({
       '/Users/Me': (_u, init) =>
-        (init.headers as Record<string, string>)['x-emby-token'] === 'good'
+        (init.headers as Record<string, string>)['authorization']?.endsWith('Token="good"')
           ? { Id: user.Id, Name: user.Name, Policy: { IsAdministrator: true } }
           : { __status: 401 },
     });

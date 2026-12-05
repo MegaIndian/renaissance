@@ -434,7 +434,7 @@ describe('jellyfinLibrary', () => {
     expect(lib.configured).toBe(true);
     const found = await lib.find({ kind: 'track', title: 'Fireman', artist: 'Lil Wayne' });
     expect(found?.hit.id).toBe('jf1');
-    expect(calls[0]!.headers['x-emby-token']).toBe('hubkey');
+    expect(calls[0]!.headers['authorization']).toContain('Token="hubkey"');
     expect(
       await lib.find({
         kind: 'album',
@@ -447,7 +447,7 @@ describe('jellyfinLibrary', () => {
       await lib.find({ kind: 'track', title: 'Nope', artist: 'Nobody', recordingId: 'zzz' }),
     ).toBeUndefined();
     const instant = await lib.search('callertoken', 'fireman', 1);
-    expect(calls[calls.length - 1]!.headers['x-emby-token']).toBe('callertoken');
+    expect(calls[calls.length - 1]!.headers['authorization']).toContain('Token="callertoken"');
     expect(instant.tracks).toHaveLength(1);
     expect(instant.albums).toHaveLength(1);
     expect(instant.artists).toHaveLength(1);

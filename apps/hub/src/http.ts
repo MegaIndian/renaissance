@@ -85,3 +85,11 @@ export function isBusy(error: unknown, service: string): boolean {
 }
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Jellyfin's `Authorization` value for a token. Jellyfin 12 accepts only this form; it answers 401 to
+ * the legacy `X-Emby-Token` header and the `api_key` query.
+ */
+export function mediaBrowserAuth(token: string): string {
+  return `MediaBrowser Client="Renaissance hub", Token="${token}"`;
+}

@@ -11,7 +11,7 @@ import type { Profile } from '@renaissance/core';
 
 import type { CacheStore } from '../db/cache.js';
 import type { ProfileStore } from '../db/profiles.js';
-import { httpJson } from '../http.js';
+import { httpJson, mediaBrowserAuth } from '../http.js';
 import type { Fetch } from '../http.js';
 
 export interface Authenticator {
@@ -73,7 +73,11 @@ export function jellyfinAuthenticator(options: {
         const res = await httpJson<JellyfinUser>(
           'jellyfin',
           `${url}/Users/Me`,
-          { headers: { 'x-emby-token': token }, okStatuses: [401, 403], timeoutMs: 8_000 },
+          {
+            headers: { authorization: mediaBrowserAuth(token) },
+            okStatuses: [401, 403],
+            timeoutMs: 8_000,
+          },
           doFetch,
         );
         user =

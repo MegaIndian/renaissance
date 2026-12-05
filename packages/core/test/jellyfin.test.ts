@@ -41,7 +41,7 @@ describe('JellyfinAdapter URLs and headers', () => {
     expect(url.pathname).toBe('/Audio/abc/universal');
     expect(url.searchParams.get('MaxStreamingBitrate')).toBe('320000');
     expect(url.searchParams.get('PlaySessionId')).toBe('ps1');
-    expect(url.searchParams.get('api_key')).toBe('tok');
+    expect(url.searchParams.get('ApiKey')).toBe('tok');
     expect(url.searchParams.get('TranscodingContainer')).toBe('mp3');
   });
 
@@ -54,7 +54,7 @@ describe('JellyfinAdapter URLs and headers', () => {
     const url = new URL(adapter.imageUrl(session, 'img1', 120));
     expect(url.pathname).toBe('/Items/img1/Images/Primary');
     expect(url.searchParams.get('fillWidth')).toBe('120');
-    expect(url.searchParams.has('api_key')).toBe(false);
+    expect(url.searchParams.has('ApiKey')).toBe(false);
   });
 
   it('refuses a non-Jellyfin server', () => {
@@ -79,7 +79,7 @@ describe('JellyfinAdapter URL and header hygiene', () => {
   it('drops trailing slashes from the server URL', () => {
     expect(slashAdapter.server.url).toBe('http://localhost:8096');
     expect(slashAdapter.downloadUrl(session, track)).toBe(
-      'http://localhost:8096/Items/abc/Download?api_key=tok',
+      'http://localhost:8096/Items/abc/Download?ApiKey=tok',
     );
   });
 
@@ -495,7 +495,7 @@ describe('JellyfinAdapter calls', () => {
       },
     });
     const socket = sockets[0] as FakeSocket;
-    expect(socket.url).toMatch(/^ws:\/\/localhost:8096\/socket\?api_key=tok&deviceId=dev-1$/);
+    expect(socket.url).toMatch(/^ws:\/\/localhost:8096\/socket\?ApiKey=tok&deviceId=dev-1$/);
     socket.onopen?.();
     expect(socket.sent[0]).toContain('KeepAlive');
     socket.onmessage?.({ data: JSON.stringify({ MessageType: 'LibraryChanged', Data: {} }) });
