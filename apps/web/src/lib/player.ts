@@ -14,6 +14,10 @@ import { sessionStore } from './session';
 import { settingsStore } from './settings';
 import { toast } from './toast';
 
+/** A 1-sample silent WAV: enough for a play() that unlocks an element on iPhone Safari. */
+const SILENT_WAV =
+  'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
+
 export class DomAudioPort implements AudioPort {
   private slots: [HTMLAudioElement, HTMLAudioElement];
   private current = 0;
@@ -63,6 +67,26 @@ export class DomAudioPort implements AudioPort {
       }
     },
   };
+
+  /**
+   * Blesses both audio elements for later playback while a tap is still being handled: iPhone
+   * Safari only lets an element start sound from a person's gesture, and a requested song starts
+   * playing minutes after the tap on +. Elements holding a song are left alone.
+   */
+  unlock(): void {
+    for (const el of this.slots) {
+      if (el.getAttribute('src')) continue;
+      el.muted = true;
+      el.src = SILENT_WAV;
+      const reset = (): void => {
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+        el.muted = false;
+      };
+      void el.play().then(reset, reset);
+    }
+  }
 
   private attach(el: HTMLAudioElement): void {
     for (const [name, handler] of Object.entries(this.handlers)) el.addEventListener(name, handler);
@@ -327,12 +351,20 @@ function rehydrate(
 }
 
 let player: Player | null = null;
+let domAudio: DomAudioPort | null = null;
+
+/** See `DomAudioPort.unlock`; call it from a tap. */
+export function unlockAudio(): void {
+  getPlayer();
+  domAudio?.unlock();
+}
 
 /** The one Player for the page, created on first use and kept across sign-ins (the session is read live). */
 export function getPlayer(): Player {
   if (player) return player;
+  domAudio = new DomAudioPort();
   const created = new Player({
-    audio: new DomAudioPort(),
+    audio: domAudio,
     adapter: new Proxy({} as never, {
       get: (_target, prop) => {
         const adapter = sessionStore.get().adapter;

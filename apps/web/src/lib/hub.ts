@@ -20,7 +20,7 @@ import type { TFunction } from 'i18next';
 
 import { playNext, playNow } from './actions';
 import { libraryStore, refreshLibrary } from './library';
-import { getPlayer } from './player';
+import { getPlayer, unlockAudio } from './player';
 import { startPreview, stopPreview } from './preview';
 import { swallow } from './log';
 import { sessionStore } from './session';
@@ -272,6 +272,10 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
   const id = row.item.id;
   const title = rowTitle(row);
   setAdd(id, { kind: 'adding' });
+  // Still inside the tap: start the preview and ready the player's audio now, since iPhone Safari
+  // refuses sound that starts after the request's round trip.
+  unlockAudio();
+  previewWhileFetching(row);
   let state: AddState;
   try {
     const result = await client.createRequest(newRequestFor(row));
@@ -280,7 +284,10 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
       // Already on the server: the + plays it (or queues it next), there is nothing to wait for.
       const track = findLibraryTrack(title, row.item.artist);
       if (track) playOrQueue(track, t);
-      else toast(t('catalogue.toastAlready', { title }));
+      else {
+        stopPreview();
+        toast(t('catalogue.toastAlready', { title }));
+      }
     } else if ('alreadyRequested' in result) {
       putRequest(result.request);
       state = {
@@ -290,18 +297,17 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
         mine: result.request.requestedBy === userId,
       };
       playWhenReady.add(result.request.id);
-      previewWhileFetching(row);
       toast(t('catalogue.toastWatching', { title }));
     } else {
       putRequest(result);
       state = { kind: 'requested', requestId: result.id };
       playWhenReady.add(result.id);
-      previewWhileFetching(row);
       toast(t('catalogue.toastRequested', { title }), {
         undo: () => void cancelRow(row, result.id, t),
       });
     }
   } catch (error) {
+    stopPreview();
     state =
       error instanceof HubClientError
         ? { kind: 'failed', code: error.code }
