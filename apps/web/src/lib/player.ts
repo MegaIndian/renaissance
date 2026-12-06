@@ -246,6 +246,30 @@ export function saveVolume(volume: number): void {
   }
 }
 
+const PLAYING_KEY = 'renaissance.playing';
+
+function playingKey(userId: string): string {
+  return `${PLAYING_KEY}.${userId}`;
+}
+
+/** Whether this user's song was playing when the page was last left (refresh, closed tab). */
+export function loadWasPlaying(userId: string): boolean {
+  try {
+    return localStorage.getItem(playingKey(userId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Keep whether the song is playing, so a refresh carries on the same way. */
+export function saveWasPlaying(userId: string, playing: boolean): void {
+  try {
+    localStorage.setItem(playingKey(userId), playing ? '1' : '0');
+  } catch (error) {
+    debug('play state save failed', error);
+  }
+}
+
 /**
  * The persisted queue (F22): the id of the song behind each key, with the queue's keys and
  * bookkeeping, never the songs themselves. A 20,000-song shuffle of the whole library is under a
@@ -330,6 +354,7 @@ export function forgetQueue(userId: string): void {
   try {
     localStorage.removeItem(queueKey(userId));
     localStorage.removeItem(positionKey(userId));
+    localStorage.removeItem(playingKey(userId));
   } catch {
     /* nothing to forget */
   }
@@ -420,6 +445,17 @@ function rehydrate(
   return { queue, currentKept };
 }
 
+/**
+ * The user whose saved queue has been put back on this page. Until then the play state and the
+ * position are not written: the paused state of the restore itself would overwrite "was playing".
+ */
+let restoredFor: string | null = null;
+/** Set once the page is being left (pagehide): the browser stopping the audio is not the user pausing. */
+let leaving = false;
+/** A refresh found the song playing; it carries on as soon as the browser allows sound. */
+let resumePending = false;
+const pageCleanups: Array<() => void> = [];
+
 let player: Player | null = null;
 let domAudio: DomAudioPort | null = null;
 
@@ -473,6 +509,7 @@ export function getPlayer(): Player {
     });
   });
   attachPersistence(created);
+  attachPlayState(created);
   attachMediaSession(created);
   // The library's startup refresh waits while a song is loading (first-load pass, 2026-12-06).
   created.subscribe((snapshot) => noteSongStarting(snapshot.status === 'loading'));
@@ -520,7 +557,7 @@ function attachPersistence(p: Player): void {
   });
   p.subscribe((snapshot) => {
     const userId = sessionStore.get().session?.userId;
-    if (!userId) return;
+    if (!userId || leaving) return;
     if (snapshot.queue !== lastQueue) {
       // A queue change is saved at once; a reload a moment later must find it.
       lastQueue = snapshot.queue;
@@ -533,20 +570,135 @@ function attachPersistence(p: Player): void {
       positionTimer = undefined;
       // The user is read again now: the one from five seconds ago may have signed out.
       const now = sessionStore.get().session?.userId;
-      if (!now) return;
+      if (!now || leaving) return;
       savePosition(now, p.snapshot.position);
     }, 5000);
   });
 }
 
+function listen(target: EventTarget, type: string, handler: (event: Event) => void): () => void {
+  target.addEventListener(type, handler);
+  return () => target.removeEventListener(type, handler);
+}
+
+/** Playing or paused is kept as it changes, and the exact position is kept when the page is left. */
+function attachPlayState(p: Player): void {
+  p.subscribe((snapshot) => {
+    const userId = sessionStore.get().session?.userId;
+    if (snapshot.status === 'playing' || snapshot.status === 'loading') resumePending = false;
+    if (!userId || userId !== restoredFor || leaving || resumePending) return;
+    if (snapshot.status === 'playing' || snapshot.status === 'loading')
+      saveWasPlaying(userId, true);
+    else if (snapshot.status !== 'error') saveWasPlaying(userId, false);
+    // A song that failed keeps the last state: a refresh tries it again the same way.
+  });
+  if (typeof window === 'undefined') return;
+  pageCleanups.push(
+    listen(window, 'pagehide', () => {
+      const userId = sessionStore.get().session?.userId;
+      if (!userId || userId !== restoredFor) return;
+      if (p.snapshot.queue.items.length) savePosition(userId, p.snapshot.position);
+      leaving = true;
+    }),
+    // Back from the back/forward cache: the page is live again.
+    listen(window, 'pageshow', () => {
+      leaving = false;
+    }),
+  );
+}
+
 /**
- * Restore the saved queue for a user once, after sign-in; nothing plays until Play is pressed. The
- * songs come from the library snapshot, so this waits for the cache to be read (and, on a first
- * sign-in, for the first sync) and gives up if the user signs out meanwhile.
+ * Whether this page may start sound without a tap. Chrome allows it on a site the person plays
+ * music on often; Safari (and every iPhone) does not, so the song waits for the first tap.
+ */
+function canAutoplay(): Promise<boolean> {
+  const nav = navigator as Navigator & { getAutoplayPolicy?: (type: string) => string };
+  try {
+    if (typeof nav.getAutoplayPolicy === 'function')
+      return Promise.resolve(nav.getAutoplayPolicy('mediaelement') === 'allowed');
+  } catch {
+    /* fall through to the probe */
+  }
+  return new Promise((resolve) => {
+    const probe = new Audio();
+    const done = (allowed: boolean): void => {
+      clearTimeout(timer);
+      probe.pause();
+      probe.removeAttribute('src');
+      resolve(allowed);
+    };
+    const timer = setTimeout(() => done(false), 2000);
+    try {
+      probe.src = SILENT_WAV;
+      const started = probe.play();
+      if (started && typeof started.then === 'function')
+        started.then(
+          () => done(true),
+          () => done(false),
+        );
+      else done(true);
+    } catch {
+      done(false);
+    }
+  });
+}
+
+const INTERACTIVE = 'button, a, input, select, textarea, label, [role="button"], [role="slider"]';
+
+/**
+ * The song was playing before the refresh: play it again from where it was, now if the browser
+ * allows sound, otherwise on the first tap or key anywhere on the page. A tap that itself starts
+ * or toggles playback (Play, a song row) is left to do that.
+ */
+function resumeAfterReload(p: Player): void {
+  resumePending = true;
+  const stop = (): void => {
+    resumePending = false;
+    while (gestureCleanups.length) gestureCleanups.pop()?.();
+  };
+  const gestureCleanups: Array<() => void> = [];
+  const playIfStillPaused = (): void => {
+    const wanted = resumePending;
+    stop();
+    if (wanted && p.snapshot.status === 'paused') void p.play();
+  };
+  void canAutoplay().then((allowed) => {
+    if (!resumePending) return; // the user already played or chose something
+    if (allowed) {
+      playIfStillPaused();
+      return;
+    }
+    // A click is seen after the button's own handler, so Play is not pressed twice; a touch on a
+    // plain part of the page is enough on an iPhone, which sends no click there.
+    const onGesture = (event: Event): void => {
+      if (!resumePending) {
+        stop();
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      // A key or touch on a control is followed by its click, which decides.
+      if (event.type !== 'click' && target?.closest(INTERACTIVE)) return;
+      playIfStillPaused();
+    };
+    for (const type of ['click', 'keyup', 'touchend'])
+      gestureCleanups.push(listen(document, type, onGesture));
+    pageCleanups.push(stop);
+  });
+}
+
+/**
+ * Restore the saved queue for a user once, after sign-in, at the saved position; it plays on if it
+ * was playing when the page was left (refresh) and stays paused if it was paused. The songs come
+ * from the library snapshot, so this waits for the cache to be read (and, on a first sign-in, for
+ * the first sync) and gives up if the user signs out meanwhile.
  */
 export function restoreQueue(userId: string): void {
   const p = getPlayer();
-  if (p.snapshot.queue.items.length) return;
+  if (p.snapshot.queue.items.length) {
+    restoredFor = userId;
+    return;
+  }
+  const wasPlaying = loadWasPlaying(userId);
   const attempt = (): boolean => {
     const { snapshot, ready, sync } = libraryStore.get();
     const firstSync =
@@ -554,7 +706,10 @@ export function restoreQueue(userId: string): void {
     if (firstSync) return false;
     const byId = new Map(snapshot.tracks.map((t) => [t.id, t]));
     const saved = loadQueue(userId, (id) => byId.get(id));
-    if (saved && !p.snapshot.queue.items.length) p.restore(saved.queue, saved.position);
+    const restored = Boolean(saved && !p.snapshot.queue.items.length);
+    if (saved && restored) p.restore(saved.queue, saved.position);
+    restoredFor = userId;
+    if (restored && wasPlaying) resumeAfterReload(p);
     return true;
   };
   if (attempt()) return;
@@ -630,4 +785,8 @@ export function resetPlayerForTests(): void {
   player?.destroy();
   player = null;
   saveFailureReported = false;
+  while (pageCleanups.length) pageCleanups.pop()?.();
+  restoredFor = null;
+  leaving = false;
+  resumePending = false;
 }
