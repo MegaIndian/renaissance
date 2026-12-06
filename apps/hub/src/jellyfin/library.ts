@@ -125,6 +125,17 @@ export function jellyfinLibrary(options: {
 
   return {
     configured,
+    /** Every song on the server with its MusicBrainz ids and genres (mood tags, F77). */
+    async allTracks(): Promise<(JellyfinItem & { Genres?: string[] })[]> {
+      const body = await adminGet<{ Items?: (JellyfinItem & { Genres?: string[] })[] }>('/Items', {
+        Recursive: 'true',
+        IncludeItemTypes: 'Audio',
+        Fields: 'ProviderIds,Genres',
+        EnableImages: 'false',
+        EnableUserData: 'false',
+      });
+      return body?.Items ?? [];
+    },
     /**
      * Has anyone in the house played or favourited this song, or put it in a playlist? Every user
      * and every playlist is read; any failure throws, so the caller keeps the song.

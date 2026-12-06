@@ -12,6 +12,7 @@ import {
   Discover,
   HubEvent,
   MusicRequest,
+  TagsAnswer,
 } from './hub';
 import type { DiscoverHide, DiscoverInput } from './hub';
 import type { HubEvent as HubEventT, NewRequest } from './hub';
@@ -120,6 +121,8 @@ export function createHubClient(options: HubClientOptions) {
     discover: (input: DiscoverInput) => call(Discover, 'POST', '/discover', input),
     /** A thumbs-down: the song stays out of Discover for this profile. */
     hideSong: (input: DiscoverHide) => call(z.undefined(), 'POST', '/discover/hide', input),
+    /** Mood and energy tags for every library song the hub has tagged so far. */
+    tags: () => call(TagsAnswer, 'GET', '/tags'),
     /** The caller's own requests and the ones they watch, newest first. */
     requests: () => call(MusicRequest.array(), 'GET', '/requests'),
     request: (id: string) => call(MusicRequest, 'GET', `/requests/${encodeURIComponent(id)}`),

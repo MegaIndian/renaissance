@@ -1,3 +1,4 @@
+import { MOOD_WORDS } from '@renaissance/core';
 import type { MoodChips } from '@renaissance/core';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +8,7 @@ import {
   moodFromSong,
   moodOptions,
   moodStore,
+  moodTagsStore,
   moodSummary,
   playMood,
   resetMood,
@@ -36,10 +38,21 @@ export function MoodPanel({ onClose }: { onClose: () => void }) {
   // The summary and chips are read from the stores above; recomputed when either changes.
   const summary = useMemo(() => moodSummary(), [mood, snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
   const options = useMemo(() => moodOptions(), [snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tagState = useStoreValue(moodTagsStore);
+  // Mood words at least three songs in the library carry, in the fixed order.
+  const moodWords = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const t of Object.values(tagState.tags))
+      for (const m of t.moods) count.set(m, (count.get(m) ?? 0) + 1);
+    return MOOD_WORDS.filter((m) => (count.get(m) ?? 0) >= 3);
+  }, [tagState]);
   const chips = mood.session.chips;
+  const chosenMoods = chips.moods ?? [];
   const decadeLabel = (d: number) => t('mood.decade', { decade: String(d).slice(-2) });
 
   const words = [
+    ...summary.moods.map((m) => t(`mood.word.${m}`)),
+    ...(summary.energy ? [t(`mood.energy.${summary.energy}`)] : []),
     ...summary.genres,
     ...summary.decades.map(decadeLabel),
     ...(summary.artists.length
@@ -48,7 +61,7 @@ export function MoodPanel({ onClose }: { onClose: () => void }) {
   ];
 
   function toggleChip(kind: keyof MoodChips, value: string | number): void {
-    const list = chips[kind] as (string | number)[];
+    const list = (chips[kind] ?? []) as (string | number)[];
     const has = list.some((v) => String(v).toLowerCase() === String(value).toLowerCase());
     const nextList = has
       ? list.filter((v) => String(v).toLowerCase() !== String(value).toLowerCase())
@@ -108,6 +121,20 @@ export function MoodPanel({ onClose }: { onClose: () => void }) {
       ) : null}
 
       <div className="flex max-h-64 flex-col gap-3 overflow-y-auto">
+        {moodWords.length ? (
+          <ChipGroup label={t('mood.moods')}>
+            {moodWords.map((m) => (
+              <Chip key={m} on={chosenMoods.includes(m)} onClick={() => toggleChip('moods', m)}>
+                {t(`mood.word.${m}`)}
+              </Chip>
+            ))}
+          </ChipGroup>
+        ) : null}
+        {tagState.total > 0 && tagState.done < tagState.total ? (
+          <p className="text-caption text-muted-foreground">
+            {t('mood.tagging', { done: tagState.done, total: tagState.total })}
+          </p>
+        ) : null}
         {options.genres.length ? (
           <ChipGroup label={t('mood.genres')}>
             {options.genres.map((g) => (

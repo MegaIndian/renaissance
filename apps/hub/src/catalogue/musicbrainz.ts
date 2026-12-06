@@ -69,6 +69,10 @@ export interface MbArtist {
   type?: string;
   score?: number;
 }
+export interface MbTag {
+  name: string;
+  count?: number;
+}
 export interface MbRelease extends MbReleaseRef {
   'artist-credit'?: MbArtistCredit[];
 }
@@ -159,6 +163,19 @@ export function musicBrainzClient(options: {
         { inc: 'recordings+artist-credits+release-groups' },
         who,
       );
+    },
+    /**
+     * Listener tags and genres on a recording or an artist, with their vote counts (mood tags,
+     * F77). Asked at the lowest priority: the tagger must never hold up a typist or an import.
+     */
+    async tags(kind: 'recording' | 'artist', id: string): Promise<MbTag[]> {
+      const body = await get<{ tags?: MbTag[]; genres?: MbTag[] }>(`${kind}/${id}`, {
+        inc: 'tags+genres',
+      });
+      const out = new Map<string, number>();
+      for (const t of [...(body.tags ?? []), ...(body.genres ?? [])])
+        out.set(t.name.toLowerCase(), Math.max(out.get(t.name.toLowerCase()) ?? 0, t.count ?? 1));
+      return [...out].map(([name, count]) => ({ name, count }));
     },
     recording(id: string): Promise<MbRecording> {
       return get<MbRecording>(`recording/${id}`, { inc: 'artist-credits+releases+release-groups' });

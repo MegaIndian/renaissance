@@ -365,3 +365,36 @@ export function splitTitleVersion(title: string): { title: string; version?: str
   if (!match) return { title };
   return { title: match[1]!, version: match[2]!.trim() };
 }
+
+/**
+ * Mood and energy tags (F77, website-first, 2026-12-06): the hub tags every library song from
+ * MusicBrainz listener tags and Deezer's tempo and loudness, and the app reads them for the session
+ * mood. Keyed by the Jellyfin item id.
+ */
+export const MOOD_WORDS = [
+  'chill',
+  'happy',
+  'sad',
+  'energetic',
+  'romantic',
+  'dark',
+  'nostalgic',
+] as const;
+export const MoodWord = z.enum(MOOD_WORDS);
+export type MoodWord = z.infer<typeof MoodWord>;
+
+export const SongTags = z.object({
+  /** Strongest first; empty when no source said anything about the mood. */
+  moods: z.array(MoodWord),
+  /** 0 calm to 1 intense; null when unknown. */
+  energy: z.number().min(0).max(1).nullable(),
+});
+export type SongTags = z.infer<typeof SongTags>;
+
+export const TagsAnswer = z.object({
+  tags: z.record(z.string(), SongTags),
+  /** Songs looked at so far and songs in the library: the first run takes a few minutes. */
+  done: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+export type TagsAnswer = z.infer<typeof TagsAnswer>;

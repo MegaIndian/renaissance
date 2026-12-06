@@ -40,6 +40,19 @@ export function NowPlaying() {
       <div className="mx-auto flex max-w-md flex-col gap-4">
         <h1 className="text-heading font-semibold">{t('nav.nowPlaying')}</h1>
         <EmptyState title={t('player.nothingPlaying')} quiet />
+        <button
+          type="button"
+          onClick={() => setMoodOpen(true)}
+          className={`inline-flex min-h-6 items-center gap-2 self-start rounded-sm border border-border bg-secondary px-3 py-2 text-body text-secondary-foreground ${focusRing}`}
+        >
+          <Icon name="mood" className="size-4" />
+          <span>{t('mood.button')}</span>
+        </button>
+        {moodOpen ? (
+          <Suspense fallback={null}>
+            <MoodPanel onClose={() => setMoodOpen(false)} />
+          </Suspense>
+        ) : null}
       </div>
     );
   }

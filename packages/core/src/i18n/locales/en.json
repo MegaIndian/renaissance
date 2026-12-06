@@ -469,6 +469,22 @@
     "decade": "{{decade}}s",
     "play": "Play this mood",
     "reset": "Start over",
-    "nothingFits": "Nothing in your library fits yet. Heart a song or pick a genre first."
+    "nothingFits": "Nothing in your library fits yet. Heart a song or pick a genre first.",
+    "moods": "Mood",
+    "tagging": "Reading moods for your songs: {{done}} of {{total}}",
+    "word": {
+      "chill": "Chill",
+      "happy": "Happy",
+      "sad": "Sad",
+      "energetic": "Energetic",
+      "romantic": "Romantic",
+      "dark": "Dark",
+      "nostalgic": "Nostalgic"
+    },
+    "energy": {
+      "low": "low energy",
+      "mid": "medium energy",
+      "high": "high energy"
+    }
   }
 }

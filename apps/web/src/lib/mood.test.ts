@@ -7,6 +7,7 @@ import {
   MOOD_AHEAD,
   moodFromSong,
   moodStore,
+  moodTagsStore,
   moodSummary,
   noteMoodFavorite,
   playMood,
@@ -126,5 +127,22 @@ describe('session mood', () => {
     clock += 46 * 60_000;
     noteMoodFavorite(rap[1]!, true);
     expect(moodStore.get().session.signals.map((x) => x.trackId)).toEqual(['rap1']);
+  });
+
+  it('with the hub’s tags, a mood chip plays the songs tagged with it', () => {
+    const { player } = setup();
+    moodTagsStore.set({
+      tags: {
+        pop1: { moods: ['sad'], energy: 0.2 },
+        rap5: { moods: ['sad'], energy: 0.3 },
+        pop2: { moods: ['happy'], energy: 0.8 },
+      },
+      done: 3,
+      total: 3,
+    });
+    setMoodChipsNow({ genres: [], decades: [], moods: ['sad'] });
+    expect(playMood()).toBe(true);
+    expect(player.snapshot.queue.items.map((t) => t.id).sort()).toEqual(['pop1', 'rap5']);
+    moodTagsStore.set({ tags: {}, done: 0, total: 0 });
   });
 });

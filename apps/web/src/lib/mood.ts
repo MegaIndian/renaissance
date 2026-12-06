@@ -27,9 +27,11 @@ import type {
   MoodSession,
   MoodSummary,
   PlayerSnapshot,
+  SongTags,
   Track,
 } from '@renaissance/core';
 
+import { hubStore } from './hub';
 import { libraryStore } from './library';
 import { debug } from './log';
 import { getPlayer } from './player';
@@ -101,6 +103,33 @@ function update(change: (state: MoodState) => MoodState): void {
 
 const tracks = (): readonly Track[] => libraryStore.get().snapshot.tracks;
 
+/**
+ * Mood and energy per song from the hub (F77: MusicBrainz listener tags, Deezer tempo and loudness),
+ * read at start and every 30 minutes while the hub's first pass fills in. Without the hub the mood
+ * runs on artist, genre and era alone.
+ */
+export const moodTagsStore = createStore<{
+  tags: Record<string, SongTags>;
+  done: number;
+  total: number;
+}>({
+  tags: {},
+  done: 0,
+  total: 0,
+});
+const tagOf = (id: string): SongTags | undefined => moodTagsStore.get().tags[id];
+let tagsTimer: ReturnType<typeof setInterval> | undefined;
+
+export async function loadMoodTags(): Promise<void> {
+  const { client } = hubStore.get();
+  if (!client) return;
+  try {
+    moodTagsStore.set(await client.tags());
+  } catch (error) {
+    debug('mood tags failed', error);
+  }
+}
+
 /** What the mood is now, in words, and the chips to offer. */
 export function moodSummary(): MoodSummary & { active: boolean } {
   const { session } = moodStore.get();
@@ -127,7 +156,7 @@ async function relate(track: Track, weight: number): Promise<void> {
 }
 
 function note(track: Track, kind: MoodEventKind): void {
-  update((s) => ({ ...s, session: noteMood(s.session, track, kind, now()) }));
+  update((s) => ({ ...s, session: noteMood(s.session, track, kind, now(), tagOf(track.id)) }));
 }
 
 /** A heart on a song (or taken off one) while music plays. */
@@ -142,7 +171,11 @@ export function noteMoodFavorite(track: Track, liked: boolean): void {
 
 /** "More like this": the song becomes the mood, and the queue after it follows. */
 export function moodFromSong(track: Track): void {
-  update((s) => ({ ...s, keepGoing: true, session: noteMood(s.session, track, 'seed', now()) }));
+  update((s) => ({
+    ...s,
+    keepGoing: true,
+    session: noteMood(s.session, track, 'seed', now(), tagOf(track.id)),
+  }));
   void relate(track, 3);
   refill(true);
 }
@@ -167,7 +200,10 @@ export function resetMood(): void {
 /** Start playing the mood from the library when nothing is playing. */
 export function playMood(): boolean {
   const { session } = moodStore.get();
-  const picks = pickForMood(moodProfile(session, now()), tracks(), { count: MOOD_AHEAD + 1 });
+  const picks = pickForMood(moodProfile(session, now()), tracks(), {
+    count: MOOD_AHEAD + 1,
+    tags: tagOf,
+  });
   if (!picks.length) return false;
   const player = getPlayer();
   player.playTracks(picks, 0);
@@ -206,7 +242,11 @@ export function refill(swap: boolean): void {
   const need = MOOD_AHEAD - upcomingAuto;
   if (need <= 0) return;
   const exclude = new Set(queue.items.slice(queue.index).map((t) => t.id));
-  const picks = pickForMood(moodProfile(state.session, now()), tracks(), { count: need, exclude });
+  const picks = pickForMood(moodProfile(state.session, now()), tracks(), {
+    count: need,
+    exclude,
+    tags: tagOf,
+  });
   if (!picks.length) return;
   // Mood songs play next, ahead of the rest of the queue: the vibe changes now, not after an album.
   // New ones go after the mood songs already waiting right behind the current song.
@@ -245,6 +285,12 @@ let detach: (() => void) | null = null;
 export function startMood(): void {
   if (detach) return;
   load();
+  // The hub's client appears after sign-in; tags are asked for then and every 30 minutes.
+  const unsubscribeHub = hubStore.subscribe((h) => {
+    if (h.client && !moodTagsStore.get().total) void loadMoodTags();
+  });
+  void loadMoodTags();
+  tagsTimer = setInterval(() => void loadMoodTags(), 30 * 60_000);
   const player = getPlayer();
   let watched: Watched | null = null;
   const onSnapshot = (snap: PlayerSnapshot): void => {
@@ -281,6 +327,8 @@ export function startMood(): void {
     load();
   });
   detach = () => {
+    unsubscribeHub();
+    if (tagsTimer) clearInterval(tagsTimer);
     unsubscribePlayer();
     unsubscribeSession();
   };

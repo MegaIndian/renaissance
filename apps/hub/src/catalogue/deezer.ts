@@ -126,6 +126,36 @@ export function deezerClient(
     /** A release's songs; they carry no album, so the caller adds it. */
     albumTracks: (albumId: number, limit = 50, who: Omit<ScheduleOptions, 'key'> = {}) =>
       listAt<Omit<DeezerTrack, 'album'>>(`album/${albumId}/tracks`, { limit: String(limit) }, who),
+    /**
+     * One song's tempo and loudness (mood tags, F77). Deezer gives a bpm of 0 for most songs; gain
+     * is the loudness in dB (about -12 quiet to -5 loud). Undefined when Deezer did not answer.
+     */
+    async trackSound(
+      trackId: number,
+      who: Omit<ScheduleOptions, 'key'> = {},
+    ): Promise<{ bpm: number; gain: number | null } | undefined> {
+      const url = `${base}/track/${trackId}`;
+      try {
+        const res = await limiter.schedule(
+          () =>
+            httpJson<{ bpm?: number; gain?: number; error?: unknown }>(
+              'deezer',
+              url,
+              { timeoutMs: 6_000 },
+              doFetch,
+            ),
+          { ...who, key: url },
+        );
+        if (!res.body || res.body.error) return undefined;
+        return {
+          bpm: typeof res.body.bpm === 'number' ? res.body.bpm : 0,
+          gain: typeof res.body.gain === 'number' ? res.body.gain : null,
+        };
+      } catch (error) {
+        if (error instanceof LimiterBusyError) throw error;
+        return undefined;
+      }
+    },
     /** The most played songs on Deezer right now. */
     chart: (limit = 20, who: Omit<ScheduleOptions, 'key'> = {}) =>
       listAt<DeezerTrack>('chart/0/tracks', { limit: String(limit) }, who),

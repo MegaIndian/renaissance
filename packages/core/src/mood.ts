@@ -12,7 +12,11 @@
  * InstantMix) put next to a liked or chosen song. Nothing here needs the hub or the network; the web layer
  * feeds it events and asks it for the next few songs. A session ends after 45 minutes with no music.
  */
+import type { SongTags } from './hub';
 import type { Track } from './models';
+
+/** The hub's mood and energy for a song (F77), when it has tagged it. */
+export type MoodTagLookup = (trackId: string) => SongTags | undefined;
 
 export type MoodEventKind = 'like' | 'unlike' | 'complete' | 'partial' | 'skip' | 'seed';
 
@@ -24,12 +28,17 @@ export interface MoodSignal {
   genres: string[];
   decade?: number;
   albumId?: string;
+  /** The hub's mood words and energy for the song when it was noted (F77). */
+  moods?: string[];
+  energy?: number;
   at: number;
 }
 
 export interface MoodChips {
   genres: string[];
   decades: number[];
+  /** Mood words chosen outright ("chill", "sad"); absent in sessions saved before F77. */
+  moods?: string[];
 }
 
 export interface MoodSession {
@@ -56,7 +65,10 @@ const WEIGHT: Record<MoodEventKind, number> = {
 };
 
 /** How much one signal counts toward each feature of a song. */
-const FEATURE = { artist: 1, genre: 0.7, decade: 0.35, album: 0.5 } as const;
+const FEATURE = { artist: 1, genre: 0.7, decade: 0.35, album: 0.5, mood: 0.9 } as const;
+const CHIP_MOOD = 4;
+/** How far apart in energy two songs can be before it counts against: a full point at the same energy. */
+const ENERGY_WEIGHT = 1.5;
 const CHIP_GENRE = 4;
 const CHIP_DECADE = 2.5;
 
@@ -103,6 +115,7 @@ export function noteMood(
   track: Track,
   kind: MoodEventKind,
   now: number,
+  tags?: SongTags,
 ): MoodSession {
   const signal: MoodSignal = {
     trackId: track.id,
@@ -114,6 +127,8 @@ export function noteMood(
   const decade = decadeOf(track.year);
   if (decade !== undefined) signal.decade = decade;
   if (track.albumId) signal.albumId = track.albumId;
+  if (tags?.moods.length) signal.moods = [...tags.moods];
+  if (tags && tags.energy !== null) signal.energy = tags.energy;
   // An unlike takes the like back rather than stacking on top of it.
   const signals =
     kind === 'unlike'
@@ -131,7 +146,11 @@ export function setMoodChips(session: MoodSession, chips: MoodChips, now: number
   return {
     ...session,
     lastAt: now,
-    chips: { genres: chips.genres.map(genreKey), decades: [...chips.decades] },
+    chips: {
+      genres: chips.genres.map(genreKey),
+      decades: [...chips.decades],
+      moods: [...(chips.moods ?? [])],
+    },
   };
 }
 
@@ -156,6 +175,9 @@ export interface MoodProfile {
   genres: Map<string, number>;
   decades: Map<number, number>;
   albums: Map<string, number>;
+  moods: Map<string, number>;
+  /** The energy the session leans to (0 calm to 1 intense) and how sure that is (0 to 1). */
+  energy: { target: number; confidence: number } | null;
   related: Record<string, number>;
   /** Songs heard or skipped this session; never offered again. */
   heard: Set<string>;
@@ -171,10 +193,14 @@ export function moodProfile(session: MoodSession, now: number): MoodProfile {
     genres: new Map(),
     decades: new Map(),
     albums: new Map(),
+    moods: new Map(),
+    energy: null,
     related: session.related,
     heard: new Set(),
     active: false,
   };
+  let energySum = 0;
+  let energyWeight = 0;
   for (const s of session.signals) {
     profile.heard.add(s.trackId);
     // The last twenty minutes count fully; older signals fade to half, so the mood can drift.
@@ -189,12 +215,25 @@ export function moodProfile(session: MoodSession, now: number): MoodProfile {
     }
     if (s.decade !== undefined) bump(profile.decades, s.decade, w * FEATURE.decade);
     if (s.albumId) bump(profile.albums, s.albumId, w * FEATURE.album);
+    (s.moods ?? []).forEach((m, i) => bump(profile.moods, m, (w * FEATURE.mood) / (1 + 0.5 * i)));
+    // Energy follows the songs kept, not the ones skipped: a skip says "not this", not "the opposite".
+    if (s.energy !== undefined && w > 0) {
+      energySum += s.energy * w;
+      energyWeight += w;
+    }
   }
+  for (const m of session.chips.moods ?? []) bump(profile.moods, m, CHIP_MOOD);
+  if (energyWeight > 0)
+    profile.energy = {
+      target: energySum / energyWeight,
+      confidence: Math.min(1, energyWeight / 5),
+    };
   for (const g of session.chips.genres) bump(profile.genres, g, CHIP_GENRE);
   for (const d of session.chips.decades) bump(profile.decades, d, CHIP_DECADE);
   profile.active =
     session.chips.genres.length > 0 ||
     session.chips.decades.length > 0 ||
+    (session.chips.moods?.length ?? 0) > 0 ||
     session.signals.some((s) => s.kind !== 'partial');
   return profile;
 }
@@ -217,8 +256,17 @@ export function scoreForMood(
   profile: MoodProfile,
   track: Track,
   rarity?: ReadonlyMap<string, number>,
+  tags?: SongTags,
 ): number {
   let score = 0;
+  if (tags) {
+    tags.moods.forEach((m, i) => (score += (profile.moods.get(m) ?? 0) / (1 + 0.5 * i)));
+    if (profile.energy && tags.energy !== null)
+      score +=
+        ENERGY_WEIGHT *
+        profile.energy.confidence *
+        (1 - 4 * Math.abs(tags.energy - profile.energy.target));
+  }
   const artist = moodArtistKey(track);
   if (artist) score += profile.artists.get(artist) ?? 0;
   const genres = track.genres.map(genreKey);
@@ -241,6 +289,8 @@ export interface MoodPickOptions {
   /** At most this many songs by one artist in one batch. */
   perArtist?: number;
   random?: () => number;
+  /** The hub's mood tags (F77), when it has them. */
+  tags?: MoodTagLookup;
 }
 
 /**
@@ -251,14 +301,14 @@ export interface MoodPickOptions {
 export function pickForMood(
   profile: MoodProfile,
   library: readonly Track[],
-  { count, exclude = new Set(), perArtist = 2, random = Math.random }: MoodPickOptions,
+  { count, exclude = new Set(), perArtist = 2, random = Math.random, tags }: MoodPickOptions,
 ): Track[] {
   if (!profile.active || count <= 0) return [];
   const scored: { track: Track; score: number }[] = [];
   const rarity = genreRarity(library);
   for (const track of library) {
     if (exclude.has(track.id) || profile.heard.has(track.id)) continue;
-    const score = scoreForMood(profile, track, rarity);
+    const score = scoreForMood(profile, track, rarity, tags?.(track.id));
     if (score > 0.6) scored.push({ track, score: score * (0.85 + 0.3 * random()) });
   }
   scored.sort((a, b) => b.score - a.score);
@@ -276,6 +326,10 @@ export function pickForMood(
 }
 
 export interface MoodSummary {
+  /** Mood words (F77), strongest first. */
+  moods: string[];
+  /** Where the session's energy sits, once the tags say. */
+  energy: 'low' | 'mid' | 'high' | null;
   genres: string[];
   decades: number[];
   artists: string[];
@@ -309,7 +363,11 @@ export function describeMood(
     .sort((a, b) => a[1] - b[1])
     .slice(0, 3)
     .map(([k]) => spelled.get(`a:${k}`) ?? spelled.get(k) ?? k);
+  const e = profile.energy;
   return {
+    moods: top(profile.moods, 2),
+    energy:
+      e && e.confidence >= 0.3 ? (e.target < 0.4 ? 'low' : e.target > 0.62 ? 'high' : 'mid') : null,
     genres: top(profile.genres, 3).map((g) => spelled.get(g) ?? g),
     decades: top(profile.decades, 2),
     artists: top(profile.artists, 3).map((a) => spelled.get(`a:${a}`) ?? a),

@@ -168,3 +168,37 @@ describe('genreRarity', () => {
     expect(ids).toEqual(['f2']);
   });
 });
+
+describe('mood tags (F77)', () => {
+  const songs = [
+    track('c1', { artistName: 'A', genres: ['Pop'] }),
+    track('c2', { artistName: 'B', genres: ['Pop'] }),
+    track('e1', { artistName: 'C', genres: ['Pop'] }),
+    track('e2', { artistName: 'D', genres: ['Pop'] }),
+  ];
+  const tagged: Record<string, { moods: ('chill' | 'energetic')[]; energy: number }> = {
+    c1: { moods: ['chill'], energy: 0.2 },
+    c2: { moods: ['chill'], energy: 0.25 },
+    e1: { moods: ['energetic'], energy: 0.9 },
+    e2: { moods: ['energetic'], energy: 0.85 },
+  };
+  const tags = (id: string) => tagged[id];
+
+  it('a mood chip picks the songs tagged with it', () => {
+    const s = setMoodChips(emptyMoodSession(T0), { genres: [], decades: [], moods: ['chill'] }, T0);
+    const ids = pickForMood(moodProfile(s, T0), songs, { count: 4, random: fixed, tags }).map(
+      (t) => t.id,
+    );
+    expect(ids.sort()).toEqual(['c1', 'c2']);
+  });
+
+  it('liking a calm song leads to calm songs, and the summary says so', () => {
+    const s = noteMood(emptyMoodSession(T0), songs[0]!, 'like', T0, tags('c1'));
+    const p = moodProfile(s, T0);
+    const ids = pickForMood(p, songs, { count: 1, random: fixed, tags }).map((t) => t.id);
+    expect(ids).toEqual(['c2']);
+    const d = describeMood(p, s, songs);
+    expect(d.moods).toEqual(['chill']);
+    expect(d.energy).toBe('low');
+  });
+});

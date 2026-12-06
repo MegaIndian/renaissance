@@ -11,6 +11,8 @@ import { discoverJobs } from './discover/jobs.js';
 import { discoverService } from './discover/service.js';
 import type { DiscoverService } from './discover/service.js';
 import { discoverRoutes } from './routes/discover.js';
+import { tagRoutes } from './routes/tags.js';
+import { tagService } from './tags/service.js';
 import { musicBrainzClient } from './catalogue/musicbrainz.js';
 import type { MusicBrainzClient } from './catalogue/musicbrainz.js';
 import { catalogueService } from './catalogue/service.js';
@@ -71,6 +73,8 @@ export interface BuildOptions {
   discoverPrefetch?: boolean;
   /** How often Discover's weekly refresh and clean-up are checked. Default hourly; 0 turns it off. */
   discoverTickMs?: number;
+  /** How often the mood tagger looks for new songs; 0 turns it off (tests). */
+  tagTickMs?: number;
   /** Household rules for the ranking (F80); default: none. */
   rules?: RuleSource;
   /** The tie-break; default: the model when `config.modelPick`, else none. */
@@ -276,6 +280,15 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     discover,
     remember: (profile, input) => jobs.remember(profile, input),
   });
+  // Mood and energy tags (F77): every library song, from MusicBrainz and Deezer, in the background.
+  const tags = tagService({
+    library,
+    musicBrainz,
+    deezer,
+    cache: stores.cache,
+    log,
+  });
+  await tagRoutes(app, { authenticator, tags });
   await eventRoutes(app, {
     authenticator,
     bus,
@@ -304,9 +317,19 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
       discoverTimer.unref();
     });
   }
+  let tagTimer: NodeJS.Timeout | undefined;
+  const tagTickMs = options.tagTickMs ?? 6 * 60 * 60_000;
+  if ((options.startRunner ?? true) && tagTickMs > 0) {
+    app.addHook('onReady', async () => {
+      void tags.run();
+      tagTimer = setInterval(() => void tags.run(), tagTickMs);
+      tagTimer.unref();
+    });
+  }
   app.addHook('onClose', async () => {
     runner.stop();
     if (discoverTimer) clearInterval(discoverTimer);
+    if (tagTimer) clearInterval(tagTimer);
     if (!options.stores) stores.close();
   });
   return app;
