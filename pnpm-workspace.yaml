@@ -25,3 +25,7 @@ auditConfig:
     # picomatch <=4.0.7 (via vite/tinyglobby, vitest, metro/jest-util): no patched version yet.
     # Build-time glob matching only; revisit when a fix is released.
     - GHSA-fc5q-39xc-vjpf
+# cross-spawn <7.1.1 has Windows command and argument injection (GHSA-w3gc-668g-rf8f and two more,
+# audit failing since early December 2026); every path is build and dev tooling (react-native, eslint).
+overrides:
+  cross-spawn@<7.1.1: ^7.1.1
