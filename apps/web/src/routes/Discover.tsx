@@ -33,7 +33,7 @@ export function Discover() {
   const { status, data } = useStoreValue(discoverStore);
   const requests = useStoreValue(requestsStore);
   // Re-render as songs arrive, so Play Discover counts them.
-  useStoreValue(libraryStore);
+  const songCount = useStoreValue(libraryStore).snapshot.tracks.length;
   const mood = useStoreValue(moodStore);
   const moodPicksState = useStoreValue(moodDiscoverStore);
   useEffect(() => {
@@ -42,7 +42,7 @@ export function Discover() {
   // The mood row follows the session: asked again when its seed songs change.
   useEffect(() => {
     if (hub.client) void loadMoodDiscover();
-  }, [hub.client, mood.session]);
+  }, [hub.client, mood.session, songCount]);
 
   if (!hub.client) {
     return (
@@ -52,8 +52,8 @@ export function Discover() {
     );
   }
   const fresh = (s: CatalogueSong) => !findLibraryTrack(s.title, s.artist);
-  const moodIds = new Set(moodPicksState.picks.map((p) => p.song.id));
   const moodPicks = moodPicksState.picks.filter((p) => fresh(p.song)).slice(0, 12);
+  const moodIds = new Set(moodPicks.map((p) => p.song.id));
   // A song in the mood row is not shown again below it.
   const picks = (data?.songs ?? []).filter((p) => fresh(p.song) && !moodIds.has(p.song.id));
   const releases = (data?.releases ?? []).filter((r) => fresh(r.song));

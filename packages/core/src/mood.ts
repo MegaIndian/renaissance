@@ -105,7 +105,13 @@ export function classifyEnd(
   endedNaturally: boolean,
 ): 'complete' | 'skip' | 'partial' {
   if (endedNaturally) return 'complete';
-  if (duration > 0 && (position >= duration * 0.85 || duration - position < 10)) return 'complete';
+  // The last ten seconds count as played through only past half the song: an 8-second interlude
+  // skipped at second 1 is a skip.
+  if (
+    duration > 0 &&
+    (position >= duration * 0.85 || (duration - position < 10 && position >= duration / 2))
+  )
+    return 'complete';
   if (position < SKIP_SECONDS && (duration <= 0 || position < duration / 2)) return 'skip';
   return 'partial';
 }
@@ -355,8 +361,9 @@ export function describeMood(
   for (const t of library) {
     for (const g of t.genres) spelled.set(genreKey(g), g);
     const a = moodArtistKey(t);
+    const shown = t.artistName || t.albumArtistName || '';
     if (a && !spelled.has(`a:${a}`))
-      spelled.set(`a:${a}`, t.artistName.split(/\s*(?:,|&|;| feat\.? | ft\.? | x )\s*/i)[0]!);
+      spelled.set(`a:${a}`, shown.split(/\s*(?:,|&|;| feat\.? | ft\.? | x )\s*/i)[0]!);
   }
   const avoid = [...profile.artists.entries(), ...profile.genres.entries()]
     .filter(([, v]) => v < -1.5)

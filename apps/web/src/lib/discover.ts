@@ -10,7 +10,7 @@ import type { TFunction } from 'i18next';
 
 import { hubStore, requestsStore } from './hub';
 import { libraryStore } from './library';
-import { moodArtistKey, moodAvoidArtists, moodSeeds, moodStore } from './mood';
+import { moodArtistKey, moodAvoidArtists, moodDiscoverSeeds, moodStore } from './mood';
 import { toast } from './toast';
 
 export interface DiscoverState {
@@ -106,6 +106,7 @@ export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promis
       ? { ...s, data: { ...s.data, songs: s.data.songs.filter((p) => p.song.id !== song.id) } }
       : s,
   );
+  moodDiscoverStore.set((s) => ({ ...s, picks: s.picks.filter((p) => p.song.id !== song.id) }));
   try {
     await client.hideSong({ id: song.id, name: `${song.title} · ${song.artist}` });
     toast(t('discover.hidden', { name: song.title }));
@@ -139,7 +140,7 @@ export function loadMoodDiscover(): Promise<void> {
   if (!client) return Promise.resolve();
   const library = libraryStore.get().snapshot.tracks;
   const { session } = moodStore.get();
-  const seeds = moodSeeds(session, library, 8);
+  const seeds = moodDiscoverSeeds(8);
   const seedKey = seeds.map((t) => t.id).join(',');
   const state = moodDiscoverStore.get();
   if (!seeds.length) {
@@ -157,6 +158,8 @@ export function loadMoodDiscover(): Promise<void> {
         artist: t.artistName || t.albumArtistName || '',
       })),
       have,
+      // Not this profile's lasting taste: the hub keeps no seeds and fetches nothing from it.
+      transient: true,
     })
     .then((data) => {
       if (moodDiscoverStore.get().seedKey !== seedKey) return;

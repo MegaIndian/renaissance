@@ -220,7 +220,7 @@ export function discoverService(deps: {
       // An answer Deezer could not fill is not kept: the next open asks again.
       if (songRows.length || releaseRows.length || chartRows.length) {
         deps.cache.set(cacheKey, answer, DISCOVER_TTL_MS);
-        deps.onFresh?.(profile, answer);
+        if (!input.transient) deps.onFresh?.(profile, answer);
       }
       return answer;
     },

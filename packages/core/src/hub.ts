@@ -270,6 +270,11 @@ export const DiscoverInput = z.object({
   have: z.array(z.string().max(2 * HUB_MAX_TEXT)).max(20_000),
   /** True asks past the hub's cache (the Refresh button). */
   refresh: z.boolean().optional(),
+  /**
+   * True for a one-off ask (the session mood's row): the hub neither keeps these seeds for the
+   * weekly refresh nor fetches the answer's songs in the background.
+   */
+  transient: z.boolean().optional(),
 });
 export type DiscoverInput = z.infer<typeof DiscoverInput>;
 

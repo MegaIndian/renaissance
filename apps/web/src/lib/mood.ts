@@ -58,6 +58,8 @@ export const moodStore = createStore<MoodState>({
 });
 
 let now = (): number => Date.now();
+/** True while the mood itself changes the queue; see `refill`. */
+let refilling = false;
 
 function storageKey(): string | null {
   const userId = sessionStore.get().session?.userId;
@@ -83,20 +85,38 @@ function load(): void {
   } catch {
     saved = null;
   }
+  const s = saved?.session;
+  // Anything malformed in storage (an older shape, a hand edit) starts a fresh session.
   const valid =
-    saved?.session && Array.isArray(saved.session.signals) && saved.session.chips ? saved : null;
+    s &&
+    typeof s.lastAt === 'number' &&
+    typeof s.startedAt === 'number' &&
+    Array.isArray(s.signals) &&
+    s.chips &&
+    Array.isArray(s.chips.genres) &&
+    Array.isArray(s.chips.decades) &&
+    (s.chips.moods === undefined || Array.isArray(s.chips.moods)) &&
+    s.related &&
+    typeof s.related === 'object'
+      ? saved
+      : null;
   const session = liveMoodSession(valid?.session ?? null, now());
   const fresh = session !== valid?.session;
   moodStore.set({
     session,
     keepGoing: !fresh && valid?.keepGoing === true,
-    autoKeys: !fresh && Array.isArray(valid?.autoKeys) ? valid.autoKeys : [],
+    // Queue keys are not trusted across a page load (the queue may have been rebuilt): the mood
+    // never removes a song it cannot prove it added. Songs it queued before stay as ordinary songs.
+    autoKeys: [],
   });
 }
 
 function update(change: (state: MoodState) => MoodState): void {
   const before = moodStore.get();
-  const after = change({ ...before, session: liveMoodSession(before.session, now()) });
+  const session = liveMoodSession(before.session, now());
+  // A session over 45 idle minutes old starts fresh, switch off, like a reload would.
+  const base = session === before.session ? before : { session, keepGoing: false, autoKeys: [] };
+  const after = change(base);
   moodStore.set(after);
   save(after);
 }
@@ -145,8 +165,11 @@ export function moodOptions(): MoodChips {
 async function relate(track: Track, weight: number): Promise<void> {
   const { adapter, session } = sessionStore.get();
   if (!adapter || !session) return;
+  const askedIn = moodStore.get().session.startedAt;
   try {
     const mix = await adapter.library(session).instantMix(track.id, 40);
+    // Start over (or a new session) while Jellyfin answered: the mix belongs to the old mood.
+    if (moodStore.get().session.startedAt !== askedIn) return;
     const ids = mix.map((t) => t.id).filter((id) => id !== track.id);
     update((s) => ({ ...s, session: addRelated(s.session, ids, weight) }));
     refill(false);
@@ -197,6 +220,26 @@ export function resetMood(): void {
   update(() => ({ session: emptyMoodSession(now()), keepGoing: false, autoKeys: [] }));
 }
 
+/**
+ * The songs Discover's "for this mood" row starts from: the session's own songs (liked, chosen,
+ * played through), topped up with the library songs that fit best when the mood was said with chips
+ * alone, one per artist.
+ */
+export function moodDiscoverSeeds(max = 8): Track[] {
+  const { session } = moodStore.get();
+  const library = tracks();
+  const own = moodSeeds(session, library, max);
+  if (own.length >= 3) return own;
+  const artists = new Set(own.map((t) => moodArtistKey(t)));
+  const fill = pickForMood(moodProfile(session, now()), library, {
+    count: max * 2,
+    perArtist: 1,
+    random: () => 0.5,
+    tags: tagOf,
+  }).filter((t) => !artists.has(moodArtistKey(t)));
+  return [...own, ...fill].slice(0, max);
+}
+
 /** Start playing the mood from the library when nothing is playing. */
 export function playMood(): boolean {
   const { session } = moodStore.get();
@@ -206,7 +249,13 @@ export function playMood(): boolean {
   });
   if (!picks.length) return false;
   const player = getPlayer();
-  player.playTracks(picks, 0);
+  // The listener would refill on the new song before these keys are known as the mood's own.
+  refilling = true;
+  try {
+    player.playTracks(picks, 0);
+  } finally {
+    refilling = false;
+  }
   const keys = player.snapshot.queue.keys.slice(1);
   update((s) => ({ ...s, keepGoing: true, autoKeys: keys }));
   return true;
@@ -217,11 +266,12 @@ function dropAuto(): void {
   const player = getPlayer();
   const { autoKeys } = moodStore.get();
   if (!autoKeys.length) return;
-  const auto = new Set(autoKeys);
-  const { queue } = player.snapshot;
-  // From the end, so earlier indexes stay valid; never the song playing.
-  for (let i = queue.keys.length - 1; i > queue.index; i--) {
-    if (auto.has(queue.keys[i] as number)) player.removeAt(i);
+  // Each removal looks its key up in the queue as it is now, never at an index read before:
+  // a removal tells the player's listeners at once, and the queue may have moved meanwhile.
+  for (const key of autoKeys) {
+    const { queue } = player.snapshot;
+    const at = queue.keys.indexOf(key);
+    if (at > queue.index) player.removeAt(at); // never the song playing
   }
   update((s) => ({ ...s, autoKeys: [] }));
 }
@@ -231,6 +281,18 @@ function dropAuto(): void {
  * (after a skip or a new choice) so the next song already reflects it.
  */
 export function refill(swap: boolean): void {
+  // The player tells its listeners synchronously, and the listener below refills on a new song:
+  // a refill started from inside a refill would work on a queue the outer one is changing.
+  if (refilling) return;
+  refilling = true;
+  try {
+    refillNow(swap);
+  } finally {
+    refilling = false;
+  }
+}
+
+function refillNow(swap: boolean): void {
   const state = moodStore.get();
   if (!state.keepGoing) return;
   const player = getPlayer();
@@ -286,8 +348,11 @@ export function startMood(): void {
   if (detach) return;
   load();
   // The hub's client appears after sign-in; tags are asked for then and every 30 minutes.
+  let lastClient = hubStore.get().client;
   const unsubscribeHub = hubStore.subscribe((h) => {
-    if (h.client && !moodTagsStore.get().total) void loadMoodTags();
+    if (h.client === lastClient) return;
+    lastClient = h.client;
+    if (h.client) void loadMoodTags();
   });
   void loadMoodTags();
   tagsTimer = setInterval(() => void loadMoodTags(), 30 * 60_000);
@@ -297,25 +362,29 @@ export function startMood(): void {
     const { queue } = snap;
     const key = queue.keys[queue.index];
     const track = queue.items[queue.index];
-    if (watched && watched.key !== key) {
+    if (watched && watched.key === key) {
+      // the same song: only its position moves on
+    } else {
       const was = watched;
-      watched = null;
-      if (was.played) {
+      // The new song is watched before anything changes the queue, so a snapshot the refill
+      // causes is not taken for another song change.
+      watched =
+        key !== undefined && track ? { key, track, position: 0, duration: 0, played: false } : null;
+      let swap = false;
+      if (was?.played) {
         const kind = classifyEnd(was.position, was.duration, false);
         note(was.track, kind);
-        refill(kind === 'skip');
+        swap = kind === 'skip';
       }
+      // A skip swaps the waiting mood songs; any other new song (one ended, an album started, a
+      // song tapped) keeps mood songs waiting behind it.
+      if (watched) refill(swap);
     }
-    if (key === undefined || !track) return;
-    if (!watched) {
-      watched = { key, track, position: 0, duration: 0, played: false };
-      // A new song on (a new album started, a song tapped): keep mood songs waiting behind it.
-      refill(false);
-    }
+    if (!watched) return;
     if (snap.status === 'playing') watched.played = true;
     if (snap.position > 0 || watched.played) {
       watched.position = snap.position;
-      watched.duration = snap.duration || track.duration;
+      watched.duration = snap.duration || watched.track.duration;
     }
   };
   const unsubscribePlayer = player.subscribe(onSnapshot);
@@ -323,6 +392,14 @@ export function startMood(): void {
   const unsubscribeSession = sessionStore.subscribe((s) => {
     const user = s.session?.userId;
     if (user === lastUser) return;
+    // A sign-out the user asked for removes that person's mood from this browser, like the queue.
+    if (lastUser && !user && s.reason !== 'expired') {
+      try {
+        localStorage.removeItem(`${STORAGE_KEY}.${lastUser}`);
+      } catch {
+        /* nothing to forget */
+      }
+    }
     lastUser = user;
     load();
   });

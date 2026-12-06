@@ -145,4 +145,46 @@ describe('session mood', () => {
     expect(player.snapshot.queue.items.map((t) => t.id).sort()).toEqual(['pop1', 'rap5']);
     moodTagsStore.set({ tags: {}, done: 0, total: 0 });
   });
+
+  it('a skip with your own songs queued after the mood songs keeps your songs', async () => {
+    const { player, audio } = setup();
+    player.playTracks([pop[0]!, pop[5]!, pop[6]!], 0);
+    await player.play();
+    noteMoodFavorite(rap[0]!, true);
+    setKeepGoing(true);
+    expect(
+      upcoming(player)
+        .slice(0, MOOD_AHEAD)
+        .every((id) => id.startsWith('rap')),
+    ).toBe(true);
+    audio.emit({ type: 'time', position: 3, duration: 200 });
+    player.next(); // skips pop0; the first mood song plays, the rest are swapped
+    const after = upcoming(player);
+    expect(after).toContain('pop5');
+    expect(after).toContain('pop6');
+    expect(after.filter((id) => !id.startsWith('pop'))).toHaveLength(MOOD_AHEAD);
+    // every mood song still known as the mood's own, none counted twice
+    const { queue } = player.snapshot;
+    const auto = new Set(moodStore.get().autoKeys);
+    expect(queue.keys.slice(queue.index + 1).filter((k) => auto.has(k))).toHaveLength(MOOD_AHEAD);
+  });
+
+  it('Play this mood with the switch already on queues one batch, not two', () => {
+    const { player } = setup();
+    setMoodChipsNow({ genres: ['Hip-Hop'], decades: [] });
+    setKeepGoing(true);
+    expect(playMood()).toBe(true);
+    expect(player.snapshot.queue.items).toHaveLength(MOOD_AHEAD + 1);
+  });
+
+  it('mood chips alone give Discover seeds from the library', async () => {
+    setup();
+    const { moodDiscoverSeeds } = await import('./mood');
+    expect(moodDiscoverSeeds()).toEqual([]);
+    setMoodChipsNow({ genres: ['Pop'], decades: [] });
+    const seeds = moodDiscoverSeeds();
+    expect(seeds.length).toBeGreaterThanOrEqual(3);
+    expect(seeds.every((t) => t.genres.includes('Pop'))).toBe(true);
+    expect(new Set(seeds.map((t) => t.artistName)).size).toBe(seeds.length);
+  });
 });

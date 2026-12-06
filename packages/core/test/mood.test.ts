@@ -202,3 +202,10 @@ describe('mood tags (F77)', () => {
     expect(d.energy).toBe('low');
   });
 });
+
+describe('classifyEnd on short songs', () => {
+  it('an 8-second interlude skipped at second 1 is a skip, played to second 6 is complete', () => {
+    expect(classifyEnd(1, 8, false)).toBe('skip');
+    expect(classifyEnd(6, 8, false)).toBe('complete');
+  });
+});

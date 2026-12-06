@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { ClientErrorReport } from '@renaissance/core';
 
 import type { Authenticator } from '../auth/authenticator.js';
-import { requireProfile } from '../auth/plugin.js';
+import { requireAdmin, requireProfile } from '../auth/plugin.js';
 import type { ErrorLog } from '../db/errors.js';
 import type { Logger } from '../log.js';
 
@@ -40,14 +40,20 @@ export async function logRoutes(
         detail,
         at: entry.at,
       });
-      // Also in the container's own log, so `docker logs` shows it next to the hub's lines.
-      deps.log.info({ source: 'web', who, kind: entry.kind, detail: entry.detail }, entry.message);
+      // Also a line in the container's own log, without the client's text (rows hold the detail;
+      // request bodies are never logged, SECURITY.md).
+      deps.log.info({ source: 'web', who, kind: entry.kind }, 'player reported a problem');
     }
     return reply.code(204).send();
   });
 
-  app.get<{ Querystring: { limit?: string } }>('/log', { preHandler: guard }, async (request) => {
-    const limit = Number(request.query.limit ?? 200);
-    return deps.errors.list(Number.isFinite(limit) ? limit : 200);
-  });
+  // Admins only: rows name who played what and carry server paths (security review 2026-12-06).
+  app.get<{ Querystring: { limit?: string } }>(
+    '/log',
+    { preHandler: [guard, requireAdmin] },
+    async (request) => {
+      const limit = Number(request.query.limit ?? 200);
+      return deps.errors.list(Number.isFinite(limit) ? limit : 200);
+    },
+  );
 }

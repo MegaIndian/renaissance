@@ -59,11 +59,17 @@ describe('GET /preview/:id (Deezer links expire after 15 minutes)', () => {
     expect((await hub.inject({ method: 'GET', url: '/preview/abc' })).statusCode).toBe(400);
   });
 
-  it('answers 404 and logs it when Deezer has no preview', async () => {
-    const { app: hub, stores } = await app(async () => undefined);
+  it('answers 404 when Deezer has no preview, asks once per 10 minutes, and keeps it out of the error log', async () => {
+    let asked = 0;
+    const { app: hub, stores } = await app(async () => {
+      asked += 1;
+      return undefined;
+    });
     expect((await hub.inject({ method: 'GET', url: '/preview/7' })).statusCode).toBe(404);
-    const rows = stores.errors.list();
-    expect(rows[0]).toMatchObject({ source: 'hub', level: 'warn', kind: 'sample' });
+    expect((await hub.inject({ method: 'GET', url: '/preview/7' })).statusCode).toBe(404);
+    expect(asked).toBe(1);
+    // Anyone may ask for any id: a miss must not push real problems out of the log.
+    expect(stores.errors.list()).toEqual([]);
   });
 });
 

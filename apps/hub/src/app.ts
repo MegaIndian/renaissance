@@ -309,7 +309,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   const tags = tagService({
     library,
     musicBrainz,
-    deezer,
+    deezer: options.deezer ?? deezer,
     cache: stores.cache,
     log,
   });

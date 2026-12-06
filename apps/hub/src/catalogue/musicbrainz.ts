@@ -77,6 +77,9 @@ export interface MbRelease extends MbReleaseRef {
   'artist-credit'?: MbArtistCredit[];
 }
 
+/** A MusicBrainz id: a lower-case UUID. */
+export const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export function userAgent(version: string, contact: string | undefined): string {
   return `Renaissance/${version} (${contact ?? 'https://github.com/MegaIndian/renaissance'})`;
 }
@@ -166,9 +169,11 @@ export function musicBrainzClient(options: {
     },
     /**
      * Listener tags and genres on a recording or an artist, with their vote counts (mood tags,
-     * F77). Asked at the lowest priority: the tagger must never hold up a typist or an import.
+     * F77). The tagger asks one at a time, so a search waits behind at most one of these. The id
+     * comes from file tags, so anything but a MusicBrainz id is refused before it reaches the URL.
      */
     async tags(kind: 'recording' | 'artist', id: string): Promise<MbTag[]> {
+      if (!MBID.test(id)) throw new Error('not a MusicBrainz id');
       const body = await get<{ tags?: MbTag[]; genres?: MbTag[] }>(`${kind}/${id}`, {
         inc: 'tags+genres',
       });

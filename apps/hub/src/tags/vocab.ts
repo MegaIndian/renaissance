@@ -170,7 +170,9 @@ export function moodsFrom(input: TagInput): SongTags {
         if (words.some((w) => hasWord(name, w))) best.set(mood, Math.max(best.get(mood) ?? 0, by));
     for (const [mood, by] of best) add(mood, by);
   };
-  const votes = (t: { count?: number }) => Math.min(3, Math.max(1, t.count ?? 1));
+  // A tag MusicBrainz listeners voted down (count 0 or less) is no evidence at all.
+  const votes = (t: { count?: number }) =>
+    t.count !== undefined && t.count <= 0 ? 0 : Math.min(3, Math.max(1, t.count ?? 1));
   // The song's own tags: mood words outright, genres as hints.
   const loose: { name: string; by: number }[] = [];
   for (const t of input.recording) {

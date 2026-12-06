@@ -30,7 +30,7 @@ export async function discoverRoutes(
       const parsed = DiscoverInput.safeParse(request.body);
       if (!parsed.success)
         return reply.code(400).send({ error: 'invalid_request', issues: parsed.error.issues });
-      deps.remember?.(request.profile!.id, parsed.data);
+      if (!parsed.data.transient) deps.remember?.(request.profile!.id, parsed.data);
       return deps.discover.build(request.profile!.id, parsed.data);
     },
   );

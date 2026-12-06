@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createStores } from '../src/db/index.js';
+import { HttpError } from '../src/http.js';
 import { tagService } from '../src/tags/service.js';
 import { moodsFrom } from '../src/tags/vocab.js';
 
@@ -81,7 +82,9 @@ describe('moodsFrom', () => {
 });
 
 describe('tagService', () => {
-  function setup(options: { mbFails?: boolean } = {}) {
+  function setup(
+    options: { mbFails?: boolean; recordingGone?: boolean; artistFails?: boolean } = {},
+  ) {
     const stores = createStores(':memory:');
     const calls: string[] = [];
     const songs = [
@@ -101,11 +104,22 @@ describe('tagService', () => {
         tags: async (kind: string, id: string) => {
           calls.push(`mb ${kind} ${id}`);
           if (options.mbFails) throw new Error('503');
+          if (options.recordingGone && kind === 'recording' && id === 'rec1')
+            throw new HttpError('musicbrainz', 404);
+          if (options.artistFails && kind === 'artist') throw new HttpError('musicbrainz', 503);
           return kind === 'recording' ? [{ name: 'chill', count: 2 }] : [{ name: 'country' }];
         },
         searchRecordings: async (q: string) => {
           calls.push(`mb search ${q}`);
-          return [];
+          return q.includes('Breathe')
+            ? [
+                {
+                  id: 'rec2',
+                  title: 'Breathe',
+                  'artist-credit': [{ name: 'T', artist: { id: 'art1', name: 'T' } }],
+                },
+              ]
+            : [];
         },
       },
       deezer: {
@@ -145,6 +159,24 @@ describe('tagService', () => {
     expect(calls.length).toBe(before); // both remembered (one as nothing found)
   });
 
+  it('a recording id MusicBrainz does not know falls back to a search, and is not asked every pass', async () => {
+    const { tags, calls } = setup({ recordingGone: true });
+    await tags.run();
+    expect(calls).toContain('mb search recording:"Breathe" AND artist:"Taylor Swift"');
+    expect(calls).toContain('mb recording rec2');
+    expect(tags.answer().tags['j1']?.moods).toEqual(['chill']);
+    const before = calls.length;
+    await tags.run();
+    expect(calls.length).toBe(before);
+  });
+
+  it('a failed artist lookup is not remembered as complete', async () => {
+    const { tags, calls } = setup({ artistFails: true });
+    await tags.run();
+    await tags.run();
+    expect(calls.filter((c) => c === 'mb recording rec1')).toHaveLength(2);
+  });
+
   it('a pass MusicBrainz refused is asked again next time', async () => {
     const { tags, calls } = setup({ mbFails: true });
     await tags.run();
@@ -159,18 +191,20 @@ describe('tag sources and route', () => {
     const { musicBrainzClient } = await import('../src/catalogue/musicbrainz.js');
     const { fakeFetch, instantSleep } = await import('./helpers.js');
     const { fetch, calls } = fakeFetch({
-      '/recording/r1': () => ({
+      '/recording/0b9e4fa8-3a0f-4d58-9d5c-6a1cb1f0a2b1': () => ({
         tags: [{ name: 'Chill', count: 2 }],
         genres: [{ name: 'chill', count: 5 }, { name: 'pop' }],
       }),
     });
     const mb = musicBrainzClient({ version: '0', contact: undefined, fetch, sleep: instantSleep });
-    const tags = await mb.tags('recording', 'r1');
+    const tags = await mb.tags('recording', '0b9e4fa8-3a0f-4d58-9d5c-6a1cb1f0a2b1');
     expect(tags).toEqual([
       { name: 'chill', count: 5 },
       { name: 'pop', count: 1 },
     ]);
     expect(calls[0]?.url).toContain('inc=tags%2Bgenres');
+    await expect(mb.tags('artist', '../x?inc=')).rejects.toThrow('not a MusicBrainz id');
+    expect(calls).toHaveLength(1);
   });
 
   it('Deezer trackSound reads tempo and loudness, undefined on an error', async () => {
@@ -191,11 +225,27 @@ describe('tag sources and route', () => {
   it('the library lists every song with its ids and genres', async () => {
     const { jellyfinLibrary } = await import('../src/jellyfin/library.js');
     const { fakeFetch } = await import('./helpers.js');
+    const { ALL_TRACKS_PAGE } = await import('../src/jellyfin/library.js');
+    const total = ALL_TRACKS_PAGE + 2;
     const { fetch, calls } = fakeFetch({
-      '/Items': () => ({ Items: [{ Id: 'j1', Name: 'A', Type: 'Audio' }], TotalRecordCount: 1 }),
+      '/Items': (url: URL) => {
+        const start = Number(url.searchParams.get('StartIndex'));
+        const n = Math.min(ALL_TRACKS_PAGE, total - start);
+        return {
+          Items: Array.from({ length: n }, (_, i) => ({
+            Id: `j${start + i}`,
+            Name: 'A',
+            Type: 'Audio',
+          })),
+          TotalRecordCount: total,
+        };
+      },
     });
     const lib = jellyfinLibrary({ url: 'http://jf.test', apiKey: 'k', fetch });
-    expect((await lib.allTracks()).map((i) => i.Id)).toEqual(['j1']);
+    const all = await lib.allTracks();
+    expect(all).toHaveLength(total);
+    expect(all.at(-1)?.Id).toBe(`j${total - 1}`);
+    expect(calls).toHaveLength(2);
     expect(calls[0]?.url).toContain('IncludeItemTypes=Audio');
   });
 
@@ -220,6 +270,53 @@ describe('tag sources and route', () => {
     });
     expect(ok.statusCode).toBe(200);
     expect(ok.json()).toEqual({ tags: {}, done: 0, total: 0 });
+    await app.close();
+  });
+});
+
+describe('Discover one-off asks (the mood row)', () => {
+  it('a transient ask is answered without keeping its seeds', async () => {
+    const Fastify = (await import('fastify')).default;
+    const { discoverRoutes } = await import('../src/routes/discover.js');
+    const { staticAuthenticator } = await import('../src/auth/authenticator.js');
+    const { sahil } = await import('./helpers.js');
+    const remembered: unknown[] = [];
+    const built: unknown[] = [];
+    const app = Fastify();
+    await discoverRoutes(app, {
+      authenticator: staticAuthenticator({ 'tok-sahil': sahil }),
+      discover: {
+        build: async (_p: string, input: unknown) => {
+          built.push(input);
+          return {
+            songs: [],
+            releases: [],
+            chart: [],
+            seeds: [],
+            generatedAt: new Date().toISOString(),
+          };
+        },
+        hide: () => undefined,
+      } as never,
+      remember: (_p, input) => remembered.push(input),
+    });
+    const headers = { authorization: 'Bearer tok-sahil' };
+    const song = { title: 'Halo', artist: 'Beyoncé' };
+    await app.inject({
+      method: 'POST',
+      url: '/discover',
+      headers,
+      payload: { songs: [song], have: [], transient: true },
+    });
+    expect(built).toHaveLength(1);
+    expect(remembered).toHaveLength(0);
+    await app.inject({
+      method: 'POST',
+      url: '/discover',
+      headers,
+      payload: { songs: [song], have: [] },
+    });
+    expect(remembered).toHaveLength(1);
     await app.close();
   });
 });

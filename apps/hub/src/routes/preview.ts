@@ -26,6 +26,8 @@ export async function previewRoutes(
 ): Promise<void> {
   const now = deps.now ?? Date.now;
   const fresh = new Map<number, { url: string; until: number }>();
+  /** Ids Deezer had no preview for, kept 10 minutes so random ids cannot keep the limiter busy. */
+  const missing = new Map<number, number>();
 
   app.get<{ Params: { id: string } }>('/preview/:id', async (request, reply) => {
     const id = Number(request.params.id);
@@ -34,9 +36,15 @@ export async function previewRoutes(
     const known = fresh.get(id);
     if (known && known.until - now() > MARGIN_MS)
       return reply.header('cache-control', 'no-store').redirect(known.url, 302);
+    const missedAt = missing.get(id);
+    if (missedAt !== undefined && now() - missedAt < 10 * 60_000)
+      return reply.code(404).send({ error: 'no_preview' });
     const track = await deps.deezer.track(id).catch(() => undefined);
     if (!track?.preview) {
-      deps.log.warn({ kind: 'sample', deezerId: id }, 'no fresh preview from Deezer');
+      // Info, not warn: anyone can ask for any id, and warnings land in the error log's table.
+      deps.log.info({ kind: 'sample', deezerId: id }, 'no fresh preview from Deezer');
+      if (missing.size >= KEEP) missing.delete(missing.keys().next().value as number);
+      missing.set(id, now());
       return reply.code(404).send({ error: 'no_preview' });
     }
     if (fresh.size >= KEEP) fresh.delete(fresh.keys().next().value as number);
