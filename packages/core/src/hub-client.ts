@@ -108,10 +108,10 @@ export function createHubClient(options: HubClientOptions) {
         undefined,
         signal,
       ),
-    /** Discover (F88): similar artists not in the library, new releases from its artists, the chart. */
+    /** Discover (F88): songs like the ones played most, new releases, the chart. */
     discover: (input: DiscoverInput) => call(Discover, 'POST', '/discover', input),
-    /** A thumbs-down: the artist stays out of Discover for this profile. */
-    hideArtist: (input: DiscoverHide) => call(z.undefined(), 'POST', '/discover/hide', input),
+    /** A thumbs-down: the song stays out of Discover for this profile. */
+    hideSong: (input: DiscoverHide) => call(z.undefined(), 'POST', '/discover/hide', input),
     /** The caller's own requests and the ones they watch, newest first. */
     requests: () => call(MusicRequest.array(), 'GET', '/requests'),
     request: (id: string) => call(MusicRequest, 'GET', `/requests/${encodeURIComponent(id)}`),

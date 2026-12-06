@@ -1,3 +1,4 @@
+import { songKey } from '@renaissance/core';
 import { describe, expect, it } from 'vitest';
 
 import { staticAuthenticator } from '../src/auth/authenticator.js';
@@ -33,11 +34,22 @@ const polo = artist(10, 'Polo G');
 const melly = artist(11, 'YNW Melly');
 const tecca = artist(12, 'Lil Tecca');
 
+const hoodie = artist(13, 'Roddy Ricch');
+
 function fakeDeezer(over: Partial<Record<keyof DeezerClient, unknown>> = {}) {
   const calls: string[] = [];
-  const related: Record<number, DeezerArtist[]> = {
-    1: [polo, boogie, melly],
-    2: [polo, tecca, tjay],
+  const seedTracks = [track(1, 'Calling My Phone', tjay), track(2, 'Drowning', boogie)];
+  // Deezer's song mix for each seed's artist: Rapstar sits in both, so it leads.
+  const radio: Record<number, DeezerTrack[]> = {
+    1: [
+      track(100, 'Calling My Phone', tjay), // the seed itself
+      track(101, 'RAPSTAR', polo),
+      track(102, 'Murder on My Mind', melly),
+      track(103, 'Pop Out (feat. Lil Tjay)', polo),
+      track(104, 'Martin & Gina', polo), // a third Polo G song: over the two-per-artist cap
+      track(105, 'F.N', tjay), // in the library already
+    ],
+    2: [track(201, 'Ransom', tecca), track(101, 'RAPSTAR', polo), track(202, 'The Box', hoodie)],
   };
   const albums: Record<number, DeezerAlbum[]> = {
     1: [
@@ -53,19 +65,11 @@ function fakeDeezer(over: Partial<Record<keyof DeezerClient, unknown>> = {}) {
     ],
   };
   const client = {
-    searchArtists: async (q: string) => {
-      calls.push(`search ${q}`);
-      return [tjay, boogie].filter((a) => a.name.toLowerCase() === q.toLowerCase());
+    searchTrack: async (who: string, title: string) => {
+      calls.push(`track ${who} ${title}`);
+      return seedTracks.filter((t) => t.title === title && t.artist.name === who);
     },
-    related: async (id: number) => (calls.push(`related ${id}`), related[id] ?? []),
-    top: async (id: number) => {
-      calls.push(`top ${id}`);
-      const who = [polo, melly, tecca].find((a) => a.id === id)!;
-      return [
-        track(id * 100, `${who.name} hit`, who, 9),
-        track(id * 100 + 1, `${who.name} two`, who),
-      ];
-    },
+    radio: async (id: number) => (calls.push(`radio ${id}`), radio[id] ?? []),
     albums: async (id: number) => albums[id] ?? [],
     albumTracks: async (id: number) =>
       id === 500
@@ -81,34 +85,43 @@ function fakeDeezer(over: Partial<Record<keyof DeezerClient, unknown>> = {}) {
 }
 
 const NOW = Date.parse('2026-12-05T12:00:00Z');
+const seeds = [
+  { title: 'Calling My Phone', artist: 'Lil Tjay feat. 6LACK' },
+  { title: 'Not Every Day', artist: 'Lil Tjay' }, // same artist: one mix per artist
+  { title: 'Drowning', artist: 'A Boogie Wit da Hoodie' },
+];
+const have = [songKey('F.N', 'Lil Tjay'), songKey('Drowning', 'A Boogie Wit da Hoodie')];
 
 describe('Discover (F88)', () => {
-  it('scores similar artists by how many seeds point at them and leaves out what the library has', async () => {
+  it('picks songs, not artists: scored across the seed songs, two per artist, never what the library has', async () => {
     const stores = memoryStores();
-    const { client } = fakeDeezer();
+    const { client, calls } = fakeDeezer();
     const discover = discoverService({
       deezer: client,
       cache: stores.cache,
       hidden: stores.hidden,
       now: () => NOW,
     });
-    const out = await discover.build(sahil.id, {
-      seeds: ['Lil Tjay feat. 6LACK', 'A Boogie Wit da Hoodie'],
-      have: ['Lil Tjay', 'A Boogie Wit da Hoodie', 'The Weeknd'],
-    });
-    expect(out.seeds).toEqual(['Lil Tjay', 'A Boogie Wit da Hoodie']);
-    // Polo G is pointed at by both seeds, so it leads; the seeds themselves never appear.
-    expect(out.similar.map((a) => a.name)).toEqual(['Polo G', 'YNW Melly', 'Lil Tecca']);
-    expect(out.similar[0]).toMatchObject({
-      id: 'dz:artist:10',
-      because: ['Lil Tjay', 'A Boogie Wit da Hoodie'],
-      art: 'https://img.test/a10.jpg',
-    });
-    expect(out.similar[0]!.songs[0]).toMatchObject({
-      id: 'dz:track:1000',
-      title: 'Polo G hit',
-      artist: 'Polo G',
-      preview: 'https://cdn.test/p1000.mp3',
+    const out = await discover.build(sahil.id, { songs: seeds, have });
+    expect(out.seeds).toEqual(['Calling My Phone', 'Drowning']);
+    expect(calls.filter((c) => c.startsWith('radio'))).toEqual(['radio 1', 'radio 2']);
+    // RAPSTAR is in both mixes, so it leads; the first seed (played most) weighs more than the
+    // second; the seeds and F.N (in the library) never appear; a third Polo G song is left out.
+    expect(out.songs.map((p) => p.song.title)).toEqual([
+      'RAPSTAR',
+      'Murder on My Mind',
+      'Pop Out (feat. Lil Tjay)',
+      'Ransom',
+      'The Box',
+    ]);
+    expect(out.songs[0]).toEqual({
+      song: expect.objectContaining({
+        id: 'dz:track:101',
+        title: 'RAPSTAR',
+        artist: 'Polo G',
+        preview: 'https://cdn.test/p101.mp3',
+      }),
+      because: ['Calling My Phone', 'Drowning'],
     });
     // Only the recent release, shown as its most played song with the release's cover.
     expect(out.releases).toEqual([
@@ -126,7 +139,7 @@ describe('Discover (F88)', () => {
     expect(out.chart.map((s) => s.title)).toEqual(['Chart Song']);
   });
 
-  it('keeps a turned-down artist out for good and answers from the cache until Refresh', async () => {
+  it('keeps a turned-down song out for good and answers from the cache until Refresh', async () => {
     const stores = memoryStores();
     const { client, calls } = fakeDeezer();
     const discover = discoverService({
@@ -135,17 +148,23 @@ describe('Discover (F88)', () => {
       hidden: stores.hidden,
       now: () => NOW,
     });
-    const input = { seeds: ['Lil Tjay'], have: ['Lil Tjay'] };
+    const input = { songs: seeds, have };
     await discover.build(sahil.id, input);
     const before = calls.length;
     await discover.build(sahil.id, input);
     expect(calls.length).toBe(before);
-    discover.hide(sahil.id, 'dz:artist:10', 'Polo G');
+    discover.hide(sahil.id, 'dz:track:101', 'RAPSTAR · Polo G');
     const after = await discover.build(sahil.id, input);
-    expect(after.similar.map((a) => a.name)).not.toContain('Polo G');
+    expect(after.songs.map((p) => p.song.title)).not.toContain('RAPSTAR');
+    // A hide from before songs (an artist) still keeps that artist's songs out.
+    discover.hide(sahil.id, 'dz:artist:11', 'YNW Melly');
     const refreshed = await discover.build(sahil.id, { ...input, refresh: true });
-    // A Boogie has no songs on Deezer in this fake, so it is not offered either.
-    expect(refreshed.similar.map((a) => a.name)).toEqual(['YNW Melly']);
+    expect(refreshed.songs.map((p) => p.song.title)).toEqual([
+      'Pop Out (feat. Lil Tjay)',
+      'Martin & Gina',
+      'Ransom',
+      'The Box',
+    ]);
   });
 
   it('answers what it can when Deezer fails, and keeps nothing empty in the cache', async () => {
@@ -153,22 +172,26 @@ describe('Discover (F88)', () => {
     const fail = async () => {
       throw new Error('down');
     };
-    const { client } = fakeDeezer({ searchArtists: fail, chart: fail });
+    const { client } = fakeDeezer({ searchTrack: fail, chart: fail });
     const discover = discoverService({
       deezer: client,
       cache: stores.cache,
       hidden: stores.hidden,
       now: () => NOW,
     });
-    const out = await discover.build(sahil.id, { seeds: ['Lil Tjay'], have: [] });
-    expect(out).toMatchObject({ similar: [], releases: [], chart: [], seeds: [] });
+    const out = await discover.build(sahil.id, { songs: seeds, have: [] });
+    expect(out).toMatchObject({ songs: [], releases: [], chart: [], seeds: [] });
     expect(stores.cache.get('discover:chart')).toBeUndefined();
   });
 
-  it('takes the first named artist as the one that counts', () => {
+  it('takes the first named artist and the song’s own name as what counts', () => {
     expect(primaryArtist('Lil Tjay feat. 6LACK')).toBe('Lil Tjay');
     expect(primaryArtist('Drake & Future')).toBe('Drake');
     expect(primaryArtist('The Weeknd')).toBe('The Weeknd');
+    expect(songKey('Pop Out (feat. Lil Tjay)', 'Polo G')).toBe(
+      songKey('Pop Out', 'Polo G & Lil Tjay'),
+    );
+    expect(songKey('Halo - Remastered 2011', 'Beyoncé')).toBe('halo|beyonce');
   });
 
   it('serves POST /discover and POST /discover/hide to a signed-in profile only', async () => {
@@ -191,7 +214,7 @@ describe('Discover (F88)', () => {
     await app.ready();
     const auth = { authorization: 'Bearer tok-sahil' };
     expect(
-      (await app.inject({ method: 'POST', url: '/discover', payload: { seeds: [], have: [] } }))
+      (await app.inject({ method: 'POST', url: '/discover', payload: { songs: [], have: [] } }))
         .statusCode,
     ).toBe(401);
     expect(
@@ -200,7 +223,7 @@ describe('Discover (F88)', () => {
           method: 'POST',
           url: '/discover',
           headers: auth,
-          payload: { seeds: 'x' },
+          payload: { seeds: ['Lil Tjay'], have: [] },
         })
       ).statusCode,
     ).toBe(400);
@@ -208,18 +231,20 @@ describe('Discover (F88)', () => {
       method: 'POST',
       url: '/discover',
       headers: auth,
-      payload: { seeds: ['Lil Tjay'], have: ['Lil Tjay'] },
+      payload: { songs: seeds, have },
     });
     expect(ok.statusCode).toBe(200);
-    expect(ok.json().similar[0].name).toBe('Polo G');
+    expect(ok.json().songs[0].song.title).toBe('RAPSTAR');
     const hide = await app.inject({
       method: 'POST',
       url: '/discover/hide',
       headers: auth,
-      payload: { artistId: 'dz:artist:10', name: 'Polo G' },
+      payload: { id: 'dz:track:101', name: 'RAPSTAR · Polo G' },
     });
     expect(hide.statusCode).toBe(204);
-    expect(stores.hidden.list(sahil.id)).toEqual([{ artistId: 'dz:artist:10', name: 'Polo G' }]);
+    expect(stores.hidden.list(sahil.id)).toEqual([
+      { id: 'dz:track:101', name: 'RAPSTAR · Polo G' },
+    ]);
     await app.close();
   });
 });

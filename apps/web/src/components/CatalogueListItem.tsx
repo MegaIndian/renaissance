@@ -21,6 +21,7 @@ export function CatalogueListItem({
   primary = false,
   note,
   list,
+  trailing,
 }: {
   row: CatalogueRow;
   /** The songs around this one: the bottom bar's next and previous move through them. */
@@ -29,6 +30,8 @@ export function CatalogueListItem({
   position: number;
   primary?: boolean;
   note?: string;
+  /** One more control at the row's end (Discover's Not for me). */
+  trailing?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -76,6 +79,7 @@ export function CatalogueListItem({
       ) : (
         <RowGlyph status={status} />
       )}
+      {trailing}
     </li>
   );
 }

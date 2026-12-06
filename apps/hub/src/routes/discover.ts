@@ -1,6 +1,6 @@
 /**
- * /discover (F88): `POST /discover` answers similar artists not in the library, new releases from
- * the profile's artists and the chart; `POST /discover/hide` keeps an artist out for good.
+ * /discover (F88): `POST /discover` answers songs like the profile's own, new releases and the chart;
+ * `POST /discover/hide` keeps a song out for good.
  */
 import type { FastifyInstance } from 'fastify';
 
@@ -22,19 +22,24 @@ export async function discoverRoutes(
 ): Promise<void> {
   const guard = requireProfile(deps.authenticator);
 
-  app.post('/discover', { preHandler: guard }, async (request, reply) => {
-    const parsed = DiscoverInput.safeParse(request.body);
-    if (!parsed.success)
-      return reply.code(400).send({ error: 'invalid_request', issues: parsed.error.issues });
-    deps.remember?.(request.profile!.id, parsed.data);
-    return deps.discover.build(request.profile!.id, parsed.data);
-  });
+  // Every song the library has rides along (about 40 bytes each), so the body may pass 1 MB.
+  app.post(
+    '/discover',
+    { preHandler: guard, bodyLimit: 4 * 1024 * 1024 },
+    async (request, reply) => {
+      const parsed = DiscoverInput.safeParse(request.body);
+      if (!parsed.success)
+        return reply.code(400).send({ error: 'invalid_request', issues: parsed.error.issues });
+      deps.remember?.(request.profile!.id, parsed.data);
+      return deps.discover.build(request.profile!.id, parsed.data);
+    },
+  );
 
   app.post('/discover/hide', { preHandler: guard }, async (request, reply) => {
     const parsed = DiscoverHide.safeParse(request.body);
     if (!parsed.success)
       return reply.code(400).send({ error: 'invalid_request', issues: parsed.error.issues });
-    deps.discover.hide(request.profile!.id, parsed.data.artistId, parsed.data.name);
+    deps.discover.hide(request.profile!.id, parsed.data.id, parsed.data.name);
     return reply.code(204).send();
   });
 }

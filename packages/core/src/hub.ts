@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { normalize } from './search';
+
 /** Longest title, artist, album, rule or name the hub accepts. */
 export const HUB_MAX_TEXT = 200;
 
@@ -232,30 +234,51 @@ export const AlreadyHere = z.object({
 });
 export type AlreadyHere = z.infer<typeof AlreadyHere>;
 
-// Discover (F88): music not in the library, from Deezer's related artists, new releases and chart
+// Discover (F88): songs not in the library, picked song by song from the ones played and kept most
 
-/** What the app tells the hub about its library: who it plays most, and every artist it has. */
+/** "Lil Tjay feat. 6LACK", "Drake & Future": the first named artist is the one that counts. */
+export function primaryArtist(name: string): string {
+  return (
+    name.split(/\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s*/i)[0] ?? name
+  ).trim();
+}
+
+/** "Halo (feat. X)", "Halo - Remastered 2011", "Halo [Radio Edit]": the song's own name, "Halo". */
+export function songTitle(title: string): string {
+  return title
+    .replace(
+      /\s*[([](?:feat|ft|with|prod|radio edit|album version|explicit|clean|remaster)[^)\]]*[)\]]/gi,
+      '',
+    )
+    .replace(/\s+-\s+(?:.*remaster.*|radio edit|album version|explicit|clean)$/i, '')
+    .trim();
+}
+
+/** The key two songs are the same song by: the song's own name and its first artist. */
+export function songKey(title: string, artist: string): string {
+  return `${normalize(songTitle(title))}|${normalize(primaryArtist(artist))}`;
+}
+
+export const DiscoverSeed = z.object({ title: text, artist: text });
+export type DiscoverSeed = z.infer<typeof DiscoverSeed>;
+
+/** What the app tells the hub: the songs it plays or keeps most, and every song it has. */
 export const DiscoverInput = z.object({
-  /** The artists the profile plays or keeps most, most first. */
-  seeds: z.array(text).max(12),
-  /** Every artist in the library (and asked for), so the hub leaves them out. */
-  have: z.array(text).max(1000),
+  /** The songs the profile plays or keeps most, most first (one per artist). */
+  songs: z.array(DiscoverSeed).max(12),
+  /** `songKey` of every song in the library (and asked for), so the hub leaves them out. */
+  have: z.array(z.string().max(2 * HUB_MAX_TEXT)).max(20_000),
   /** True asks past the hub's cache (the Refresh button). */
   refresh: z.boolean().optional(),
 });
 export type DiscoverInput = z.infer<typeof DiscoverInput>;
 
-export const DiscoverArtist = z.object({
-  /** `dz:artist:<id>`. */
-  id: z.string().min(1),
-  name: z.string().min(1),
-  art: z.url().optional(),
-  /** The seeds that point at this artist, strongest first: "because you have X and Y". */
+export const DiscoverPick = z.object({
+  song: CatalogueSong,
+  /** The seed songs that lead to this one, strongest first: "Like Halo and Umbrella". */
   because: z.array(z.string().min(1)).min(1),
-  /** The artist's most played songs, each with a preview where Deezer has one. */
-  songs: z.array(CatalogueSong),
 });
-export type DiscoverArtist = z.infer<typeof DiscoverArtist>;
+export type DiscoverPick = z.infer<typeof DiscoverPick>;
 
 export const DiscoverRelease = z.object({
   album: z.string().min(1),
@@ -270,17 +293,20 @@ export const DiscoverRelease = z.object({
 export type DiscoverRelease = z.infer<typeof DiscoverRelease>;
 
 export const Discover = z.object({
-  similar: z.array(DiscoverArtist),
+  /** Songs like the seeds, best first; never grouped by artist. */
+  songs: z.array(DiscoverPick),
   releases: z.array(DiscoverRelease),
   chart: z.array(CatalogueSong),
+  /** The seed songs' titles, most first. */
   seeds: z.array(z.string()),
   generatedAt: z.iso.datetime(),
 });
 export type Discover = z.infer<typeof Discover>;
 
-/** Hides an artist from Discover for this profile, for good (a thumbs-down). */
+/** Hides a song from Discover for this profile, for good (a thumbs-down). */
 export const DiscoverHide = z.object({
-  artistId: z.string().min(1).max(64),
+  /** `dz:track:<id>`. */
+  id: z.string().min(1).max(64),
   name: text,
 });
 export type DiscoverHide = z.infer<typeof DiscoverHide>;
