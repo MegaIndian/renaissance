@@ -277,14 +277,24 @@ export async function syncLibrary(
     stopWhen?: (item: T) => boolean,
   ) => allPages(fetchPage, pageSize, onPage, stopWhen, signal);
 
-  const artists = await pages((p) => library.artists(p, { sort: 'name' }), progress('artist'));
-  const albumArtistIds = (await pages((p) => library.albumArtists(p, { sort: 'name' }))).map(
-    (a) => a.id,
-  );
-  const playlists = await pages(
-    (p) => library.playlists(p, { sort: 'name' }),
-    progress('playlist'),
-  );
+  // Everything is asked for at once (speed pass, 2026-12-05): one after another, the five lists of a
+  // first sync cost five round trips before the first screen had its songs.
+  const firstRun = !meta;
+  const fullTracks = firstRun
+    ? pages((p) => library.tracks(p, { sort: 'dateAdded', order: 'desc' }), progress('track'))
+    : undefined;
+  const fullAlbums = firstRun
+    ? pages((p) => library.albums(p, { sort: 'dateAdded', order: 'desc' }), progress('album'))
+    : undefined;
+  // A rejection here is raised by the await below; until then it must not count as unhandled.
+  fullTracks?.catch(() => undefined);
+  fullAlbums?.catch(() => undefined);
+  const [artists, albumArtists, playlists] = await Promise.all([
+    pages((p) => library.artists(p, { sort: 'name' }), progress('artist')),
+    pages((p) => library.albumArtists(p, { sort: 'name' })),
+    pages((p) => library.playlists(p, { sort: 'name' }), progress('playlist')),
+  ]);
+  const albumArtistIds = albumArtists.map((a) => a.id);
   const watermark = new Watermark(meta?.watermark);
   const finish = (): LibraryMeta => {
     const value = watermark.value();
@@ -296,14 +306,7 @@ export async function syncLibrary(
   };
 
   if (!meta) {
-    const tracks = await pages(
-      (p) => library.tracks(p, { sort: 'dateAdded', order: 'desc' }),
-      progress('track'),
-    );
-    const albums = await pages(
-      (p) => library.albums(p, { sort: 'dateAdded', order: 'desc' }),
-      progress('album'),
-    );
+    const [tracks, albums] = await Promise.all([fullTracks!, fullAlbums!]);
     checkCancelled(signal, 'sync');
     watermark.see(tracks);
     watermark.see(albums);

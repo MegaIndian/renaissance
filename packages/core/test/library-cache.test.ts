@@ -251,9 +251,10 @@ describe('syncLibrary', () => {
     await expect(
       syncLibrary(lib, store, { pageSize: 10, signal: controller.signal }),
     ).rejects.toMatchObject({ name: 'CancelledError' });
-    // Two pages of songs went out (the abort landed during the second), none after, no albums.
+    // Two pages of songs went out (the abort landed during the second), none after; the albums,
+    // asked for alongside the songs, got their first page only.
     expect(calls.filter((c) => c.startsWith('tracks dateAdded')).length).toBe(2);
-    expect(calls.filter((c) => c.startsWith('albums')).length).toBe(0);
+    expect(calls.filter((c) => c.startsWith('albums')).length).toBeLessThanOrEqual(1);
     expect(signals.every((s) => s === controller.signal)).toBe(true);
     // Nothing was written: the store is as it was.
     expect(await store.readMeta()).toBeNull();

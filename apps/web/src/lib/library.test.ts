@@ -273,15 +273,17 @@ describe('changes while a sync runs, and changes the server pushes', () => {
     await startLibrary(adapter, { ...session, userId: `abort-${Date.now()}` });
     hold = true;
     const sync = refreshLibrary({ full: true });
-    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    await vi.waitFor(() => expect(signals.length).toBeGreaterThanOrEqual(1));
     expect(signals[0]).toBeInstanceOf(AbortSignal);
     expect(signals[0]?.aborted).toBe(false);
+    const inFlight = pages;
     stopLibrary();
-    // The signal every page request carried has fired; the request in flight ends with it.
-    expect(signals[0]?.aborted).toBe(true);
+    // The signal every page request carried has fired; the requests in flight end with it (the
+    // lists of a sync are asked for at once, so more than one may be out).
+    expect(signals.every((s) => s?.aborted)).toBe(true);
     release();
     await sync;
-    expect(pages).toBe(1);
+    expect(pages).toBe(inFlight);
     expect(libraryStore.get().sync.status).toBe('idle');
     expect(libraryStore.get().snapshot.tracks).toEqual([]);
   });
