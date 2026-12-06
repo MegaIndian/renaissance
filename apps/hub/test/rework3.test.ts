@@ -317,7 +317,7 @@ describe('the full search rows and the cache (production Z; design P, AA; functi
     });
   });
 
-  it('"Halo Beyonce": Deezer has only versions, so the typeahead waits briefly for MusicBrainz and shows the plain song first', async () => {
+  it('"Halo Beyonce": Deezer has only versions, so the typeahead answers at once (pending) and MusicBrainz puts the plain song first behind it', async () => {
     const versions = [
       track('Halo (Live)', 'Beyoncé'),
       track('Halo (Radio Edit)', 'Beyoncé'),
@@ -345,10 +345,15 @@ describe('the full search rows and the cache (production Z; design P, AA; functi
       title: 'halo',
       artist: 'Beyoncé',
     });
-    const fast = await svc.search('halo beyonce', { fast: true, owner: mom.id });
+    const first = await svc.search('halo beyonce', { fast: true, owner: mom.id });
     expect(deezerQueries()).toContain('artist:"Beyoncé" track:"halo"');
+    // No wait for MusicBrainz (speed pass): Deezer's rows now, marked pending.
+    expect(first.pending).toBe(true);
+    expect(first.exact).toBe(false);
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
     expect(mbCalls).toBe(1);
-    expect(fast.partial).toBeUndefined();
+    const fast = await svc.search('halo beyonce', { fast: true, owner: mom.id });
     expect(fast.songs[0]).toMatchObject({ title: 'Halo', artist: 'Beyoncé', recordingId: 'h2' });
     expect(fast.songs.map((s) => s.title).indexOf('Halo (Live)')).toBeGreaterThan(0);
     // Enter afterwards reads the same full answer; the typeahead for the same words too.
@@ -399,6 +404,8 @@ describe('the full search rows and the cache (production Z; design P, AA; functi
       sleep: async (ms) => {
         waits.push(ms);
       },
+      // The wait these cases describe is opt-in since the speed pass (default 0).
+      fastWaitMs: 2_000,
     });
     const fast = await svc.search('halo beyonce', { fast: true });
     expect(waits).toEqual([2_000]);
