@@ -446,9 +446,62 @@ export async function startLibrary(adapter: ServerAdapter, session: Session): Pr
   // stay on screen while the sync runs).
   const loaded = libraryStore.get().snapshot;
   const firstEver = !loaded.syncedAt && loaded.tracks.length === 0;
-  const sync = refreshLibrary();
-  if (firstEver && active) void seedHome(active);
-  await sync;
+  // Home first, then a quiet moment for the first song, then the library (first-load pass,
+  // 2026-12-06): Jellyfin answering the library's pages slowed a song's start on a phone from
+  // about 0.5 s to 1.7 s, and the first visit's Home waited behind them.
+  if (firstEver && active) await seedHome(active);
+  if (active?.key !== key) return;
+  await quietStart(firstEver ? FIRST_VISIT_QUIET_MS : STARTUP_QUIET_MS, abort.signal);
+  if (active?.key !== key) return;
+  await refreshLibrary();
+}
+
+/** How long the startup refresh waits with a library on disk; a song that starts cuts it short. */
+const STARTUP_QUIET_MS = import.meta.env.MODE === 'test' ? 0 : 5000;
+/** The same on a first visit, after Home's songs are on screen (Library and Search want the rest). */
+const FIRST_VISIT_QUIET_MS = import.meta.env.MODE === 'test' ? 0 : 1500;
+/** However busy the player, the refresh starts by then. */
+const QUIET_CAP_MS = 12_000;
+/** After the first song starts playing, this long before the refresh. */
+const AFTER_START_MS = 800;
+
+let songStarting = false;
+const startWaiters = new Set<() => void>();
+
+/** The player says when a song is loading (true) and when it plays or stops (false). */
+export function noteSongStarting(starting: boolean): void {
+  if (songStarting === starting) return;
+  songStarting = starting;
+  if (!starting) for (const wake of [...startWaiters]) wake();
+}
+
+/**
+ * Resolves after `ms`, or earlier once a song has started playing, but never while a song is still
+ * loading (until the cap), so the library's pages do not race the song's first bytes.
+ */
+function quietStart(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let timedOut = false;
+    const finish = (): void => {
+      startWaiters.delete(onSong);
+      signal.removeEventListener('abort', finish);
+      for (const t of timers) clearTimeout(t);
+      resolve();
+    };
+    const onSong = (): void => {
+      timers.push(setTimeout(finish, timedOut ? 0 : AFTER_START_MS));
+    };
+    startWaiters.add(onSong);
+    signal.addEventListener('abort', finish);
+    timers.push(
+      setTimeout(() => {
+        timedOut = true;
+        if (!songStarting) finish();
+      }, ms),
+      setTimeout(finish, Math.max(ms, QUIET_CAP_MS)),
+    );
+  });
 }
 
 /**

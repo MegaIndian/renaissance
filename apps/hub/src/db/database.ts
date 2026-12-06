@@ -112,6 +112,18 @@ export const migrations: readonly string[] = [
   // Discover downloads (F88): `discover` for a song fetched in the background so it plays at once,
   // `discover-kept` once someone played, favourited or listed it; NULL for a person's own ask.
   `ALTER TABLE requests ADD COLUMN origin TEXT;`,
+  // The error log: problems the player reported and the hub's own warnings and errors, newest kept.
+  `CREATE TABLE error_log (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     at TEXT NOT NULL,
+     source TEXT NOT NULL,
+     level TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     message TEXT NOT NULL,
+     who TEXT,
+     detail TEXT
+   );
+   CREATE INDEX error_log_by_at ON error_log (at);`,
 ];
 
 /** The database file cannot be opened, written or migrated: a read-only volume, a full disk, a bad path. */

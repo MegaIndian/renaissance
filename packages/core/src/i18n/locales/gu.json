@@ -59,7 +59,8 @@
     "toastReady": "{{title}} તૈયાર છે",
     "toastCancelled": "{{title}} અટકાવ્યું",
     "toastTooLate": "{{title}} ડાઉનલોડ થઈ રહ્યું છે અને આવી જશે",
-    "toastUndoFailed": "તે પાછું કરી શકાયું નહીં"
+    "toastUndoFailed": "તે પાછું કરી શકાયું નહીં",
+    "previewFailed": "એ નમૂનો વાગ્યો નહીં"
   },
   "home": {
     "mySongs": "મારાં ગીતો",
@@ -362,7 +363,17 @@
     "version": "આવૃત્તિ {{version}}",
     "licence": "GPL-3.0-or-later હેઠળ ઓપન સોર્સ",
     "saved": "સાચવ્યું",
-    "diagnosticsLater": "નિદાન તબક્કા 9માં આવશે"
+    "diagnosticsLater": "નિદાન તબક્કા 9માં આવશે",
+    "errorLog": "ભૂલોની નોંધ",
+    "errorLogIntro": "પ્લેયર અને વિનંતી સેવામાં આવેલી તકલીફો, નવી પહેલાં.",
+    "errorLogShow": "ભૂલોની નોંધ બતાવો",
+    "errorLogRefresh": "ફરી લાવો",
+    "errorLogCopy": "કૉપિ",
+    "errorLogCopied": "ભૂલોની નોંધ કૉપિ થઈ",
+    "errorLogEmpty": "કોઈ તકલીફ નોંધાઈ નથી.",
+    "errorLogFailed": "વિનંતી સેવા સુધી પહોંચાયું નહીં; આ બ્રાઉઝરની પોતાની બતાવી છે.",
+    "errorLogFromHub": "સેવા",
+    "errorLogFromWeb": "પ્લેયર"
   },
   "language": {
     "en": "English",

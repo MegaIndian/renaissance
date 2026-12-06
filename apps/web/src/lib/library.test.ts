@@ -11,6 +11,7 @@ import {
   dbName,
   deleteLibrary,
   libraryStore,
+  noteSongStarting,
   openLibraryStore,
   patchItems,
   refreshLibrary,
@@ -152,12 +153,39 @@ describe('changes while a sync runs, and changes the server pushes', () => {
       ).toEqual(['t1', 't2']),
     );
     expect(libraryStore.get().ready).toBe(true);
-    expect(libraryStore.get().sync.status).toBe('syncing');
+    // The sync starts after Home's songs are on screen (first-load pass).
+    await vi.waitFor(() => expect(libraryStore.get().sync.status).toBe('syncing'));
     expect(libraryStore.get().snapshot.syncedAt).toBeFalsy();
     release();
     await started;
     expect(libraryStore.get().snapshot.tracks).toHaveLength(tracks.length);
     expect(libraryStore.get().snapshot.syncedAt).toBeTruthy();
+  });
+
+  it('a song still loading holds the startup sync until it plays (first-load pass)', async () => {
+    const { adapter } = fakeAdapter();
+    const library = adapter.library(session);
+    const asked = vi.fn();
+    vi.spyOn(adapter, 'library').mockReturnValue({
+      ...library,
+      tracks: (...args: Parameters<typeof library.tracks>) => {
+        asked();
+        return library.tracks(...args);
+      },
+    });
+    noteSongStarting(true);
+    try {
+      const started = startLibrary(adapter, { ...session, userId: `quiet-${Date.now()}` });
+      await vi.waitFor(() => expect(libraryStore.get().ready).toBe(true));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(asked).not.toHaveBeenCalled();
+      noteSongStarting(false);
+      await started;
+      expect(asked).toHaveBeenCalled();
+      expect(libraryStore.get().snapshot.syncedAt).toBeTruthy();
+    } finally {
+      noteSongStarting(false);
+    }
   });
 
   it('after a full sync, the songs get their stream details in the background (speed pass)', async () => {

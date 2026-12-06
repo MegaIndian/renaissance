@@ -21,7 +21,8 @@ import type { TFunction } from 'i18next';
 import { playNext, playNow } from './actions';
 import { libraryStore, refreshLibrary } from './library';
 import { getPlayer, unlockAudio } from './player';
-import { playSample, stopPreview } from './preview';
+import { setErrorSender } from './errors';
+import { playSample, setPreviewHub, stopPreview } from './preview';
 import { swallow } from './log';
 import { sessionStore } from './session';
 import type { SessionState } from './session';
@@ -48,6 +49,11 @@ export interface HubState {
 }
 
 export const hubStore = createStore<HubState>({ client: null, status: 'off', userId: null });
+// The error log and fresh sample links go through whichever hub client is signed in.
+hubStore.subscribe(({ client }) => {
+  setErrorSender(client ? (report) => client.reportErrors(report) : null);
+  setPreviewHub(client ? client.url : null);
+});
 
 /** Requests this profile can see, by id, as the hub last reported them. */
 export const requestsStore = createStore<ReadonlyMap<string, MusicRequest>>(new Map());

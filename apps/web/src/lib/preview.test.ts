@@ -1,7 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DomAudioPort, getPlayer, resetPlayerForTests } from './player';
-import { setPreviewVolume, startPreview, stopPreview } from './preview';
+import { localErrorsStore } from './errors';
+import {
+  playSample,
+  previewUrl,
+  setPreviewHub,
+  setPreviewVolume,
+  startPreview,
+  stopPreview,
+} from './preview';
 
 describe('one sound at a time', () => {
   afterEach(() => {
@@ -57,5 +65,50 @@ describe('one sound at a time', () => {
     port.setVolume(0.6);
     expect(seen).toContain(0.6);
     expect(seen.length).toBe(3); // both song slots and the sample
+  });
+});
+
+describe('expired Deezer sample links (they last 15 minutes; Discover is kept for hours)', () => {
+  const song = (exp: number) => ({
+    id: 'dz:track:42',
+    title: 'RAPSTAR',
+    artist: 'Polo G',
+    preview: `https://cdnt-preview.dzcdn.net/p42.mp3?hdnea=exp=${exp}~acl=a~hmac=b`,
+  });
+
+  afterEach(() => {
+    stopPreview();
+    setPreviewHub(null);
+    localErrorsStore.set([]);
+    vi.restoreAllMocks();
+  });
+
+  it('keeps a link with time left and swaps an expired one for the hub', () => {
+    setPreviewHub('/hub');
+    const now = Date.now();
+    const live = song(Math.floor(now / 1000) + 600);
+    expect(previewUrl(live, now)).toBe(live.preview);
+    expect(previewUrl(song(Math.floor(now / 1000) - 5), now)).toBe('/hub/preview/42');
+  });
+
+  it('tries the hub link once when the sample will not play, then logs it', async () => {
+    setPreviewHub('/hub');
+    const srcs: string[] = [];
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      srcs.push(this.src);
+      return Promise.reject(new DOMException('no source', 'NotSupportedError'));
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    expect(await playSample(song(Math.floor(Date.now() / 1000) + 600))).toBe(false);
+
+    expect(srcs).toHaveLength(2);
+    expect(srcs[1]).toContain('/hub/preview/42');
+    const [logged] = localErrorsStore.get();
+    expect(logged).toMatchObject({ kind: 'sample', message: 'a sample would not play' });
+    expect(JSON.stringify(logged?.detail)).not.toContain('hmac');
   });
 });

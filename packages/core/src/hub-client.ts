@@ -10,11 +10,12 @@ import {
   AlreadyRequested,
   CatalogueSearch,
   Discover,
+  ErrorLogRow,
   HubEvent,
   MusicRequest,
   TagsAnswer,
 } from './hub';
-import type { DiscoverHide, DiscoverInput } from './hub';
+import type { ClientErrorReport, DiscoverHide, DiscoverInput } from './hub';
 import type { HubEvent as HubEventT, NewRequest } from './hub';
 import { trimTrailingSlashes } from './url';
 
@@ -123,6 +124,10 @@ export function createHubClient(options: HubClientOptions) {
     hideSong: (input: DiscoverHide) => call(z.undefined(), 'POST', '/discover/hide', input),
     /** Mood and energy tags for every library song the hub has tagged so far. */
     tags: () => call(TagsAnswer, 'GET', '/tags'),
+    /** Problems the player hit, kept on the hub's error log. */
+    reportErrors: (report: ClientErrorReport) => call(z.undefined(), 'POST', '/log', report),
+    /** The error log, newest first: the player's and the hub's own problems. */
+    errorLog: (limit = 200) => call(ErrorLogRow.array(), 'GET', `/log?limit=${limit}`),
     /** The caller's own requests and the ones they watch, newest first. */
     requests: () => call(MusicRequest.array(), 'GET', '/requests'),
     request: (id: string) => call(MusicRequest, 'GET', `/requests/${encodeURIComponent(id)}`),

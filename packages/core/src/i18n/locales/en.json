@@ -59,7 +59,8 @@
     "toastReady": "{{title}} is ready",
     "toastCancelled": "Stopped {{title}}",
     "toastTooLate": "{{title}} is already downloading and will arrive",
-    "toastUndoFailed": "Could not undo that"
+    "toastUndoFailed": "Could not undo that",
+    "previewFailed": "That sample would not play"
   },
   "home": {
     "mySongs": "My songs",
@@ -362,7 +363,17 @@
     "version": "Version {{version}}",
     "licence": "Open source under GPL-3.0-or-later",
     "saved": "Saved",
-    "diagnosticsLater": "Diagnostics arrive in phase 9"
+    "diagnosticsLater": "Diagnostics arrive in phase 9",
+    "errorLog": "Error log",
+    "errorLogIntro": "Problems the player and the request service ran into, newest first.",
+    "errorLogShow": "Show error log",
+    "errorLogRefresh": "Refresh",
+    "errorLogCopy": "Copy",
+    "errorLogCopied": "Error log copied",
+    "errorLogEmpty": "No problems logged.",
+    "errorLogFailed": "The request service could not be reached; showing this browser's own.",
+    "errorLogFromHub": "service",
+    "errorLogFromWeb": "player"
   },
   "language": {
     "en": "English",

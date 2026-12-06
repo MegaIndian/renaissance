@@ -8,6 +8,7 @@ import type { TFunction } from 'i18next';
 import type { CatalogueRow, RowStatus } from '../lib/hub';
 import { rowStatusText } from '../lib/hub';
 import { playSample, sampleStore, toggleSample } from '../lib/preview';
+import { toast } from '../lib/toast';
 import { useStoreValue } from '../lib/useStore';
 import { Icon } from './Icon';
 import { PlaceholderArt } from './PlaceholderArt';
@@ -61,7 +62,10 @@ export function PreviewButton({
     // The row itself adds; the preview only plays.
     event.stopPropagation();
     if (loaded) toggleSample();
-    else void playSample(song, list);
+    else
+      void playSample(song, list).then((ok) => {
+        if (!ok) toast(t('catalogue.previewFailed'), { tone: 'danger' });
+      });
   }
   return (
     <button

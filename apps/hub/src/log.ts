@@ -22,3 +22,31 @@ export function recordingLogger(sink?: (line: string) => void): Logger & { lines
     error: (o, m) => push('error', o, m),
   };
 }
+
+/**
+ * The hub's logger that also writes every warning and error to the error log, so they can be read
+ * in the player's Settings next to the player's own. The sink never throws into the caller.
+ */
+export function teeLogger(
+  base: Logger,
+  sink: (level: 'warn' | 'error', obj: Record<string, unknown>, msg: string) => void,
+): Logger {
+  const safe = (level: 'warn' | 'error', obj: Record<string, unknown>, msg: string): void => {
+    try {
+      sink(level, obj, msg);
+    } catch {
+      /* the log is best effort */
+    }
+  };
+  return {
+    info: (o, m) => base.info(o, m),
+    warn: (o, m) => {
+      base.warn(o, m);
+      safe('warn', o, m);
+    },
+    error: (o, m) => {
+      base.error(o, m);
+      safe('error', o, m);
+    },
+  };
+}
