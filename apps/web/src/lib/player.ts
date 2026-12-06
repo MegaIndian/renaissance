@@ -12,7 +12,7 @@ import {
 import type { AudioEvent, AudioPort, QueueState, RepeatMode, Track } from '@renaissance/core';
 
 import { i18n } from './i18n';
-import { libraryStore } from './library';
+import { libraryStore, noteSongStarting } from './library';
 import { debug } from './log';
 import { networkFor } from './network';
 import { sessionStore } from './session';
@@ -439,6 +439,8 @@ export function getPlayer(): Player {
   });
   attachPersistence(created);
   attachMediaSession(created);
+  // The library's startup refresh waits while a song is loading (first-load pass, 2026-12-06).
+  created.subscribe((snapshot) => noteSongStarting(snapshot.status === 'loading'));
   return created;
 }
 
