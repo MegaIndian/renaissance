@@ -6,6 +6,7 @@
  * (`503 superseded`) and a full queue answers `503 busy`; the app keeps the rows it has and asks
  * again. A Jellyfin failure costs the rows their library marks, never the rows.
  */
+import type { LibraryHit } from '@renaissance/core';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
@@ -21,6 +22,29 @@ const Query = z.object({
   /** `1`: wait for MusicBrainz (the full search); anything else is the typeahead. */
   full: z.enum(['0', '1']).optional(),
 });
+
+/**
+ * A typist's next letters name the same artists: their library songs are kept for half a minute
+ * per token (speed pass, 2026-12-05), so each keystroke does not ask Jellyfin again.
+ */
+const BY_ARTIST_TTL_MS = 30_000;
+const byArtistCache = new Map<string, { at: number; hits: Promise<LibraryHit[]> }>();
+
+function cachedByArtists(
+  library: JellyfinLibrary,
+  token: string,
+  artists: string[],
+): Promise<LibraryHit[]> {
+  const key = `${token}|${artists.join('|').toLowerCase()}`;
+  const now = Date.now();
+  const hit = byArtistCache.get(key);
+  if (hit && now - hit.at < BY_ARTIST_TTL_MS) return hit.hits;
+  if (byArtistCache.size > 200) byArtistCache.clear();
+  const hits = library.tracksByArtists(token, artists);
+  byArtistCache.set(key, { at: now, hits });
+  hits.catch(() => byArtistCache.delete(key));
+  return hits;
+}
 
 export async function catalogueRoutes(
   app: FastifyInstance,
@@ -115,7 +139,7 @@ export async function catalogueRoutes(
             albums: [],
             artists: [],
           }),
-          orNothing(deps.library.tracksByArtists(token, artists), []),
+          orNothing(cachedByArtists(deps.library, token, artists), []),
         ]);
         const sameSong = (
           t: { title: string; artist?: string | undefined },
