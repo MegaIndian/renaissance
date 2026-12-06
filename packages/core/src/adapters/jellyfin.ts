@@ -94,6 +94,12 @@ export interface JellyfinAdapterOptions {
   WebSocket?: typeof WebSocket;
   /** Milliseconds before a request is abandoned as unreachable; tests shorten these. */
   timeouts?: Partial<RequestTimeouts>;
+  /**
+   * Where direct-play FLACs are fetched from instead of Jellyfin's static stream: a proxy that
+   * serves the same file without its embedded pictures (`{flacProxy}/{itemId}?ApiKey=…`), so the
+   * first note does not wait for megabytes of cover art. Absent: Jellyfin's own stream.
+   */
+  flacProxy?: string;
 }
 
 export interface RequestTimeouts {
@@ -907,6 +913,17 @@ export class JellyfinAdapter implements ServerAdapter {
     // Direct play: the static file, which starts in about a third of the universal endpoint's
     // time (no playback negotiation; measured 40 ms against 127 ms on Main-HUB, 2026-12-05).
     if (direct && quality === 'original') {
+      if (this.options.flacProxy && track.codec === 'flac') {
+        const proxied = new URL(
+          `${this.options.flacProxy.replace(/\/+$/, '')}/${encodeURIComponent(track.id)}`,
+          // A path is relative to the page the app runs on; core has no DOM types.
+          (globalThis as { location?: { href: string } }).location?.href ?? this.server.url,
+        );
+        proxied.searchParams.set('ApiKey', session.token);
+        proxied.searchParams.set('DeviceId', this.options.deviceId);
+        if (playSessionId) proxied.searchParams.set('PlaySessionId', playSessionId);
+        return proxied.toString();
+      }
       return this.url(`/Audio/${encodeURIComponent(track.id)}/stream`, {
         static: 'true',
         ApiKey: session.token,

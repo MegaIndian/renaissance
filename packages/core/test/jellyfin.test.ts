@@ -57,6 +57,28 @@ describe('JellyfinAdapter URLs and headers', () => {
     );
   });
 
+  it('direct-play FLACs go through the picture-free proxy when one is set', () => {
+    const proxied = new JellyfinAdapter(server, {
+      ...options,
+      flacProxy: 'https://player.test/flac/',
+    });
+    const url = new URL(
+      proxied.streamUrl(session, { ...track, codec: 'flac' }, 'original', 'p', true),
+    );
+    expect(`${url.origin}${url.pathname}`).toBe('https://player.test/flac/abc');
+    expect(url.searchParams.get('ApiKey')).toBe('tok');
+    expect(url.searchParams.get('PlaySessionId')).toBe('p');
+    // An MP3, or a transcode, stays on Jellyfin.
+    expect(
+      new URL(proxied.streamUrl(session, { ...track, codec: 'mp3' }, 'original', 'p', true))
+        .pathname,
+    ).toBe('/Audio/abc/stream');
+    expect(
+      new URL(proxied.streamUrl(session, { ...track, codec: 'flac' }, { maxBitrate: 1 }, 'p', true))
+        .pathname,
+    ).toBe('/Audio/abc/universal');
+  });
+
   it('omits the cap for original quality', () => {
     const url = new URL(adapter.streamUrl(session, track, 'original'));
     expect(url.searchParams.has('MaxStreamingBitrate')).toBe(false);
