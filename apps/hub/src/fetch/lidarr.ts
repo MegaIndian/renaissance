@@ -263,7 +263,7 @@ export async function waitForCommand(
     !['completed', 'failed', 'aborted', 'cancelled'].includes(last.status) &&
     Date.now() < deadline
   ) {
-    await wait(2_000);
+    await wait(1_000);
     last = await lidarr.commandStatus(id);
   }
   if (last.status !== 'completed') {

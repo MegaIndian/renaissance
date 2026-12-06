@@ -200,14 +200,16 @@ describe('the tie-break inside the fetch step', () => {
   it('keeps the deterministic first without a picker', async () => {
     const t = setup();
     expect(await t.pipeline.run(t.req.id)).toMatchObject({ status: 'ready' });
-    expect(t.slskd.enqueued.map((e) => e.username)).toEqual(['first']);
+    // The deterministic (or picked) file is the first one asked for; a second sharer races it.
+    expect(t.slskd.enqueued[0]?.username).toBe('first');
   });
 
   it("downloads the picker's file when it names one of the tie", async () => {
     const pick = vi.fn(async () => 1);
     const t = setup({ pick });
     expect(await t.pipeline.run(t.req.id)).toMatchObject({ status: 'ready' });
-    expect(t.slskd.enqueued.map((e) => e.username)).toEqual(['second']);
+    // The deterministic (or picked) file is the first one asked for; a second sharer races it.
+    expect(t.slskd.enqueued[0]?.username).toBe('second');
     expect(pick).toHaveBeenCalledWith(
       expect.objectContaining({
         request: expect.objectContaining({ title: 'Fireman', artist: 'Lil Wayne' }),
@@ -222,11 +224,13 @@ describe('the tie-break inside the fetch step', () => {
       },
     });
     expect(await failing.pipeline.run(failing.req.id)).toMatchObject({ status: 'ready' });
-    expect(failing.slskd.enqueued.map((e) => e.username)).toEqual(['first']);
+    // The deterministic (or picked) file is the first one asked for; a second sharer races it.
+    expect(failing.slskd.enqueued[0]?.username).toBe('first');
     expect(failing.log.lines.some((l) => l.includes('tie pick failed'))).toBe(true);
     const wild = setup({ pick: async () => 9 });
     await wild.pipeline.run(wild.req.id);
-    expect(wild.slskd.enqueued.map((e) => e.username)).toEqual(['first']);
+    // The deterministic (or picked) file is the first one asked for; a second sharer races it.
+    expect(wild.slskd.enqueued[0]?.username).toBe('first');
   });
 
   it('wires the model picker only when the flag is on and a key is set', async () => {
