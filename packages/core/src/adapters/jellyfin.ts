@@ -480,6 +480,7 @@ export class JellyfinAdapter implements ServerAdapter {
       Years: query.year,
       StartIndex: page.start,
       Limit: page.limit,
+      ...(query.details ? { Fields: TRACK_DETAIL_FIELDS } : {}),
     };
   }
 
@@ -750,7 +751,7 @@ export class JellyfinAdapter implements ServerAdapter {
             {
               Ids: wanted.slice(start, start + chunk).join(','),
               IncludeItemTypes: kind === 'track' ? 'Audio' : 'MusicAlbum',
-              Fields: kind === 'track' ? TRACK_FIELDS : ALBUM_FIELDS,
+              Fields: kind === 'track' ? TRACK_DETAIL_FIELDS : ALBUM_FIELDS,
             },
             options.signal,
           );

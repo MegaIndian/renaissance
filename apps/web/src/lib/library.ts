@@ -266,6 +266,8 @@ export function refreshLibrary(options: { full?: boolean } = {}): Promise<void> 
       setSnapshot(snapshot);
       patchSync({ status: 'idle', progress: null, mode: result.mode });
       void fetchMissed(current);
+      if (result.mode === 'full' && snapshot.tracks.some((t) => t.bitrate === undefined))
+        void fetchDetails(current);
     })
     .catch((error: unknown) => {
       if (active !== current) return;
@@ -289,6 +291,53 @@ export function refreshLibrary(options: { full?: boolean } = {}): Promise<void> 
   syncing = mine;
   syncingFull = options.full === true;
   return mine;
+}
+
+/** Songs asked for with stream details per request while the details are filled in. */
+const DETAILS_PAGE = 200;
+let fetchingDetails = false;
+
+/**
+ * A full sync lists the songs without their stream details (codec, bitrate, sample rate), which
+ * Jellyfin reads per song (speed pass, 2026-12-05): they are filled in afterwards, a page at a time,
+ * in the background. The playback policy treats a song without them carefully meanwhile.
+ */
+async function fetchDetails(current: NonNullable<typeof active>): Promise<void> {
+  if (fetchingDetails) return;
+  fetchingDetails = true;
+  try {
+    const library = current.adapter.library(current.session);
+    const details = new Map<string, Pick<Track, 'codec' | 'bitrate' | 'sampleRate'>>();
+    for (let start = 0; ; start += DETAILS_PAGE) {
+      if (active !== current) return;
+      const page = await library.tracks(
+        { start, limit: DETAILS_PAGE, signal: current.abort.signal },
+        { sort: 'dateAdded', order: 'desc', details: true },
+      );
+      for (const t of page.items) {
+        if (t.bitrate !== undefined)
+          details.set(t.id, {
+            bitrate: t.bitrate,
+            ...(t.codec !== undefined ? { codec: t.codec } : {}),
+            ...(t.sampleRate !== undefined ? { sampleRate: t.sampleRate } : {}),
+          });
+      }
+      if (page.items.length < DETAILS_PAGE || start + page.items.length >= page.total) break;
+    }
+    if (active !== current || !details.size) return;
+    patchItems(
+      'track',
+      (item) => {
+        const d = details.get(item.id);
+        return d && (item as Track).bitrate === undefined ? ({ ...item, ...d } as CacheItem) : item;
+      },
+      { broadcast: false },
+    );
+  } catch (error) {
+    debug('stream details fetch failed; the next full sync tries again', error);
+  } finally {
+    fetchingDetails = false;
+  }
 }
 
 /** Fetch what earlier pushes named and could not get; a failure keeps the ids for the next time. */
@@ -376,7 +425,10 @@ export async function startLibrary(adapter: ServerAdapter, session: Session): Pr
   } catch {
     /* an unreadable cache is rebuilt by the sync below */
   }
-  const firstEver = !libraryStore.get().snapshot.syncedAt;
+  // Nothing on disk at all (a cut-off first sync may have left songs without a sync time: those
+  // stay on screen while the sync runs).
+  const loaded = libraryStore.get().snapshot;
+  const firstEver = !loaded.syncedAt && loaded.tracks.length === 0;
   const sync = refreshLibrary();
   if (firstEver && active) void seedHome(active);
   await sync;

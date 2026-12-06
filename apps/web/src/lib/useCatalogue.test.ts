@@ -14,6 +14,8 @@ describe('markLibrary', () => {
         { id: 'dz:1', title: 'Carefree (Remix)', artist: 'Kevin MacLeod' },
         { id: 'dz:2', title: 'Carefree', artist: 'Kevin MacLeod' },
         { id: 'dz:3', title: 'Carefree', artist: 'Someone Else' },
+        // "The" says nothing: a cover by "The Kevin Band" is not Kevin MacLeod's song.
+        { id: 'dz:4', title: 'Carefree', artist: 'The Other Band' },
       ],
       albums: [],
       artists: [],
@@ -24,6 +26,7 @@ describe('markLibrary', () => {
       ['dz:2', 't2'],
       ['dz:1', undefined],
       ['dz:3', undefined],
+      ['dz:4', undefined],
     ]);
   });
 });

@@ -295,3 +295,18 @@ describe('syncLibrary', () => {
     expect(await store.readMeta()).toBeNull();
   });
 });
+
+describe('keepDetails', () => {
+  it('a song without stream details keeps the cached ones; one with details wins', async () => {
+    const { keepDetails } = await import('../src/library-cache');
+    const cached = { ...t('k1', 1), codec: 'flac', bitrate: 900_000, sampleRate: 44_100 };
+    const { bitrate: _b, sampleRate: _s, ...bare } = cached;
+    expect(keepDetails(cached, { ...bare, codec: 'flac', isFavorite: true })).toMatchObject({
+      bitrate: 900_000,
+      sampleRate: 44_100,
+      isFavorite: true,
+    });
+    expect(keepDetails(cached, { ...bare, bitrate: 320_000 }).bitrate).toBe(320_000);
+    expect(keepDetails(undefined, bare)).toBe(bare);
+  });
+});

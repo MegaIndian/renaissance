@@ -160,6 +160,21 @@ describe('changes while a sync runs, and changes the server pushes', () => {
     expect(libraryStore.get().snapshot.syncedAt).toBeTruthy();
   });
 
+  it('after a full sync, the songs get their stream details in the background (speed pass)', async () => {
+    const { adapter } = fakeAdapter();
+    const library = adapter.library(session);
+    const bare = tracks.map(({ bitrate: _b, sampleRate: _s, ...t }) => t);
+    vi.spyOn(adapter, 'library').mockReturnValue({
+      ...library,
+      tracks: async (page, query) =>
+        query?.details ? library.tracks(page, query) : { items: bare, total: bare.length },
+    });
+    await startLibrary(adapter, { ...session, userId: `details-${Date.now()}` });
+    await vi.waitFor(() =>
+      expect(libraryStore.get().snapshot.tracks.every((t) => t.bitrate === 320_000)).toBe(true),
+    );
+  });
+
   it('a patch made while a sync is in flight survives the sync landing', async () => {
     // The sync reads the store before the patch is written, so its snapshot would show the old heart.
     const { adapter } = fakeAdapter();

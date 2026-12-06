@@ -247,6 +247,17 @@ async function allPages<T>(
   return out;
 }
 
+/** A song without stream details takes them from its cached copy, when that has them. */
+export function keepDetails(cached: Track | undefined, fresh: Track): Track {
+  if (!cached || fresh.bitrate !== undefined || cached.bitrate === undefined) return fresh;
+  return {
+    ...fresh,
+    ...(cached.codec !== undefined ? { codec: cached.codec } : {}),
+    bitrate: cached.bitrate,
+    ...(cached.sampleRate !== undefined ? { sampleRate: cached.sampleRate } : {}),
+  };
+}
+
 function dedupe<T extends { id: string }>(items: T[]): T[] {
   const byId = new Map<string, T>();
   for (const item of items) byId.set(item.id, item);
@@ -337,14 +348,25 @@ export async function syncLibrary(
   const isOld = (item: { dateAdded?: string | undefined }) =>
     item.dateAdded !== undefined && Date.parse(item.dateAdded) < since;
   const [newTracks, newAlbums, changedUserData, editedTracks, editedAlbums] = await Promise.all([
-    pages((p) => library.tracks(p, { sort: 'dateAdded', order: 'desc' }), undefined, isOld),
+    pages(
+      (p) => library.tracks(p, { sort: 'dateAdded', order: 'desc', details: true }),
+      undefined,
+      isOld,
+    ),
     pages((p) => library.albums(p, { sort: 'dateAdded', order: 'desc' }), undefined, isOld),
     pages((p) => library.userDataChangedSince(mark.saved, p)),
     library.tracks({ start: 0, limit: 200, signal }, { sort: 'lastSaved', order: 'desc' }),
     library.albums({ start: 0, limit: 200, signal }, { sort: 'lastSaved', order: 'desc' }),
   ]);
   checkCancelled(signal, 'sync');
-  const trackUpdates = dedupe([...newTracks, ...changedUserData, ...editedTracks.items]);
+  // Played, hearted or edited songs come without their stream details (see ItemQuery.details):
+  // the cached copy's details are kept.
+  const cachedById = new Map(
+    valid(TrackSchema, await store.read('track')).map((t) => [t.id, t] as const),
+  );
+  const trackUpdates = dedupe([...newTracks, ...changedUserData, ...editedTracks.items]).map((t) =>
+    keepDetails(cachedById.get(t.id), t),
+  );
   const albumUpdates = dedupe([...newAlbums, ...editedAlbums.items]);
   watermark.see(trackUpdates);
   watermark.see(albumUpdates);

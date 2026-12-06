@@ -32,7 +32,7 @@ export interface PlaybackDecision {
   quality: StreamQuality;
 }
 
-const LOSSLESS = new Set(['flac', 'alac', 'wav', 'aiff', 'ape', 'wv']);
+const MAYBE_LOSSLESS = new Set(['flac', 'alac', 'wav', 'aiff', 'ape', 'wv', 'm4a', 'mp4', 'caf']);
 
 export function decidePlayback(
   track: Track,
@@ -43,10 +43,14 @@ export function decidePlayback(
   const cap = metered ? settings.cellularMaxBitrate : settings.wifiMaxBitrate;
   const codec = track.codec?.toLowerCase();
   const codecOk = codec !== undefined && settings.directPlayCodecs.includes(codec);
-  // Song lists carry no bitrate (Jellyfin's per-song streams are slow to read): a lossless file is
-  // over any cap, a lossy one of unknown rate is taken to be within it.
+  // A song from a whole-library list may carry no bitrate until its details are fetched: a lossless
+  // codec, or a container that can hold one (ALAC in m4a), is over any cap; a lossy one is within a
+  // cap of 320 kbps or more (the most a lossy file is made at) and over a lower one.
   const bitrateOk =
-    cap === 0 || (track.bitrate === undefined ? !LOSSLESS.has(codec ?? '') : track.bitrate <= cap);
+    cap === 0 ||
+    (track.bitrate === undefined
+      ? !MAYBE_LOSSLESS.has(codec ?? '') && cap >= 320_000
+      : track.bitrate <= cap);
   if (codecOk && bitrateOk) return { method: 'direct', quality: 'original' };
   return { method: 'transcode', quality: cap === 0 ? 'original' : { maxBitrate: cap } };
 }

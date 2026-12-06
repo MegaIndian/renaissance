@@ -1,39 +1,50 @@
 import { HubClientError, normalize } from '@renaissance/core';
 import type { CatalogueSearch, LibraryIndex } from '@renaissance/core';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { hubAnswered, hubStore, lateCatalogueStore } from './hub';
 import { libraryStore } from './library';
-import { useStoreValue } from './useStore';
+import { useStoreSlice, useStoreValue } from './useStore';
 
 /** How long the typing must pause before the catalogue is asked (F61: rows in under 300 ms). */
 export const TYPEAHEAD_DEBOUNCE_MS = 80;
 export const TYPEAHEAD_MIN_CHARS = 2;
 
-/** The same words whatever the case, accents and spacing: "Halo  Beyoncé" and "halo beyonce". */
+/** Words that say nothing about who an artist is. */
+const FILLER = new Set(['the', 'a', 'an', 'and', 'feat', 'ft', 'featuring', 'with', 'x', '&']);
+const artistWords = (artist: string) =>
+  normalize(artist)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w && !FILLER.has(w));
+
+/** The first telling word of either artist name is one of the other's words. */
+function sameArtist(a: string, b: string): boolean {
+  const aw = artistWords(a);
+  const bw = artistWords(b);
+  if (!aw.length || !bw.length) return normalize(a) === normalize(b);
+  return bw.includes(aw[0]!) || aw.includes(bw[0]!);
+}
+
 /**
  * Marks the rows already in the library from this browser's own copy of it (speed pass,
  * 2026-12-05): the hub then skips its Jellyfin lookups, which were most of a cached answer's time.
- * A song is the library's when the title matches and the library's artist names the row's first
- * artist word, as the hub matched it.
+ * A song is the library's when the titles match and the artists share their first telling word.
  */
 export function markLibrary(answer: CatalogueSearch, index: LibraryIndex): CatalogueSearch {
-  const firstWord = (artist: string) => normalize(artist).split(' ')[0] ?? '';
   const songs = answer.songs.map((song) => {
     if (song.libraryId) return song;
     const title = normalize(song.title);
-    const word = firstWord(song.artist);
     const hit = index
       .search(song.title, 20)
-      .tracks.find(
-        (t) => normalize(t.title) === title && !!word && normalize(t.artistName).includes(word),
-      );
+      .tracks.find((t) => normalize(t.title) === title && sameArtist(t.artistName, song.artist));
     return hit ? { ...song, libraryId: hit.id } : song;
   });
   const albums = answer.albums.map((album) => {
     if (album.libraryId) return album;
     const title = normalize(album.title);
-    const hit = index.search(album.title, 20).albums.find((a) => normalize(a.title) === title);
+    const hit = index
+      .search(album.title, 20)
+      .albums.find((a) => normalize(a.title) === title && sameArtist(a.artistName, album.artist));
     return hit ? { ...album, libraryId: hit.id } : album;
   });
   // Library songs first, as the hub ordered them.
@@ -41,6 +52,7 @@ export function markLibrary(answer: CatalogueSearch, index: LibraryIndex): Catal
   return { ...answer, songs, albums };
 }
 
+/** The same words whatever the case, accents and spacing: "Halo  Beyoncé" and "halo beyonce". */
 export function sameWords(a: string, b: string): boolean {
   return normalize(a) === normalize(b);
 }
@@ -73,23 +85,28 @@ export function useCatalogue(
     const controller = new AbortController();
     setLoading(true);
     const timer = setTimeout(() => {
-      client.catalogueSearch(q, controller.signal, { full, marks: false }).then(
-        (answer) => {
-          if (controller.signal.aborted) return;
-          hubAnswered();
-          setResult(markLibrary(answer, libraryStore.get().index));
-          setFailed(false);
-          setLoading(false);
-        },
-        (error: unknown) => {
-          if (controller.signal.aborted) return;
-          setLoading(false);
-          // Busy or superseded: the rows already shown stay, the next letters ask again.
-          if (error instanceof HubClientError && error.status === 503) return;
-          setResult(null);
-          setFailed(true);
-        },
-      );
+      // The browser marks library rows itself only once it holds the whole library; before the
+      // first sync is in, the hub marks them from Jellyfin.
+      const marks = libraryStore.get().snapshot.syncedAt ? false : undefined;
+      client
+        .catalogueSearch(q, controller.signal, { full, ...(marks === false ? { marks } : {}) })
+        .then(
+          (answer) => {
+            if (controller.signal.aborted) return;
+            hubAnswered();
+            setResult(answer);
+            setFailed(false);
+            setLoading(false);
+          },
+          (error: unknown) => {
+            if (controller.signal.aborted) return;
+            setLoading(false);
+            // Busy or superseded: the rows already shown stay, the next letters ask again.
+            if (error instanceof HubClientError && error.status === 503) return;
+            setResult(null);
+            setFailed(true);
+          },
+        );
     }, debounceMs);
     return () => {
       clearTimeout(timer);
@@ -100,9 +117,11 @@ export function useCatalogue(
   // The full answer the typeahead could not wait for replaces the rows while the box still holds
   // the words it answers (design AH).
   useEffect(() => {
-    if (late && !full && sameWords(late.query, q))
-      setResult(markLibrary(late, libraryStore.get().index));
+    if (late && !full && sameWords(late.query, q)) setResult(late);
   }, [late, q, full]);
 
-  return { result: q.length >= TYPEAHEAD_MIN_CHARS ? result : null, loading, failed };
+  // Marked against the library as it is now, so a song that arrives while the rows show is marked.
+  const index = useStoreSlice(libraryStore, (state) => state.index);
+  const marked = useMemo(() => (result ? markLibrary(result, index) : null), [result, index]);
+  return { result: q.length >= TYPEAHEAD_MIN_CHARS ? marked : null, loading, failed };
 }
