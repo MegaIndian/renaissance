@@ -247,6 +247,9 @@ async function allPages<T>(
   return out;
 }
 
+/** Songs per request when a delta looks for new ones (they carry stream details). */
+const NEW_SONGS_PAGE = 50;
+
 /** A song without stream details takes them from its cached copy, when that has them. */
 export function keepDetails(cached: Track | undefined, fresh: Track): Track {
   if (!cached || fresh.bitrate !== undefined || cached.bitrate === undefined) return fresh;
@@ -350,10 +353,14 @@ export async function syncLibrary(
   const isOld = (item: { dateAdded?: string | undefined }) =>
     item.dateAdded !== undefined && Date.parse(item.dateAdded) < since;
   const [newTracks, newAlbums, changedUserData, editedTracks, editedAlbums] = await Promise.all([
-    pages(
+    // New songs come with their stream details, which Jellyfin reads per song: pages of 50, so a
+    // delta with nothing new asks for 50 songs, not a thousand.
+    allPages(
       (p) => library.tracks(p, { sort: 'dateAdded', order: 'desc', details: true }),
+      Math.min(pageSize, NEW_SONGS_PAGE),
       undefined,
       isOld,
+      signal,
     ),
     pages((p) => library.albums(p, { sort: 'dateAdded', order: 'desc' }), undefined, isOld),
     pages((p) => library.userDataChangedSince(mark.saved, p)),
