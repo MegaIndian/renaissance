@@ -171,9 +171,13 @@ describe('volume persistence', () => {
         vault: 'encrypted',
         reason: null,
       });
+      vi.useFakeTimers();
       player.setVolume(0.6);
+      vi.advanceTimersByTime(5_000);
       expect(loadQueue(session.userId, lookup)?.queue.items).toHaveLength(tracks.length);
+      expect(loadQueue(session.userId, lookup)?.position).toBe(40);
     } finally {
+      vi.useRealTimers();
       resetPlayerForTests();
       sessionStore.set(before);
       localStorage.clear();

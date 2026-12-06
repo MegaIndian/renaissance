@@ -530,8 +530,9 @@ function attachPersistence(p: Player): void {
       persist(userId, snapshot.queue, Math.floor(snapshot.position));
       return;
     }
-    // The position alone, at most every five seconds, without postponing itself (prod AK).
-    if (positionTimer) return;
+    // The position alone, at most every five seconds, without postponing itself (prod AK). An empty
+    // queue has no position worth keeping: a volume change before the restore must not save 0.
+    if (positionTimer || !snapshot.queue.items.length) return;
     positionTimer = setTimeout(() => {
       positionTimer = undefined;
       // The user is read again now: the one from five seconds ago may have signed out.
