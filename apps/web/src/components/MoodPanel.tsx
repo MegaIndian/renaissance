@@ -23,6 +23,7 @@ import { titleOf } from '../lib/names';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
+import { Chip } from './Chip';
 import { focusRing } from './focus';
 
 /**
@@ -180,30 +181,5 @@ function ChipGroup({ label, children }: { label: string; children: React.ReactNo
       <span className="text-caption text-muted-foreground">{label}</span>
       <div className="flex flex-wrap gap-2">{children}</div>
     </div>
-  );
-}
-
-function Chip({
-  on,
-  onClick,
-  children,
-}: {
-  on: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={`inline-flex min-h-6 items-center rounded-pill border px-3 py-1 text-caption ${focusRing} ${
-        on
-          ? 'border-primary bg-muted text-foreground'
-          : 'border-border bg-secondary text-secondary-foreground'
-      }`}
-    >
-      {children}
-    </button>
   );
 }

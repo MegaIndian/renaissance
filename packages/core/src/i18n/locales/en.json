@@ -457,7 +457,29 @@
     "fetching_one": "{{count}} more on its way",
     "fetching_other": "{{count}} more on their way",
     "forMood": "For this mood",
-    "forMoodIntro": "Songs you don't have yet, like what you've liked and played this session."
+    "forMoodIntro": "Songs you don't have yet, like what you've liked and played this session.",
+    "vibe": {
+      "label": "Vibe",
+      "yours": "Your mix",
+      "surprise": "Surprise me",
+      "intro": "{{vibe}} songs you don't have yet, the ones closest to your taste first. Your mix is one tap away.",
+      "songs": "{{vibe}} for you",
+      "rap": "Rap",
+      "edm": "EDM",
+      "house": "House & techno",
+      "rnb": "R&B",
+      "pop": "Pop",
+      "latin": "Latin",
+      "rock": "Rock",
+      "indie": "Indie & alt",
+      "country": "Country",
+      "throwback": "Throwbacks",
+      "chill": "Chill",
+      "soul": "Soul & funk",
+      "jazz": "Jazz",
+      "reggae": "Reggae",
+      "metal": "Metal"
+    }
   },
   "sample": {
     "bar": "Sample of {{title}}",

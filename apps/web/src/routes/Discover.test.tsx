@@ -116,6 +116,51 @@ describe('Discover tab (F88)', () => {
     expect(discover.mock.calls[1]![0]).toMatchObject({ refresh: true });
   });
 
+  it('turns the whole tab to another vibe and back, instantly the second time', async () => {
+    setLanguage('en');
+    const edm: DiscoverData = {
+      seeds: ['Calling My Phone'],
+      vibe: 'edm',
+      songs: [
+        { song: { id: 'dz:track:301', title: 'Bangarang', artist: 'Skrillex' }, because: [] },
+        {
+          song: { id: 'dz:track:304', title: 'Party Lyfe', artist: 'Polo G' },
+          because: ['Calling My Phone'],
+        },
+      ],
+      releases: [],
+      chart: [],
+      generatedAt: '2026-12-05T12:00:00.000Z',
+    };
+    const discover = vi
+      .fn()
+      .mockImplementation((input: { vibe?: string }) =>
+        Promise.resolve(input.vibe === 'edm' ? edm : answer),
+      );
+    setHubForTests({ discover } as unknown as HubClient);
+    renderWithI18n(<Discover />);
+    await screen.findByRole('region', { name: 'Songs like yours' });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'EDM' }));
+    const list = await screen.findByRole('region', { name: 'EDM for you' });
+    expect(discover.mock.calls[1]![0]).toMatchObject({ vibe: 'edm' });
+    expect(screen.getByRole('button', { name: 'EDM' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(list).getByText('Bangarang')).toBeInTheDocument();
+    expect(within(list).getByText('Like Calling My Phone · Polo G')).toBeInTheDocument();
+    expect(screen.queryByText('RAPSTAR')).toBeNull();
+    expect(screen.queryByText('Chart Song')).toBeNull();
+    expect(screen.getByText(/EDM songs you don't have yet/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Your mix' }));
+    expect(await screen.findByRole('region', { name: 'Songs like yours' })).toBeInTheDocument();
+    expect(screen.getByText('RAPSTAR')).toBeInTheDocument();
+    expect(discover).toHaveBeenCalledTimes(2);
+
+    await user.click(screen.getByRole('button', { name: /Surprise me/ }));
+    await waitFor(() => expect(discover).toHaveBeenCalledTimes(3));
+    expect(discover.mock.calls[2]![0].vibe).toEqual(expect.any(String));
+  });
+
   it('says so when the hub does not answer', async () => {
     setLanguage('en');
     setHubForTests({
