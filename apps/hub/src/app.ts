@@ -14,6 +14,7 @@ import { discoverRoutes } from './routes/discover.js';
 import { tagRoutes } from './routes/tags.js';
 import { tagService } from './tags/service.js';
 import { logRoutes } from './routes/log.js';
+import { nowPlayingRoutes } from './routes/now-playing.js';
 import { previewRoutes } from './routes/preview.js';
 import { musicBrainzClient } from './catalogue/musicbrainz.js';
 import type { MusicBrainzClient } from './catalogue/musicbrainz.js';
@@ -300,6 +301,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     });
   await previewRoutes(app, { deezer: options.deezer ?? deezer, log });
   await logRoutes(app, { authenticator, errors: stores.errors, log });
+  await nowPlayingRoutes(app, { authenticator, nowPlaying: stores.nowPlaying, bus });
   await discoverRoutes(app, {
     authenticator,
     discover,

@@ -438,8 +438,20 @@ export async function cancelRequest(request: MusicRequest, t: TFunction): Promis
   }
 }
 
+type NowPlayingEvent = Extract<HubEvent, { type: 'now-playing' | 'now-playing-position' }>;
+let nowPlayingListener: ((event: NowPlayingEvent) => void) | null = null;
+
+/** Where another device's playing goes (`handoff.ts`); `null` stops it. */
+export function onNowPlayingEvent(listener: ((event: NowPlayingEvent) => void) | null): void {
+  nowPlayingListener = listener;
+}
+
 /** What the stream says: request changes update the rows; Ready also refreshes the library. */
 export function applyEvent(event: HubEvent, t: TFunction): void {
+  if (event.type === 'now-playing' || event.type === 'now-playing-position') {
+    nowPlayingListener?.(event);
+    return;
+  }
   if (event.type === 'catalogue') {
     lateCatalogueStore.set(event.result);
     return;

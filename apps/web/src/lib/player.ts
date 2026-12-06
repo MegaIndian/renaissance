@@ -327,23 +327,43 @@ export function savePosition(userId: string, position: number): boolean {
   }
 }
 
+/** The queue as song ids and bookkeeping: what is saved here and sent to other devices. */
+export type QueueRecord = Omit<SavedQueue, 'userId' | 'position'>;
+
+export function queueRecord(queue: QueueState): QueueRecord {
+  return {
+    version: 2,
+    ids: queue.items.map((t) => t.id),
+    keys: queue.keys,
+    orderKeys: queue.orderKeys,
+    index: queue.index,
+    history: queue.history,
+    nextKey: queue.nextKey,
+    shuffle: queue.shuffle,
+    albumAware: queue.albumAware,
+    repeat: queue.repeat,
+  };
+}
+
+/**
+ * A queue record from another device, with its songs looked up in this library; `null` when it is
+ * not a record or none of its songs are here. `currentKept` is false when the current song is not.
+ */
+export function queueFromRecord(
+  record: unknown,
+  lookup: (id: string) => Track | undefined,
+): { queue: QueueState; currentKept: boolean } | null {
+  if (!record || typeof record !== 'object') return null;
+  const parsed = record as Partial<SavedQueue>;
+  if (parsed.version !== 2) return null;
+  const rehydrated = rehydrate(parsed, lookup);
+  return rehydrated && rehydrated.queue.items.length ? rehydrated : null;
+}
+
 /** Write the queue for this user; false when the browser refused (quota, private window). */
 export function saveQueue(userId: string, queue: QueueState, position: number): boolean {
   try {
-    const saved: SavedQueue = {
-      userId,
-      version: 2,
-      ids: queue.items.map((t) => t.id),
-      keys: queue.keys,
-      orderKeys: queue.orderKeys,
-      index: queue.index,
-      history: queue.history,
-      nextKey: queue.nextKey,
-      shuffle: queue.shuffle,
-      albumAware: queue.albumAware,
-      repeat: queue.repeat,
-      position,
-    };
+    const saved: SavedQueue = { userId, ...queueRecord(queue), position };
     localStorage.setItem(queueKey(userId), JSON.stringify(saved));
     localStorage.setItem(positionKey(userId), String(position));
     return true;
@@ -460,6 +480,33 @@ let leaving = false;
 /** A refresh found the song playing; it carries on as soon as the browser allows sound. */
 let resumePending = false;
 const pageCleanups: Array<() => void> = [];
+
+/** What the restore after sign-in found, for the cross-device hand-off (`handoff.ts`). */
+export interface RestoreOutcome {
+  userId: string;
+  /** Plays on as before the refresh; `null` when it was paused or nothing was saved here. */
+  resume: (() => void) | null;
+  /** The player already held a queue the user started before the restore came: leave it be. */
+  inUse: boolean;
+}
+const playOnHere = (outcome: RestoreOutcome): void => outcome.resume?.();
+let afterRestore: (outcome: RestoreOutcome) => void = playOnHere;
+
+/**
+ * Who decides, after the restore, whether this device plays on: by default it does; the hand-off
+ * first asks the hub whether another device has played since.
+ */
+export function setAfterRestore(hook: ((outcome: RestoreOutcome) => void) | null): void {
+  afterRestore = hook ?? playOnHere;
+}
+
+/** Another device holds the session: this one does not play on, and a refresh here stays paused. */
+export function cancelResume(): void {
+  endResume();
+  resumePending = false;
+  const userId = sessionStore.get().session?.userId;
+  if (userId && userId === restoredFor) saveWasPlaying(userId, false);
+}
 
 let player: Player | null = null;
 let domAudio: DomAudioPort | null = null;
@@ -620,7 +667,8 @@ function attachPlayState(p: Player): void {
  * paint never pays for it).
  */
 function resumeAfterReload(p: Player): void {
-  cancelResume();
+  if (!resumePending) return; // cancelled, or the user played something meanwhile
+  endResume();
   resumePending = true;
   let stopResume: (() => void) | null = null;
   let cancelled = false;
@@ -645,7 +693,7 @@ function resumeAfterReload(p: Player): void {
 /** The resume waiting for a tap, if any; ended on a sign-out so it never plays the next person's. */
 let activeResume: (() => void) | null = null;
 
-export function cancelResume(): void {
+function endResume(): void {
   activeResume?.();
   activeResume = null;
 }
@@ -660,6 +708,7 @@ export function restoreQueue(userId: string): void {
   const p = getPlayer();
   if (p.snapshot.queue.items.length) {
     restoredFor = userId;
+    afterRestore({ userId, resume: null, inUse: true });
     return;
   }
   const wasPlaying = loadWasPlaying(userId);
@@ -673,7 +722,13 @@ export function restoreQueue(userId: string): void {
     const restored = Boolean(saved && !p.snapshot.queue.items.length);
     if (saved && restored) p.restore(saved.queue, saved.position);
     restoredFor = userId;
-    if (restored && wasPlaying) resumeAfterReload(p);
+    // Held until the outcome is decided, so the restore's own pause is not saved as "paused".
+    if (restored && wasPlaying) resumePending = true;
+    afterRestore({
+      userId,
+      resume: restored && wasPlaying ? () => resumeAfterReload(p) : null,
+      inUse: !restored && p.snapshot.queue.items.length > 0,
+    });
     return true;
   };
   if (attempt()) return;
@@ -753,4 +808,5 @@ export function resetPlayerForTests(): void {
   restoredFor = null;
   leaving = false;
   resumePending = false;
+  afterRestore = playOnHere;
 }

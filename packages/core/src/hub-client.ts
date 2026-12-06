@@ -13,9 +13,16 @@ import {
   ErrorLogRow,
   HubEvent,
   MusicRequest,
+  NowPlaying,
   TagsAnswer,
 } from './hub';
-import type { ClientErrorReport, DiscoverHide, DiscoverInput } from './hub';
+import type {
+  ClientErrorReport,
+  DiscoverHide,
+  DiscoverInput,
+  NowPlayingInput,
+  NowPlayingPosition,
+} from './hub';
 import type { HubEvent as HubEventT, NewRequest } from './hub';
 import { trimTrailingSlashes } from './url';
 
@@ -78,10 +85,13 @@ export function createHubClient(options: HubClientOptions) {
     path: string,
     body?: unknown,
     signal?: AbortSignal,
+    keepalive = false,
   ): Promise<T> {
     const init: RequestInit = { method, headers: headers(body !== undefined) };
     if (body !== undefined) init.body = JSON.stringify(body);
     if (signal) init.signal = signal;
+    // Sent while the page is closing (a refresh, a closed tab): the browser finishes it anyway.
+    if (keepalive) init.keepalive = true;
     const res = await doFetch(`${base}${path}`, init);
     if (!res.ok) {
       let code = 'http_error';
@@ -128,6 +138,20 @@ export function createHubClient(options: HubClientOptions) {
     reportErrors: (report: ClientErrorReport) => call(z.undefined(), 'POST', '/log', report),
     /** The error log, newest first: the player's and the hub's own problems. */
     errorLog: (limit = 200) => call(ErrorLogRow.array(), 'GET', `/log?limit=${limit}`),
+    /** What this user last listened to, on any device; `undefined` when nothing was kept yet. */
+    nowPlaying: () => call(NowPlaying.optional(), 'GET', '/now-playing'),
+    /** This device takes the session: the whole state. */
+    setNowPlaying: (input: NowPlayingInput) => call(z.undefined(), 'POST', '/now-playing', input),
+    /** The position and play state; `false` when another device holds the session now (409). */
+    nowPlayingPosition: async (input: NowPlayingPosition, keepalive = false) => {
+      try {
+        await call(z.undefined(), 'POST', '/now-playing/position', input, undefined, keepalive);
+        return true;
+      } catch (error) {
+        if (error instanceof HubError && error.status === 409) return false;
+        throw error;
+      }
+    },
     /** The caller's own requests and the ones they watch, newest first. */
     requests: () => call(MusicRequest.array(), 'GET', '/requests'),
     request: (id: string) => call(MusicRequest, 'GET', `/requests/${encodeURIComponent(id)}`),

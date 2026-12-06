@@ -10,6 +10,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { Session } from '@renaissance/core';
 
+import { startHandoff } from './handoff';
 import { startHub } from './hub';
 import { i18n, setLanguage } from './i18n';
 import { deleteLibrary, startLibrary, stopLibrary } from './library';
@@ -34,6 +35,8 @@ function rememberServer(url: string | null): void {
 }
 
 export function startApp(queryClient: QueryClient): void {
+  // Before any restore: it decides whether this device plays on or picks up another's song.
+  startHandoff();
   let lastUserKey: string | null = null;
   let lastSession: Session | null = null;
   sessionStore.subscribe((state) => {
