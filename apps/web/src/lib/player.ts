@@ -217,21 +217,22 @@ const POSITION_KEY = 'renaissance.position';
 const VOLUME_KEY = 'renaissance.volume';
 
 /**
- * Below this a saved volume is not brought back: phones and narrow windows show no volume slider, so
+ * A saved volume comes back at least this loud: phones and narrow windows show no volume slider, so
  * a muted level carried into one would leave songs silent with no way to raise them in the app.
  */
 const MIN_RESTORED_VOLUME = 0.05;
 
 /**
- * The volume last set on this browser, 0.05 to 1; `null` when none was saved, it does not parse, or
- * it is too low to bring back.
+ * The volume last set on this browser, raised to 0.05 when lower; `null` when none was saved or it
+ * is not a number from 0 to 1.
  */
 export function loadVolume(): number | null {
   try {
     const raw = localStorage.getItem(VOLUME_KEY);
     if (raw === null || raw.trim() === '') return null;
     const volume = Number(raw);
-    return Number.isFinite(volume) && volume >= MIN_RESTORED_VOLUME && volume <= 1 ? volume : null;
+    if (!Number.isFinite(volume) || volume < 0 || volume > 1) return null;
+    return Math.max(volume, MIN_RESTORED_VOLUME);
   } catch {
     return null;
   }
@@ -540,7 +541,7 @@ function persist(userId: string, queue: QueueState, position: number): void {
 function attachPersistence(p: Player): void {
   let positionTimer: ReturnType<typeof setTimeout> | undefined;
   // The queue the player starts with is not a change to save (it is empty until the restore).
-  let lastQueue: QueueState | null = p.snapshot.queue;
+  let lastQueue: QueueState = p.snapshot.queue;
   let lastUserId: string | undefined = sessionStore.get().session?.userId;
   const clearTimer = (): void => {
     if (positionTimer) clearTimeout(positionTimer);
@@ -552,7 +553,9 @@ function attachPersistence(p: Player): void {
     const userId = state.session?.userId;
     if (userId === lastUserId) return;
     lastUserId = userId;
-    lastQueue = null;
+    // Only a change made after this point is saved for the new user: a volume change or a tick
+    // before their queue is restored must not write the queue on screen over theirs.
+    lastQueue = p.snapshot.queue;
     clearTimer();
   });
   p.subscribe((snapshot) => {
@@ -564,8 +567,9 @@ function attachPersistence(p: Player): void {
       persist(userId, snapshot.queue, Math.floor(snapshot.position));
       return;
     }
-    // The position alone, at most every five seconds, without postponing itself (prod AK).
-    if (positionTimer) return;
+    // The position alone, at most every five seconds, without postponing itself (prod AK). An empty
+    // queue has no position worth keeping: a volume change before the restore must not save 0.
+    if (positionTimer || !snapshot.queue.items.length) return;
     positionTimer = setTimeout(() => {
       positionTimer = undefined;
       // The user is read again now: the one from five seconds ago may have signed out.

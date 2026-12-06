@@ -15,7 +15,7 @@ export function Chip({
       type="button"
       aria-pressed={on}
       onClick={onClick}
-      className={`inline-flex min-h-6 items-center rounded-pill border px-3 py-1 text-caption ${focusRing} ${
+      className={`inline-flex min-h-6 shrink-0 items-center whitespace-nowrap rounded-pill border px-3 py-1 text-caption ${focusRing} ${
         on
           ? 'border-primary bg-muted text-foreground'
           : 'border-border bg-secondary text-secondary-foreground'

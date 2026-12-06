@@ -116,7 +116,11 @@ export function Discover() {
         </Button>
       }
     >
-      <div role="group" aria-label={t('discover.vibe.label')} className="flex flex-wrap gap-2">
+      <div
+        role="group"
+        aria-label={t('discover.vibe.label')}
+        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
+      >
         <Chip on={!vibe} onClick={() => void setDiscoverVibe(null)}>
           {t('discover.vibe.yours')}
         </Chip>
