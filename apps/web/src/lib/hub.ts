@@ -344,6 +344,74 @@ export async function cancelRow(row: CatalogueRow, requestId: string, t: TFuncti
   }
 }
 
+/** The Requests tab's list: newest first, cancelled ones left out. */
+export function requestList(requests: ReadonlyMap<string, MusicRequest>): MusicRequest[] {
+  return [...requests.values()]
+    .filter((r) => r.status !== 'cancelled')
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** The library song a Ready request brought in, if the library lists it yet. */
+export function requestTrack(request: MusicRequest): Track | undefined {
+  if (request.status !== 'ready') return undefined;
+  const name = request.matched ?? { title: request.title, artist: request.artist };
+  return (
+    findLibraryTrack(name.title, name.artist) ?? findLibraryTrack(request.title, request.artist)
+  );
+}
+
+/** One short phrase for a request on the Requests tab (DESIGN.md rule 9). */
+export function requestStatusText(request: MusicRequest, t: TFunction): string {
+  if (request.status === 'ready') return t('catalogue.ready');
+  if (request.status === 'cancelled') return t('requests.cancelled');
+  if (request.status === 'failed')
+    return request.reason === 'not_configured'
+      ? t('catalogue.notConfigured')
+      : t('requests.failed');
+  return rowStatusText({ kind: 'onItsWay', request }, t);
+}
+
+/** Plays a Ready request's song now, or next when something is playing. */
+export function playRequest(request: MusicRequest, t: TFunction): boolean {
+  unlockAudio();
+  const track = requestTrack(request);
+  if (!track) return false;
+  playOrQueue(track, t);
+  return true;
+}
+
+/** Tries a failed request again; Ready plays it like a fresh add. */
+export async function retryRequest(request: MusicRequest, t: TFunction): Promise<void> {
+  const { client } = hubStore.get();
+  if (!client) return;
+  unlockAudio();
+  try {
+    putRequest(await client.retryRequest(request.id));
+    playWhenReady.add(request.id);
+    toast(t('catalogue.toastRequested', { title: request.title }));
+  } catch {
+    toast(t('catalogue.toastFailed', { title: request.title }), { tone: 'danger' });
+  }
+}
+
+/** Stops a request that has not downloaded anything yet. */
+export async function cancelRequest(request: MusicRequest, t: TFunction): Promise<void> {
+  const { client } = hubStore.get();
+  if (!client) return;
+  try {
+    putRequest(await client.cancelRequest(request.id));
+    toast(t('catalogue.toastCancelled', { title: request.title }));
+  } catch (error) {
+    const tooLate = error instanceof HubClientError && error.code === 'too_late';
+    toast(
+      tooLate
+        ? t('catalogue.toastTooLate', { title: request.title })
+        : t('catalogue.toastUndoFailed'),
+      { tone: tooLate ? 'info' : 'danger' },
+    );
+  }
+}
+
 /** What the stream says: request changes update the rows; Ready also refreshes the library. */
 export function applyEvent(event: HubEvent, t: TFunction): void {
   if (event.type === 'catalogue') {

@@ -382,7 +382,15 @@
   "requests": {
     "empty": "Nothing requested yet",
     "emptyBody": "Ask for a song or an album and it shows up here with its progress.",
-    "later": "Requests arrive in phase 2 with the hub."
+    "failed": "Couldn't find it",
+    "cancelled": "Cancelled",
+    "retry": "Try again",
+    "cancel": "Cancel",
+    "play": "Play",
+    "notListed": "Still being added to the library",
+    "hubAway": "The hub is not answering, so requests can't be shown right now.",
+    "count_one": "{{count}} request",
+    "count_other": "{{count}} requests"
   },
   "notFound": {
     "title": "There is no page at this address",
