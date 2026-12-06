@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createEventBus } from '../src/events/bus.js';
 import {
@@ -62,6 +62,51 @@ describe('httpJson', () => {
 });
 
 describe('slskdClient', () => {
+  it('waits out the slskd search queue before the search timeout starts', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      let polls = 0;
+      const { fetch } = fakeFetch({
+        // Responses exist only once the search has run.
+        '/api/v0/searches/q/responses': () =>
+          polls > 43
+            ? [
+                {
+                  username: 'u',
+                  hasFreeUploadSlot: true,
+                  uploadSpeed: 1,
+                  queueLength: 0,
+                  files: [],
+                },
+              ]
+            : [],
+        // 40 s in the queue (longer than the 12 s timeout and its margin), then it runs.
+        '/api/v0/searches/q': () => {
+          polls += 1;
+          return {
+            id: 'q',
+            state: polls <= 40 ? 'Queued' : polls <= 43 ? 'InProgress' : 'Completed, TimedOut',
+          };
+        },
+        '/api/v0/searches': () => ({ id: 'q', state: 'Queued' }),
+      });
+      const client = slskdClient({
+        url: 'http://slskd.test',
+        apiKey: 'key',
+        log: silentLogger,
+        fetch,
+        sleep: async (ms) => {
+          vi.setSystemTime(Date.now() + ms);
+        },
+      });
+      const responses = await client.search('calling my phone');
+      expect(responses).toHaveLength(1);
+      expect(polls).toBeGreaterThanOrEqual(44);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('starts a search, polls to completion, lists responses, enqueues and reads transfers', async () => {
     let polls = 0;
     const { fetch, calls } = fakeFetch({

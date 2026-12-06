@@ -80,6 +80,8 @@ export const SEARCH_TIMEOUT_MS = 12_000;
 /** Waits for a free search slot when slskd answers 429: up to 20 x 1.5 s. */
 export const SEARCH_SLOT_TRIES = 20;
 export const SEARCH_SLOT_WAIT_MS = 1_500;
+/** The longest a search may wait in slskd's queue before it is given up as empty. */
+export const SEARCH_QUEUE_CAP_MS = 120_000;
 
 export function slskdClient(options: {
   url: string;
@@ -125,7 +127,11 @@ export function slskdClient(options: {
       if (started.status === 429)
         throw new HttpError('slskd', 429, 'slskd answered 429 on /api/v0/searches');
       const id = started.body.id;
-      const deadline = Date.now() + timeout + 8_000;
+      // slskd runs a couple of searches at a time and queues the rest: the search's own timeout
+      // starts when it leaves the queue, so the wait does too (2026-12-05: every wording of a
+      // request gave up while still Queued and reported 0 files). The queue wait has its own cap.
+      const queueCap = Date.now() + SEARCH_QUEUE_CAP_MS;
+      let deadline = Date.now() + timeout + 8_000;
       let state = started.body.state;
       while (!state.startsWith('Completed') && Date.now() < deadline) {
         await wait(1_000);
@@ -136,6 +142,8 @@ export function slskdClient(options: {
           doFetch,
         );
         state = current.body.state;
+        if (/^(Queued|Requested|None)\b/.test(state) && Date.now() < queueCap)
+          deadline = Math.max(deadline, Date.now() + timeout + 8_000);
       }
       const responses = await httpJson<SlskdResponse[]>(
         'slskd',
