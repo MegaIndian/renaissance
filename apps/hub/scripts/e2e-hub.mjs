@@ -79,17 +79,30 @@ const standIn = async (input) => {
   }
 };
 
-/** Jellyfin's library as the hub sees it: Carefree is on the server, nothing else is. */
+/** Jellyfin's library as the hub sees it: Carefree is on the server; Fireman arrives when fetched. */
 const carefree = {
   item: { Id: 'jf-carefree', Name: 'Carefree', Type: 'Audio', Artists: ['Kevin MacLeod'] },
   hit: { id: 'jf-carefree', kind: 'track', title: 'Carefree', artist: 'Kevin MacLeod' },
 };
+/** Fireman once it was imported: the library lists a fetched song after the scan, as Jellyfin does. */
+const fireman = {
+  item: { Id: 'jf-fireman', Name: 'Fireman', Type: 'Audio', Artists: ['Lil Wayne'] },
+  hit: { id: 'jf-fireman', kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
+};
+let scanned = false;
 const library = {
   configured: true,
-  find: async (input) => (input.title.toLowerCase() === 'carefree' ? carefree : undefined),
+  find: async (input) => {
+    const title = input.title.toLowerCase();
+    if (title === 'carefree') return carefree;
+    return scanned && title === 'fireman' ? fireman : undefined;
+  },
   search: async () => ({ tracks: [], albums: [], artists: [] }),
   tracksByArtists: async () => [],
-  refresh: async () => true,
+  refresh: async () => {
+    scanned = true;
+    return true;
+  },
 };
 
 // A download that is under way for two polls, then done.
