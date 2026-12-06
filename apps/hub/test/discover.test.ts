@@ -263,6 +263,51 @@ describe('Discover (F88)', () => {
     expect(stores.cache.get('discover:chart')).toBeUndefined();
   });
 
+  it('keeps no part-filled answer, and builds a part-filled one from an older hub again', async () => {
+    const stores = memoryStores();
+    let chartDown = true;
+    const { client } = fakeDeezer();
+    const realChart = client.chart;
+    client.chart = (async (...args: Parameters<DeezerClient['chart']>) =>
+      chartDown ? undefined : realChart(...args)) as DeezerClient['chart'];
+    const discover = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      now: () => NOW,
+    });
+    const input = { songs: seeds, have };
+    const partial = await discover.build(sahil.id, input);
+    expect(partial.songs.length).toBeGreaterThan(0);
+    expect(partial.chart).toEqual([]);
+    chartDown = false;
+    // Not answered from the cache: the chart Deezer now gives is there.
+    const whole = await discover.build(sahil.id, input);
+    expect(whole.chart.length).toBeGreaterThan(0);
+    expect(whole.songs.length).toBeGreaterThan(0);
+  });
+
+  it('asks Deezer as a patient caller, so a busy queue never empties the page', async () => {
+    const seen: unknown[] = [];
+    const { client } = fakeDeezer();
+    for (const name of ['searchTrack', 'radio', 'albums', 'albumTracks', 'chart'] as const) {
+      const real = client[name] as (...a: unknown[]) => unknown;
+      (client as Record<string, unknown>)[name] = (...a: unknown[]) => {
+        seen.push(a.at(-1));
+        return real(...a);
+      };
+    }
+    const stores = memoryStores();
+    await discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      now: () => NOW,
+    }).build(sahil.id, { songs: seeds, have });
+    expect(seen.length).toBeGreaterThan(0);
+    for (const who of seen) expect(who).toEqual({ patient: true });
+  });
+
   it('takes the first named artist and the song’s own name as what counts', () => {
     expect(primaryArtist('Lil Tjay feat. 6LACK')).toBe('Lil Tjay');
     expect(primaryArtist('Drake & Future')).toBe('Drake');

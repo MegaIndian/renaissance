@@ -45,6 +45,22 @@ export const RADIO_TTL_MS = 24 * 60 * 60_000;
 export const SEEDS_MAX = 12;
 export const RADIO_SIZE = 40;
 export const PICKS_MAX = 30;
+
+/**
+ * One Discover answer is about forty Deezer calls at once (a mix per seed, each seed's albums, the
+ * chart); with the mood row or a vibe beside it that passed the limiter's queue cap, the overflow
+ * was refused as `busy`, and a page with no songs and no chart was kept for six hours (Sahil,
+ * 2026-12-06: "the Not for me and the Discover tab is gone"). Discover's calls wait their turn.
+ */
+const PATIENT = { patient: true } as const;
+
+/**
+ * Whether an answer has every part it was asked for: songs, and for the profile's own mix the
+ * chart. Only a whole answer is kept; a part Deezer did not fill is asked again on the next open.
+ */
+export function discoverComplete(answer: Pick<Discover, 'songs' | 'chart' | 'vibe'>): boolean {
+  return answer.songs.length > 0 && (!!answer.vibe || answer.chart.length > 0);
+}
 export const PER_ARTIST_MAX = 2;
 export const RELEASE_DAYS = 90;
 export const RELEASES_MAX = 10;
@@ -80,7 +96,9 @@ export function discoverService(deps: {
     const cacheKey = `discover:seed:${songKey(seed.title, seed.artist)}`;
     const cached = deps.cache.get<DeezerTrack | null>(cacheKey);
     if (cached !== undefined) return cached ?? undefined;
-    const hits = await quiet(deps.deezer.searchTrack(primaryArtist(seed.artist), seed.title, 5));
+    const hits = await quiet(
+      deps.deezer.searchTrack(primaryArtist(seed.artist), seed.title, 5, PATIENT),
+    );
     if (!hits) return undefined; // Deezer did not answer: ask again next time
     const who = normalize(primaryArtist(seed.artist));
     const hit = hits.find((t) => normalize(primaryArtist(t.artist.name)) === who);
@@ -92,7 +110,7 @@ export function discoverService(deps: {
     const cacheKey = `discover:radio:${artistId}`;
     const cached = deps.cache.get<DeezerTrack[]>(cacheKey);
     if (cached) return cached;
-    const list = await quiet(deps.deezer.radio(artistId, RADIO_SIZE));
+    const list = await quiet(deps.deezer.radio(artistId, RADIO_SIZE, PATIENT));
     if (list?.length) deps.cache.set(cacheKey, list, RADIO_TTL_MS);
     return list;
   }
@@ -143,7 +161,7 @@ export function discoverService(deps: {
     const cacheKey = `discover:station:${radioId}`;
     const cached = deps.cache.get<DeezerTrack[]>(cacheKey);
     if (cached) return cached;
-    const list = await quiet(deps.deezer.station(radioId, STATION_SIZE));
+    const list = await quiet(deps.deezer.station(radioId, STATION_SIZE, PATIENT));
     if (list?.length) deps.cache.set(cacheKey, list, STATION_TTL_MS);
     return list;
   }
@@ -220,7 +238,9 @@ export function discoverService(deps: {
 
   async function releases(artists: DeezerArtist[]): Promise<DiscoverRelease[]> {
     const since = new Date(now() - RELEASE_DAYS * 24 * 60 * 60_000).toISOString().slice(0, 10);
-    const lists = await Promise.all(artists.map((a) => quiet(deps.deezer.albums(a.id, 10))));
+    const lists = await Promise.all(
+      artists.map((a) => quiet(deps.deezer.albums(a.id, 10, PATIENT))),
+    );
     const fresh = lists
       .flatMap((list, i) =>
         (list ?? [])
@@ -229,7 +249,9 @@ export function discoverService(deps: {
       )
       .sort((a, b) => (b.album.release_date ?? '').localeCompare(a.album.release_date ?? ''))
       .slice(0, RELEASES_MAX);
-    const tracks = await Promise.all(fresh.map((f) => quiet(deps.deezer.albumTracks(f.album.id))));
+    const tracks = await Promise.all(
+      fresh.map((f) => quiet(deps.deezer.albumTracks(f.album.id, 50, PATIENT))),
+    );
     const out: DiscoverRelease[] = [];
     fresh.forEach(({ album, artist }, i) => {
       const list = tracks[i] ?? [];
@@ -259,7 +281,7 @@ export function discoverService(deps: {
 
   async function chart(): Promise<CatalogueSong[]> {
     const cached = deps.cache.get<DeezerTrack[]>('discover:chart');
-    const tracks = cached ?? (await quiet(deps.deezer.chart(CHART_MAX + 10))) ?? [];
+    const tracks = cached ?? (await quiet(deps.deezer.chart(CHART_MAX + 10, PATIENT))) ?? [];
     if (!cached && tracks.length) deps.cache.set('discover:chart', tracks, DISCOVER_TTL_MS);
     return tracks.slice(0, CHART_MAX).map(songFromDeezer);
   }
@@ -291,7 +313,8 @@ export function discoverService(deps: {
       const cacheKey = `discover:${profile}:${hash}`;
       if (!input.refresh) {
         const cached = deps.cache.get<Discover>(cacheKey);
-        if (cached?.songs) return cached;
+        // A part-filled answer kept by an older hub is built again.
+        if (cached?.songs && discoverComplete(cached)) return cached;
       }
       const have = new Set(input.have);
       for (const s of input.songs) have.add(songKey(s.title, s.artist));
@@ -324,8 +347,8 @@ export function discoverService(deps: {
         ...(input.vibe ? { vibe: input.vibe } : {}),
         generatedAt: new Date(now()).toISOString(),
       };
-      // An answer Deezer could not fill is not kept: the next open asks again.
-      if (songRows.length || releaseRows.length || chartRows.length) {
+      // An answer Deezer did not fill all of is not kept: the next open asks again.
+      if (discoverComplete(answer)) {
         deps.cache.set(cacheKey, answer, DISCOVER_TTL_MS);
         if (!input.transient && !input.vibe) deps.onFresh?.(profile, answer);
       }

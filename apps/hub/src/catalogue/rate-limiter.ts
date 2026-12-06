@@ -10,7 +10,8 @@
  *   pipeline's, the model's context) is never dropped;
  * - the queue is capped: past `maxQueue` a call fails at once with `busy`, so the apps can retry
  *   instead of waiting behind everyone else; a `vital` call (the pipeline resolving a request) is
- *   never refused and goes to the front of the queue.
+ *   never refused and goes to the front of the queue; a `patient` call is never refused either but
+ *   waits at the back.
  */
 export class LimiterBusyError extends Error {
   readonly code: 'busy' | 'superseded';
@@ -37,6 +38,11 @@ export interface ScheduleOptions {
    * `busy` and takes the next slot ahead of the typing, so a burst of asks cannot fail a request.
    */
   vital?: boolean;
+  /**
+   * A background batch (Discover's mixes, releases and chart): never refused as `busy`, but waits
+   * at the back of the queue, so it neither fails nor holds up the typing.
+   */
+  patient?: boolean;
 }
 
 /** One caller waiting on an entry: its own promise, and who it is. */
@@ -139,7 +145,7 @@ export function createRateLimiter(
         const shared = inFlight.get(opts.key);
         if (shared) return join<T>(shared, opts);
       }
-      if (!opts.vital && queue.length >= maxQueue)
+      if (!opts.vital && !opts.patient && queue.length >= maxQueue)
         return Promise.reject(new LimiterBusyError('busy'));
       const entry: Entry = {
         key: opts.key,

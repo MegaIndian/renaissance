@@ -97,6 +97,22 @@ describe('rate limiter', () => {
     expect(order).toEqual([1, 2, 3]);
     vi.useRealTimers();
   });
+
+  it('never refuses a patient call, and runs it after the calls already waiting', async () => {
+    vi.useFakeTimers();
+    const limiter = createRateLimiter(1000, { maxQueue: 1 });
+    const order: string[] = [];
+    const first = limiter.schedule(async () => order.push('running'));
+    const waiting = limiter.schedule(async () => order.push('waiting'));
+    await expect(limiter.schedule(async () => order.push('typed'))).rejects.toMatchObject({
+      code: 'busy',
+    });
+    const patient = limiter.schedule(async () => order.push('patient'), { patient: true });
+    await vi.advanceTimersByTimeAsync(3000);
+    await Promise.all([first, waiting, patient]);
+    expect(order).toEqual(['running', 'waiting', 'patient']);
+    vi.useRealTimers();
+  });
 });
 
 describe('musicBrainzClient', () => {

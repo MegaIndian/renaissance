@@ -133,7 +133,9 @@ export function loadDiscover(refresh = false): Promise<void> {
       ...(vibe ? { vibe } : {}),
     })
     .then((data) => {
-      answers.set(vibe ?? '', data);
+      // Only a whole answer is kept for switching back; a part-filled one is asked again.
+      if (data.songs.length && (vibe || data.chart.length)) answers.set(vibe ?? '', data);
+      else answers.delete(vibe ?? '');
       if (discoverStore.get().vibe === vibe) discoverStore.set({ status: 'ready', data, vibe });
     })
     .catch(() => {
