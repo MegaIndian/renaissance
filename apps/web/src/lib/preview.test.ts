@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DomAudioPort, getPlayer, resetPlayerForTests } from './player';
-import { startPreview, stopPreview } from './preview';
+import { setPreviewVolume, startPreview, stopPreview } from './preview';
 
 describe('one sound at a time', () => {
   afterEach(() => {
     stopPreview();
+    setPreviewVolume(1);
     resetPlayerForTests();
     vi.restoreAllMocks();
   });
@@ -32,5 +33,29 @@ describe('one sound at a time', () => {
     await startPreview('https://cdn.example/preview.mp3');
 
     expect(playerPause).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays a sample at the app volume and follows the slider while it plays', async () => {
+    const volumes: number[] = [];
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      volumes.push(this.volume);
+      return Promise.resolve();
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const port = new DomAudioPort(() => document.createElement('audio'));
+    port.setVolume(0.3);
+
+    await startPreview('https://cdn.example/preview.mp3');
+    expect(volumes).toEqual([0.3]);
+
+    const seen: number[] = [];
+    vi.spyOn(HTMLMediaElement.prototype, 'volume', 'set').mockImplementation((v: number) => {
+      seen.push(v);
+    });
+    port.setVolume(0.6);
+    expect(seen).toContain(0.6);
+    expect(seen.length).toBe(3); // both song slots and the sample
   });
 });

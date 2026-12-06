@@ -5,6 +5,13 @@
  */
 let current: { audio: HTMLAudioElement; stop: () => void } | null = null;
 const startListeners = new Set<() => void>();
+let volume = 1;
+
+/** The app's volume slider, followed by the sample too (player.ts calls it with every change). */
+export function setPreviewVolume(next: number): void {
+  volume = next;
+  if (current) current.audio.volume = next;
+}
 
 /** Runs `fn` whenever a preview starts; returns the unsubscribe. */
 export function onPreviewStart(fn: () => void): () => void {
@@ -21,6 +28,7 @@ export function startPreview(src: string, onStop?: () => void): Promise<boolean>
   stopPreview();
   for (const fn of startListeners) fn();
   const audio = new Audio(src);
+  audio.volume = volume;
   const stop = (): void => {
     audio.pause();
     if (current?.audio === audio) current = null;

@@ -12,7 +12,7 @@ import { debug } from './log';
 import { networkFor } from './network';
 import { sessionStore } from './session';
 import { settingsStore } from './settings';
-import { onPreviewStart, stopPreview } from './preview';
+import { onPreviewStart, setPreviewVolume, stopPreview } from './preview';
 import { toast } from './toast';
 
 /** A 1-sample silent WAV: enough for a play() that unlocks an element on iPhone Safari. */
@@ -121,6 +121,7 @@ export class DomAudioPort implements AudioPort {
 
   setVolume(volume: number): void {
     for (const el of this.slots) el.volume = volume;
+    setPreviewVolume(volume);
   }
 
   preload(url: string | null): void {
