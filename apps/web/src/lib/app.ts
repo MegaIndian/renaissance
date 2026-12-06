@@ -17,6 +17,22 @@ import { forgetQueue, getPlayer, restoreQueue } from './player';
 import { followOtherTabs, restoreSession, sessionStore } from './session';
 import { settingsStore } from './settings';
 
+/**
+ * The media server's address (no token, nothing secret), read by `public/preconnect.js` before any
+ * script module loads so the browser opens its connection while the app downloads (speed pass,
+ * 2026-12-05). Cleared on a sign-out.
+ */
+export const SERVER_HINT_KEY = 'renaissance.serverOrigin';
+
+function rememberServer(url: string | null): void {
+  try {
+    if (url) localStorage.setItem(SERVER_HINT_KEY, new URL(url).origin);
+    else localStorage.removeItem(SERVER_HINT_KEY);
+  } catch {
+    /* a hint only */
+  }
+}
+
 export function startApp(queryClient: QueryClient): void {
   let lastUserKey: string | null = null;
   let lastSession: Session | null = null;
@@ -26,6 +42,7 @@ export function startApp(queryClient: QueryClient): void {
     lastUserKey = key;
     if (state.status === 'signedIn' && state.session && state.adapter) {
       lastSession = state.session;
+      rememberServer(state.session.server.url);
       void startLibrary(state.adapter, state.session);
       restoreQueue(state.session.userId);
     } else if (state.status === 'signedOut') {
@@ -33,6 +50,7 @@ export function startApp(queryClient: QueryClient): void {
       getPlayer().clear();
       queryClient.clear();
       if (lastSession && state.reason !== 'expired') {
+        rememberServer(null);
         void deleteLibrary(lastSession);
         forgetQueue(lastSession.userId);
       }
