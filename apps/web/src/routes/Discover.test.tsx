@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { discoverSeeds, resetDiscoverForTests } from '../lib/discover';
-import { setHubForTests } from '../lib/hub';
+import { requestsStore, setHubForTests } from '../lib/hub';
+import { sampleStore, stopPreview } from '../lib/preview';
 import { setLanguage } from '../lib/i18n';
 import { request } from '../test/hub';
 import { track } from '../test/fakes';
@@ -118,5 +119,35 @@ describe('Discover tab (F88)', () => {
     } as unknown as HubClient);
     renderWithI18n(<Discover />);
     expect(await screen.findByText(/Discover couldn't load/)).toBeInTheDocument();
+  });
+
+  it('counts songs on their way and plays samples through the page until songs are ready', async () => {
+    setLanguage('en');
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    setHubForTests({ discover: vi.fn().mockResolvedValue(answer) } as unknown as HubClient);
+    requestsStore.set(
+      new Map([
+        [
+          'r1',
+          request({
+            id: '66666666-6666-4666-8666-666666666666',
+            title: 'RAPSTAR',
+            artist: 'Polo G',
+            status: 'downloading',
+            origin: 'discover',
+          }),
+        ],
+      ]),
+    );
+    renderWithI18n(<Discover />);
+    await screen.findByRole('article', { name: 'Polo G' });
+    expect(screen.getByText('1 more on its way')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Play samples' }));
+    expect(play).toHaveBeenCalled();
+    expect(sampleStore.get().song?.title).toBe('RAPSTAR');
+    expect(sampleStore.get().list.length).toBeGreaterThan(0);
+    stopPreview();
+    vi.restoreAllMocks();
   });
 });

@@ -109,6 +109,9 @@ export const migrations: readonly string[] = [
      hidden_at TEXT NOT NULL,
      PRIMARY KEY (profile, artist_id)
    );`,
+  // Discover downloads (F88): `discover` for a song fetched in the background so it plays at once,
+  // `discover-kept` once someone played, favourited or listed it; NULL for a person's own ask.
+  `ALTER TABLE requests ADD COLUMN origin TEXT;`,
 ];
 
 /** The database file cannot be opened, written or migrated: a read-only volume, a full disk, a bad path. */

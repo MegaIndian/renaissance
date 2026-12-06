@@ -21,6 +21,14 @@ export interface JellyfinItem {
   RunTimeTicks?: number;
   ProviderIds?: Record<string, string>;
   ImageTags?: Record<string, string>;
+  Path?: string;
+}
+
+/** Whether anyone in the house has made a song theirs (Discover's clean-up keeps it if so). */
+export interface ItemUsage {
+  played: boolean;
+  favourite: boolean;
+  inPlaylist: boolean;
 }
 
 interface ItemsResult {
@@ -103,8 +111,46 @@ export function jellyfinLibrary(options: {
     return res.body?.Items ?? [];
   }
 
+  const adminGet = async <T>(path: string, params: Record<string, string> = {}): Promise<T> => {
+    const url = new URL(`${options.url}${path}`);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    const res = await httpJson<T>(
+      'jellyfin',
+      url.toString(),
+      { headers: { authorization: mediaBrowserAuth(options.apiKey!) }, timeoutMs: 15_000 },
+      doFetch,
+    );
+    return res.body;
+  };
+
   return {
     configured,
+    /**
+     * Has anyone in the house played or favourited this song, or put it in a playlist? Every user
+     * and every playlist is read; any failure throws, so the caller keeps the song.
+     */
+    async usage(itemId: string): Promise<ItemUsage> {
+      const users = await adminGet<{ Id: string }[]>('/Users');
+      const out: ItemUsage = { played: false, favourite: false, inPlaylist: false };
+      for (const user of users) {
+        const item = await adminGet<{
+          UserData?: { PlayCount?: number; IsFavorite?: boolean; Played?: boolean };
+        }>(`/Users/${user.Id}/Items/${itemId}`);
+        if ((item.UserData?.PlayCount ?? 0) > 0 || item.UserData?.Played) out.played = true;
+        if (item.UserData?.IsFavorite) out.favourite = true;
+      }
+      const lists = await adminGet<ItemsResult>('/Items', {
+        IncludeItemTypes: 'Playlist',
+        Recursive: 'true',
+      });
+      for (const list of lists.Items ?? []) {
+        const inside = await adminGet<ItemsResult>(`/Playlists/${list.Id}/Items`, {
+          ...(users[0] ? { userId: users[0].Id } : {}),
+        });
+        if ((inside.Items ?? []).some((i) => i.Id === itemId)) out.inPlaylist = true;
+      }
+      return out;
+    },
     /** Is this song or album already on the server? Uses the hub's key: the whole library counts. */
     async find(input: {
       kind: 'track' | 'album';

@@ -437,7 +437,13 @@
       "album": "album",
       "release": "release"
     },
-    "chart": "Popular right now"
+    "chart": "Popular right now",
+    "playAll": "Play Discover",
+    "playSamples": "Play samples",
+    "ready_one": "{{count}} song ready to play in full",
+    "ready_other": "{{count}} songs ready to play in full",
+    "fetching_one": "{{count}} more on its way",
+    "fetching_other": "{{count}} more on their way"
   },
   "sample": {
     "bar": "Sample of {{title}}",

@@ -1,4 +1,4 @@
-import type { CatalogueSong, DiscoverArtist, DiscoverRelease } from '@renaissance/core';
+import type { CatalogueSong, DiscoverArtist, DiscoverRelease, Track } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,7 +9,11 @@ import { RemoteArt } from '../components/CatalogueRow';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { discoverStore, hideDiscoverArtist, loadDiscover } from '../lib/discover';
-import { findLibraryTrack, hubStore } from '../lib/hub';
+import { playNow } from '../lib/actions';
+import { findLibraryTrack, hubStore, requestForRow, requestTrack, requestsStore } from '../lib/hub';
+import { libraryStore } from '../lib/library';
+import { unlockAudio } from '../lib/player';
+import { playSample } from '../lib/preview';
 import { useStoreValue } from '../lib/useStore';
 
 /**
@@ -21,6 +25,9 @@ export function Discover() {
   const { t, i18n } = useTranslation();
   const hub = useStoreValue(hubStore);
   const { status, data } = useStoreValue(discoverStore);
+  const requests = useStoreValue(requestsStore);
+  // Re-render as songs arrive, so Play Discover counts them.
+  useStoreValue(libraryStore);
   useEffect(() => {
     if (hub.client && discoverStore.get().status === 'idle') void loadDiscover();
   }, [hub.client]);
@@ -40,6 +47,33 @@ export function Discover() {
     ...chart,
   ];
   const seeds = data?.seeds ?? [];
+  // The songs already on the server (fetched in the background or added): Play Discover plays them
+  // in full, in page order.
+  const ready = all
+    .map((song) => {
+      const request = requestForRow({ kind: 'song', item: song }, new Map(), requests);
+      if (request?.status === 'ready') return requestTrack(request);
+      return findLibraryTrack(song.title, song.artist);
+    })
+    .filter((t): t is Track => !!t)
+    .filter((t, i, list) => list.findIndex((o) => o.id === t.id) === i);
+  const fetching = all.filter((song) => {
+    const request = requestForRow({ kind: 'song', item: song }, new Map(), requests);
+    return (
+      request &&
+      request.status !== 'ready' &&
+      request.status !== 'failed' &&
+      request.status !== 'cancelled'
+    );
+  }).length;
+  function playDiscover(): void {
+    unlockAudio();
+    if (ready.length) playNow(ready);
+    else {
+      const first = all.find((s) => s.preview);
+      if (first) void playSample(first, all);
+    }
+  }
   return (
     <Page
       action={
@@ -59,6 +93,22 @@ export function Discover() {
           ? t('discover.basedOn', { names: listOf(seeds.slice(0, 4), i18n.language) })
           : t('discover.intro')}
       </p>
+      {data && all.length ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button tone="primary" onClick={playDiscover}>
+            <Icon name="play" className="size-4" />
+            <span>{ready.length ? t('discover.playAll') : t('discover.playSamples')}</span>
+          </Button>
+          <span className="text-caption text-muted-foreground">
+            {[
+              ready.length ? t('discover.ready', { count: ready.length }) : '',
+              fetching ? t('discover.fetching', { count: fetching }) : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+        </div>
+      ) : null}
       {status === 'loading' && !data ? (
         <div
           role="progressbar"

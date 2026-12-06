@@ -39,7 +39,9 @@ export function createRequestService(deps: {
   access?: RequestAccess;
   library: JellyfinLibrary;
   bus: EventBus;
-  enqueue: (id: string) => void;
+  enqueue: (id: string, options?: { background?: boolean }) => void;
+  /** Moves a queued background request ahead of the other background ones (a person asked). */
+  promote?: (id: string) => void;
   /** Called when an album request is cancelled, so Lidarr stops looking; returns a detail line. */
   abandon?: (request: MusicRequest) => Promise<string | undefined>;
 }) {
@@ -56,7 +58,12 @@ export function createRequestService(deps: {
   }
 
   return {
-    async create(profile: Profile, input: NewRequest): Promise<CreateResult> {
+    async create(
+      profile: Profile,
+      input: NewRequest,
+      options: { origin?: 'discover' } = {},
+    ): Promise<CreateResult> {
+      const discover = options.origin === 'discover';
       const findInput: Parameters<JellyfinLibrary['find']>[0] = {
         kind: input.kind,
         title: input.title,
@@ -65,7 +72,25 @@ export function createRequestService(deps: {
       if (input.recordingId) findInput.recordingId = input.recordingId;
       if (input.releaseGroupId) findInput.releaseGroupId = input.releaseGroupId;
       const found = await library.find(findInput).catch(() => undefined);
+      if (found && discover) {
+        // Discover never files anything in a collection: the song was not asked for.
+        const item = {
+          id: 0,
+          profile: profile.id,
+          item: found.item.Id,
+          kind: input.kind,
+          title: found.item.Name,
+          artist: found.hit.artist ?? input.artist,
+          addedBy: profile.id,
+          addedAt: new Date().toISOString(),
+          source: 'add' as const,
+        };
+        return { kind: 'already', already: { alreadyHere: true, item } };
+      }
       if (found) {
+        // A person adding a song Discover fetched keeps it: the 14-day clean-up leaves it alone.
+        for (const r of stores.requests.listByOrigin('discover'))
+          if (sameItem(input, r)) stores.requests.setOrigin(r.id, 'discover-kept');
         const item = collection.add({
           profile: profile.id,
           item: found.item.Id,
@@ -79,15 +104,31 @@ export function createRequestService(deps: {
         return { kind: 'already', already: { alreadyHere: true, item } };
       }
       const duplicate = activeDuplicate(input);
+      if (duplicate && discover) return { kind: 'duplicate', request: duplicate };
+      if (duplicate?.origin === 'discover') {
+        // A person asks for a song Discover is already fetching: it becomes their ask, ahead of
+        // the other background songs.
+        const mine = stores.requests.setOrigin(duplicate.id, null) ?? duplicate;
+        deps.promote?.(duplicate.id);
+        if (mine.requestedBy === profile.id) {
+          bus.publish(profile.id, { type: 'request', request: mine });
+          return { kind: 'duplicate', request: mine };
+        }
+      }
       if (duplicate) {
         const watched = stores.requests.watch(duplicate.id, profile.id) ?? duplicate;
         if (watched.requestedBy !== profile.id)
           bus.publish(profile.id, { type: 'request', request: watched });
         return { kind: 'duplicate', request: watched };
       }
-      const request = stores.requests.create(input, profile.id);
+      const request = stores.requests.create(
+        input,
+        profile.id,
+        new Date(),
+        discover ? 'discover' : null,
+      );
       bus.publish(profile.id, { type: 'request', request });
-      deps.enqueue(request.id);
+      deps.enqueue(request.id, discover ? { background: true } : undefined);
       return { kind: 'request', request };
     },
 

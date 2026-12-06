@@ -981,7 +981,13 @@ export function createPipeline(deps: PipelineDeps) {
       await untilListed(resolved);
       return finish(live(resolved.id), `Imported ${baseName(resolved.sourceFile)}`);
     }
-    const policy = parseRules(rules.list(resolved.requestedBy));
+    const household = parseRules(rules.list(resolved.requestedBy));
+    // A song Discover fetches before anyone asked is a 320 kbps MP3 where one is offered: a tenth
+    // of the FLAC, and nobody chose it yet (F88).
+    const policy =
+      resolved.origin === 'discover'
+        ? { ...household, preferSmall: true, preferLossless: false }
+        : household;
     // The song the catalogue matched is the one searched for and mapped, when it corrected the words.
     const name = resolved.matched ?? { title: resolved.title, artist: resolved.artist };
     const want: Parameters<typeof rank>[1] = {

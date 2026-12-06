@@ -57,6 +57,14 @@ describe('Requests tab', () => {
             title: 'Gone',
             status: 'cancelled',
           }),
+          // Fetched by Discover in the background: not something anyone asked for.
+          request({
+            id: '77777777-7777-4777-8777-777777777777',
+            title: 'RAPSTAR',
+            artist: 'Polo G',
+            status: 'ready',
+            origin: 'discover',
+          }),
           // An older failed ask for the same song: the newer request stands for it.
           request({
             id: '55555555-5555-4555-8555-555555555555',
@@ -80,6 +88,7 @@ describe('Requests tab', () => {
     expect(screen.getByText(/Lil Wayne · On its way · Downloading/)).toBeInTheDocument();
     expect(screen.getByText("Beyoncé · Couldn't find it")).toBeInTheDocument();
     expect(screen.queryByText('Gone')).toBeNull();
+    expect(screen.queryByText('RAPSTAR')).toBeNull();
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     expect(retryRequest).toHaveBeenCalledWith('33333333-3333-4333-8333-333333333333');

@@ -46,6 +46,7 @@ interface Row {
   matched_album: string | null;
   requested_at: string | null;
   filed_paths: string | null;
+  origin: 'discover' | 'discover-kept' | null;
   /** Watcher profile ids joined with a newline; empty when nobody else asked. */
   watchers: string;
   steps: string;
@@ -90,6 +91,7 @@ function toRequest(r: Row): MusicRequest {
     if (r.matched_album !== null) out.matched.album = r.matched_album;
   }
   if (r.requested_at !== null) out.requestedAt = r.requested_at;
+  if (r.origin) out.origin = r.origin;
   if (r.watchers) out.watchers = r.watchers.split('\n');
   if (r.progress_done !== null && r.progress_total !== null) {
     out.progress = {
@@ -122,8 +124,8 @@ export interface RequestUpdate {
 export function requestStore(db: DatabaseSync) {
   const insert = db.prepare(`
     INSERT INTO requests (id, seq, kind, title, artist, album, recording_id, release_group_id, release_id,
-      artist_id, duration, requested_by, status, steps, created_at, updated_at)
-    VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM requests), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?, ?)
+      artist_id, duration, requested_by, status, steps, created_at, updated_at, origin)
+    VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM requests), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?, ?, ?)
   `);
   const byId = db.prepare(`${SELECT} WHERE r.id = ?`);
   const mine = db.prepare(`${SELECT}
@@ -154,11 +156,18 @@ export function requestStore(db: DatabaseSync) {
     WHERE id = ?
   `);
   const remove = db.prepare('DELETE FROM requests WHERE id = ? RETURNING id');
+  const setOrigin = db.prepare('UPDATE requests SET origin = ? WHERE id = ?');
+  const byOrigin = db.prepare(`${SELECT} WHERE r.origin = ? ORDER BY r.seq ASC`);
   const readFiled = db.prepare('SELECT filed_paths FROM requests WHERE id = ?');
   const writeFiled = db.prepare('UPDATE requests SET filed_paths = ? WHERE id = ?');
 
   return {
-    create(input: NewRequest, requestedBy: string, now = new Date()): MusicRequest {
+    create(
+      input: NewRequest,
+      requestedBy: string,
+      now = new Date(),
+      origin: 'discover' | null = null,
+    ): MusicRequest {
       const id = randomUUID();
       const iso = now.toISOString();
       const steps: RequestStep[] = [{ at: iso, status: 'requested' }];
@@ -177,6 +186,7 @@ export function requestStore(db: DatabaseSync) {
         JSON.stringify(steps),
         iso,
         iso,
+        origin,
       );
       return toRequest(byId.get(id) as unknown as Row);
     },
@@ -189,6 +199,16 @@ export function requestStore(db: DatabaseSync) {
     },
     listByStatus(status: RequestStatus): MusicRequest[] {
       return (byStatus.all(status) as unknown as Row[]).map(toRequest);
+    },
+    /** Discover's background songs (F88), oldest first. */
+    listByOrigin(origin: 'discover' | 'discover-kept'): MusicRequest[] {
+      return (byOrigin.all(origin) as unknown as Row[]).map(toRequest);
+    },
+    /** Marks a Discover song kept, or (null) makes it a person's own ask. */
+    setOrigin(id: string, origin: 'discover' | 'discover-kept' | null): MusicRequest | undefined {
+      setOrigin.run(origin, id);
+      const row = byId.get(id) as unknown as Row | undefined;
+      return row ? toRequest(row) : undefined;
     },
     /**
      * The parked files already handed to Lidarr for an album request, by path: `sent` until the

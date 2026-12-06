@@ -5,6 +5,7 @@
 import type { FastifyInstance } from 'fastify';
 
 import { DiscoverHide, DiscoverInput } from '@renaissance/core';
+import type { DiscoverInput as DiscoverInputT } from '@renaissance/core';
 
 import type { Authenticator } from '../auth/authenticator.js';
 import { requireProfile } from '../auth/plugin.js';
@@ -12,7 +13,12 @@ import type { DiscoverService } from '../discover/service.js';
 
 export async function discoverRoutes(
   app: FastifyInstance,
-  deps: { authenticator: Authenticator; discover: DiscoverService },
+  deps: {
+    authenticator: Authenticator;
+    discover: DiscoverService;
+    /** Keeps the profile's seeds for the weekly refresh. */
+    remember?: (profile: string, input: DiscoverInputT) => void;
+  },
 ): Promise<void> {
   const guard = requireProfile(deps.authenticator);
 
@@ -20,6 +26,7 @@ export async function discoverRoutes(
     const parsed = DiscoverInput.safeParse(request.body);
     if (!parsed.success)
       return reply.code(400).send({ error: 'invalid_request', issues: parsed.error.issues });
+    deps.remember?.(request.profile!.id, parsed.data);
     return deps.discover.build(request.profile!.id, parsed.data);
   });
 

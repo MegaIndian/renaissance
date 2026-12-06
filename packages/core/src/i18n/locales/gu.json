@@ -437,7 +437,13 @@
       "album": "આલ્બમ",
       "release": "રિલીઝ"
     },
-    "chart": "હમણાં લોકપ્રિય"
+    "chart": "હમણાં લોકપ્રિય",
+    "playAll": "શોધખોળ વગાડો",
+    "playSamples": "નમૂના વગાડો",
+    "ready_one": "{{count}} ગીત આખું વગાડવા તૈયાર",
+    "ready_other": "{{count}} ગીતો આખાં વગાડવા તૈયાર",
+    "fetching_one": "વધુ {{count}} આવી રહ્યું છે",
+    "fetching_other": "વધુ {{count}} આવી રહ્યાં છે"
   },
   "sample": {
     "bar": "{{title}} નો નમૂનો",

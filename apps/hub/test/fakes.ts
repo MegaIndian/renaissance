@@ -193,6 +193,8 @@ export function fakeLidarr(
     ...t,
   }));
 
+  const trackFiles: { id: number; path: string }[] = [];
+  const deletedFiles: number[] = [];
   const client: LidarrClient = {
     rootFolders: async () => [
       {
@@ -316,10 +318,16 @@ export function fakeLidarr(
         ? { message: 'Import rejected: Has unmatched tracks' }
         : {}),
     }),
+    trackFiles: async () => trackFiles,
+    deleteTrackFile: async (id) => {
+      deletedFiles.push(id);
+    },
   };
   return {
     client,
     writes,
+    trackFiles,
+    deletedFiles,
     albums,
     artists,
     profiles,

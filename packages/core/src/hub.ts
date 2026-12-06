@@ -186,6 +186,12 @@ export const MusicRequest = NewRequest.extend({
   /** Profiles who asked for the same thing while it was on its way; they get Ready and the item too. */
   watchers: z.array(z.string().min(1)).optional(),
   steps: z.array(RequestStep),
+  /**
+   * Set on a song Discover fetched in the background (F88): `discover` until someone plays,
+   * favourites or lists it (`discover-kept`). Absent on a person's own ask. The Requests tab
+   * leaves these out.
+   */
+  origin: z.enum(['discover', 'discover-kept']).optional(),
 });
 export type MusicRequest = z.infer<typeof MusicRequest>;
 

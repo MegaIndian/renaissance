@@ -25,13 +25,19 @@ export function createRunner(options: {
 }) {
   const { pipeline, stores, bus, log } = options;
   const queue: string[] = [];
+  /** Discover's songs (F88): run only when nobody's own ask is waiting. */
+  const background: string[] = [];
   let running: Promise<void> | undefined;
   let timer: NodeJS.Timeout | undefined;
   let retryTimer: NodeJS.Timeout | undefined;
 
   async function drain(): Promise<void> {
     try {
-      for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      for (
+        let id = queue.shift() ?? background.shift();
+        id !== undefined;
+        id = queue.shift() ?? background.shift()
+      ) {
         try {
           await pipeline.run(id);
         } catch (error) {
@@ -73,15 +79,25 @@ export function createRunner(options: {
     }
   }
 
-  function enqueue(id: string): void {
-    queue.push(id);
+  function enqueue(id: string, opts: { background?: boolean } = {}): void {
+    if (queue.includes(id) || background.includes(id)) return;
+    (opts.background ? background : queue).push(id);
     if (!running) running = drain();
+  }
+
+  /** A background request a person now asks for runs before the remaining background ones. */
+  function promote(id: string): void {
+    const at = background.indexOf(id);
+    if (at === -1) return;
+    background.splice(at, 1);
+    queue.push(id);
   }
 
   return {
     enqueue,
+    promote,
     pending(): number {
-      return queue.length + (running ? 1 : 0);
+      return queue.length + background.length + (running ? 1 : 0);
     },
     /** Awaits everything queued so far; tests use it. */
     idle(): Promise<void> {
@@ -100,7 +116,8 @@ export function createRunner(options: {
         }
       }
       const pending = stores.requests.listByStatus('requested');
-      for (const req of pending) this.enqueue(req.id);
+      for (const req of pending)
+        this.enqueue(req.id, req.origin === 'discover' ? { background: true } : {});
       if (pending.length > 0) log.info({ count: pending.length }, 'requests resumed after restart');
     },
     start(): void {

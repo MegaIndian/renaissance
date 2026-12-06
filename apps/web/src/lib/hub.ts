@@ -355,15 +355,18 @@ export async function cancelRow(row: CatalogueRow, requestId: string, t: TFuncti
  */
 export function requestList(requests: ReadonlyMap<string, MusicRequest>): MusicRequest[] {
   const seen = new Set<string>();
-  return [...requests.values()]
-    .filter((r) => r.status !== 'cancelled')
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .filter((r) => {
-      const key = `${r.kind}:${normalize(r.title)}:${normalize(r.artist)}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+  return (
+    [...requests.values()]
+      // Songs Discover fetched in the background were not asked for: they stay off the tab.
+      .filter((r) => r.status !== 'cancelled' && !r.origin)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .filter((r) => {
+        const key = `${r.kind}:${normalize(r.title)}:${normalize(r.artist)}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+  );
 }
 
 /** The library song a Ready request brought in, if the library lists it yet. */

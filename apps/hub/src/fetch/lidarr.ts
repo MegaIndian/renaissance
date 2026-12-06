@@ -124,6 +124,16 @@ export interface LidarrClient {
   manualImport(files: ManualImportFile[]): Promise<LidarrCommand>;
   command(name: string, body: Record<string, unknown>): Promise<LidarrCommand>;
   commandStatus(id: number): Promise<LidarrCommand>;
+  /** The artist's files on disk (Discover's clean-up finds the one to remove by its path). */
+  trackFiles(artistId: number): Promise<LidarrTrackFile[]>;
+  /** Deletes a file from disk and from Lidarr; the dry run only logs. */
+  deleteTrackFile(id: number): Promise<void>;
+}
+
+export interface LidarrTrackFile {
+  id: number;
+  path: string;
+  albumId?: number;
 }
 
 export function lidarrClient(options: {
@@ -226,6 +236,20 @@ export function lidarrClient(options: {
         name,
         status: 'completed',
       })),
+    trackFiles: (artistId) => get<LidarrTrackFile[]>('trackfile', { artistId: String(artistId) }),
+    async deleteTrackFile(id) {
+      if (options.dryRun) {
+        options.log.info({ dryRun: true, trackFile: id }, 'would DELETE lidarr trackfile');
+        return;
+      }
+      await httpJson(
+        'lidarr',
+        `${api}/trackfile/${id}`,
+        { method: 'DELETE', headers, timeoutMs: 60_000, okStatuses: [200, 204] },
+        doFetch,
+      );
+      options.log.info({ trackFile: id }, 'lidarr DELETE trackfile ok');
+    },
     commandStatus: (id) =>
       options.dryRun
         ? Promise.resolve({ id, name: '', status: 'completed' })

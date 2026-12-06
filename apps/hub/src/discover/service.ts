@@ -51,6 +51,8 @@ export function discoverService(deps: {
   cache: CacheStore;
   hidden: HiddenArtists;
   now?: () => number;
+  /** Called with each answer built fresh (not from the cache): Discover's prefetch. */
+  onFresh?: (profile: string, answer: Discover) => void;
 }) {
   const now = deps.now ?? Date.now;
   const quiet = <T>(call: Promise<T | undefined>): Promise<T | undefined> =>
@@ -191,8 +193,10 @@ export function discoverService(deps: {
         generatedAt: new Date(now()).toISOString(),
       };
       // An answer Deezer could not fill is not kept: the next open asks again.
-      if (similarRows.length || releaseRows.length || chartRows.length)
+      if (similarRows.length || releaseRows.length || chartRows.length) {
         deps.cache.set(cacheKey, answer, DISCOVER_TTL_MS);
+        deps.onFresh?.(profile, answer);
+      }
       return answer;
     },
     hide(profile: string, artistId: string, name: string): void {

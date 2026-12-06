@@ -7,6 +7,7 @@ import { jellyfinAuthenticator } from './auth/authenticator.js';
 import type { Authenticator } from './auth/authenticator.js';
 import { deezerClient } from './catalogue/deezer.js';
 import type { DeezerClient } from './catalogue/deezer.js';
+import { discoverJobs } from './discover/jobs.js';
 import { discoverService } from './discover/service.js';
 import type { DiscoverService } from './discover/service.js';
 import { discoverRoutes } from './routes/discover.js';
@@ -66,6 +67,10 @@ export interface BuildOptions {
   discover?: DiscoverService;
   /** A Deezer client for Discover (tests). */
   deezer?: DeezerClient;
+  /** False keeps Discover from fetching its songs in the background (tests). Default true. */
+  discoverPrefetch?: boolean;
+  /** How often Discover's weekly refresh and clean-up are checked. Default hourly; 0 turns it off. */
+  discoverTickMs?: number;
   /** Household rules for the ranking (F80); default: none. */
   rules?: RuleSource;
   /** The tie-break; default: the model when `config.modelPick`, else none. */
@@ -225,7 +230,8 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     access: options.access ?? ownerAccess,
     library,
     bus,
-    enqueue: (id) => runner.enqueue(id),
+    enqueue: (id, opts) => runner.enqueue(id, opts),
+    promote: (id) => runner.promote(id),
     abandon: (req) => pipeline.abandon(req),
   });
 
@@ -242,15 +248,33 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   await healthRoutes(app, config, authenticator, health);
   await catalogueRoutes(app, { authenticator, catalogue, library });
   await requestRoutes(app, { authenticator, requests });
+  // Discover (F88): the answer's songs are fetched in the background so they play at once; a weekly
+  // refresh and the 14-day clean-up run on the hour.
+  const jobs = discoverJobs({
+    stores,
+    bus,
+    discover: () => discover,
+    requests,
+    library,
+    ...(lidarr ? { lidarr } : {}),
+    log,
+  });
+  const discover: DiscoverService =
+    options.discover ??
+    discoverService({
+      deezer: options.deezer ?? deezer,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      onFresh: (profileId, answer) => {
+        const profile = stores.profiles.get(profileId);
+        if (profile && (options.discoverPrefetch ?? true))
+          void jobs.prefetch(profile, answer).catch(() => undefined);
+      },
+    });
   await discoverRoutes(app, {
     authenticator,
-    discover:
-      options.discover ??
-      discoverService({
-        deezer: options.deezer ?? deezer,
-        cache: stores.cache,
-        hidden: stores.hidden,
-      }),
+    discover,
+    remember: (profile, input) => jobs.remember(profile, input),
   });
   await eventRoutes(app, {
     authenticator,
@@ -272,8 +296,17 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   if (options.startRunner ?? true) {
     app.addHook('onReady', async () => runner.start());
   }
+  const discoverTickMs = options.discoverTickMs ?? 60 * 60_000;
+  let discoverTimer: NodeJS.Timeout | undefined;
+  if ((options.startRunner ?? true) && discoverTickMs > 0) {
+    app.addHook('onReady', async () => {
+      discoverTimer = setInterval(() => void jobs.tick().catch(() => undefined), discoverTickMs);
+      discoverTimer.unref();
+    });
+  }
   app.addHook('onClose', async () => {
     runner.stop();
+    if (discoverTimer) clearInterval(discoverTimer);
     if (!options.stores) stores.close();
   });
   return app;
