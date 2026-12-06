@@ -156,6 +156,68 @@ describe('Discover (F88)', () => {
     expect(out.chart.map((s) => s.title)).toEqual(['Chart Song']);
   });
 
+  it('a vibe turns the answer to that kind of music, nearest the profile first, and fetches nothing', async () => {
+    const stores = memoryStores();
+    const skrillex = artist(30, 'Skrillex');
+    const fred = artist(31, 'Fred again..');
+    const avicii = artist(32, 'Avicii');
+    // Polo G is reached by the profile's own mixes, so his EDM-station song comes first.
+    const stations: Record<number, DeezerTrack[]> = {
+      648: [
+        track(301, 'Bangarang', skrillex),
+        track(302, 'Rumble', skrillex),
+        track(303, 'Ruin My Life', skrillex), // a third Skrillex song: over the cap
+        track(304, 'RAPSTAR (Remix)', polo),
+      ],
+      30621: [track(311, 'Delilah', fred), track(312, 'Levels', avicii), track(105, 'F.N', tjay)],
+      38215: [track(301, 'Bangarang', skrillex)], // on two stations: counts twice
+    };
+    const { client, calls } = fakeDeezer({
+      station: async (id: number) => (calls.push(`station ${id}`), stations[id] ?? []),
+      albums: async (id: number) =>
+        id === 30
+          ? [{ id: 700, title: 'Fuck U Skrillex', release_date: '2026-11-30', artist: skrillex }]
+          : [],
+      albumTracks: async (id: number) =>
+        id === 700 ? [{ ...track(7001, 'New Skrillex', skrillex) }] : [],
+    });
+    const fresh: string[] = [];
+    const discover = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      now: () => NOW,
+      random: () => 0,
+      onFresh: (profile) => fresh.push(profile),
+    });
+    const out = await discover.build(sahil.id, { songs: seeds, have, vibe: 'edm' });
+    expect(out.vibe).toBe('edm');
+    expect(calls.filter((c) => c.startsWith('station'))).toEqual([
+      'station 648',
+      'station 30621',
+      'station 38215',
+    ]);
+    const titles = out.songs.map((p) => p.song.title);
+    expect(titles[0]).toBe('Bangarang');
+    expect(titles[1]).toBe('RAPSTAR (Remix)');
+    expect(titles).toContain('Delilah');
+    expect(titles).not.toContain('Ruin My Life');
+    expect(titles).not.toContain('F.N'); // in the library
+    expect(out.songs.find((p) => p.song.title === 'RAPSTAR (Remix)')?.because).toEqual([
+      'Calling My Phone',
+      'Drowning',
+    ]);
+    expect(out.songs.find((p) => p.song.title === 'Delilah')?.because).toEqual([]);
+    expect(out.releases.map((r) => r.song.title)).toEqual(['New Skrillex']);
+    expect(out.chart).toEqual([]);
+    expect(fresh).toEqual([]);
+    // The usual answer is kept apart from the vibe's.
+    const usual = await discover.build(sahil.id, { songs: seeds, have });
+    expect(usual.vibe).toBeUndefined();
+    expect(usual.songs[0]?.song.title).toBe('RAPSTAR');
+    expect(fresh).toEqual([sahil.id]);
+  });
+
   it('keeps a turned-down song out for good and answers from the cache until Refresh', async () => {
     const stores = memoryStores();
     const { client, calls } = fakeDeezer();
@@ -201,6 +263,106 @@ describe('Discover (F88)', () => {
     expect(stores.cache.get('discover:chart')).toBeUndefined();
   });
 
+  it('keeps no part-filled answer, and builds a part-filled one from an older hub again', async () => {
+    const stores = memoryStores();
+    let chartDown = true;
+    const { client } = fakeDeezer();
+    const realChart = client.chart;
+    client.chart = (async (...args: Parameters<DeezerClient['chart']>) =>
+      chartDown ? undefined : realChart(...args)) as DeezerClient['chart'];
+    const discover = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      now: () => NOW,
+    });
+    const input = { songs: seeds, have };
+    const partial = await discover.build(sahil.id, input);
+    expect(partial.songs.length).toBeGreaterThan(0);
+    expect(partial.chart).toEqual([]);
+    chartDown = false;
+    // Not answered from the cache: the chart Deezer now gives is there.
+    const whole = await discover.build(sahil.id, input);
+    expect(whole.chart.length).toBeGreaterThan(0);
+    expect(whole.songs.length).toBeGreaterThan(0);
+  });
+
+  it('keeps nothing when Deezer did not answer the seed lookups, even with the chart in', async () => {
+    const stores = memoryStores();
+    let down = true;
+    const { client } = fakeDeezer();
+    const realSearch = client.searchTrack;
+    client.searchTrack = (async (...args: Parameters<DeezerClient['searchTrack']>) =>
+      down ? undefined : realSearch(...args)) as DeezerClient['searchTrack'];
+    const discover = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      now: () => NOW,
+    });
+    const first = await discover.build(sahil.id, { songs: seeds, have });
+    expect(first.songs).toEqual([]);
+    expect(first.chart.length).toBeGreaterThan(0);
+    down = false;
+    const again = await discover.build(sahil.id, { songs: seeds, have });
+    expect(again.songs.length).toBeGreaterThan(0);
+  });
+
+  it('keeps a chart-only answer for a profile with no seed songs (an empty library)', async () => {
+    const stores = memoryStores();
+    const { client } = fakeDeezer();
+    let charts = 0;
+    const realChart = client.chart;
+    client.chart = ((...args: Parameters<DeezerClient['chart']>) => {
+      charts += 1;
+      return realChart(...args);
+    }) as DeezerClient['chart'];
+    const discover = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      now: () => NOW,
+    });
+    const first = await discover.build(sahil.id, { songs: [], have: [] });
+    expect(first.songs).toEqual([]);
+    expect(first.chart.length).toBeGreaterThan(0);
+    const again = await discover.build(sahil.id, { songs: [], have: [] });
+    expect(again).toEqual(first);
+    expect(charts).toBe(1);
+  });
+
+  it('asks Deezer as a patient caller, so a busy queue never empties the page', async () => {
+    const seen: unknown[] = [];
+    const { client } = fakeDeezer({
+      station: async () => [track(900, 'Station Song', artist(90, 'Station Artist'))],
+    });
+    for (const name of [
+      'searchTrack',
+      'radio',
+      'station',
+      'albums',
+      'albumTracks',
+      'chart',
+    ] as const) {
+      const real = client[name] as (...a: unknown[]) => unknown;
+      (client as Record<string, unknown>)[name] = (...a: unknown[]) => {
+        seen.push(a.at(-1));
+        return real(...a);
+      };
+    }
+    const stores = memoryStores();
+    const service = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      now: () => NOW,
+    });
+    await service.build(sahil.id, { songs: seeds, have });
+    await service.build(sahil.id, { songs: seeds, have, vibe: 'edm' });
+    expect(seen.length).toBeGreaterThan(0);
+    for (const who of seen) expect(who).toEqual({ patient: true });
+  });
+
   it('takes the first named artist and the song’s own name as what counts', () => {
     expect(primaryArtist('Lil Tjay feat. 6LACK')).toBe('Lil Tjay');
     expect(primaryArtist('Drake & Future')).toBe('Drake');
@@ -241,6 +403,16 @@ describe('Discover (F88)', () => {
           url: '/discover',
           headers: auth,
           payload: { seeds: ['Lil Tjay'], have: [] },
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/discover',
+          headers: auth,
+          payload: { songs: seeds, have, vibe: 'polka' },
         })
       ).statusCode,
     ).toBe(400);

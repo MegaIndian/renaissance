@@ -30,7 +30,10 @@ export async function discoverRoutes(
       const parsed = DiscoverInput.safeParse(request.body);
       if (!parsed.success)
         return reply.code(400).send({ error: 'invalid_request', issues: parsed.error.issues });
-      if (!parsed.data.transient) deps.remember?.(request.profile!.id, parsed.data);
+      // A vibe or a one-off is a detour, not the profile's lasting taste: the weekly refresh keeps
+      // its own seeds.
+      if (!parsed.data.transient && !parsed.data.vibe)
+        deps.remember?.(request.profile!.id, parsed.data);
       return deps.discover.build(request.profile!.id, parsed.data);
     },
   );

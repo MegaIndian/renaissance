@@ -4,8 +4,21 @@
  * kept for the session; Refresh asks past the hub's six-hour cache. A thumbs-down hides the song
  * at once.
  */
-import { HubClientError, createStore, primaryArtist, songKey } from '@renaissance/core';
-import type { Discover, DiscoverPick, DiscoverSeed, MusicRequest, Track } from '@renaissance/core';
+import {
+  DISCOVER_VIBE_IDS,
+  HubClientError,
+  createStore,
+  primaryArtist,
+  songKey,
+} from '@renaissance/core';
+import type {
+  Discover,
+  DiscoverPick,
+  DiscoverSeed,
+  DiscoverVibeId,
+  MusicRequest,
+  Track,
+} from '@renaissance/core';
 import type { TFunction } from 'i18next';
 
 import { hubStore, requestsStore } from './hub';
@@ -16,9 +29,32 @@ import { toast } from './toast';
 export interface DiscoverState {
   status: 'idle' | 'loading' | 'ready' | 'failed';
   data: Discover | null;
+  /**
+   * The vibe the tab is turned to (rap, EDM, ...), or null for the profile's own mix (Sahil,
+   * 2026-12-06: "I don't want it to get stuck on one genre"). Kept for the browser tab's session.
+   */
+  vibe: DiscoverVibeId | null;
 }
 
-export const discoverStore = createStore<DiscoverState>({ status: 'idle', data: null });
+const VIBE_KEY = 'renaissance.discoverVibe';
+
+function savedVibe(): DiscoverVibeId | null {
+  try {
+    const v = sessionStorage.getItem(VIBE_KEY);
+    return DISCOVER_VIBE_IDS.some((x) => x === v) ? (v as DiscoverVibeId) : null;
+  } catch {
+    return null;
+  }
+}
+
+export const discoverStore = createStore<DiscoverState>({
+  status: 'idle',
+  data: null,
+  vibe: savedVibe(),
+});
+
+/** Answers already had this session, per vibe ('' = own mix): switching back is instant. */
+const answers = new Map<string, Discover>();
 
 const SEEDS = 12;
 const DAY_MS = 24 * 60 * 60_000;
@@ -73,27 +109,75 @@ export function discoverSeeds(
   return { songs, have: [...have].slice(0, 20_000) };
 }
 
-let inFlight: Promise<void> | null = null;
+/** Songs turned down in this tab: an answer already on its way when one was hidden leaves it out. */
+const hiddenHere = new Set<string>();
+/** The newest ask for each vibe: an older one that settles later changes nothing. */
+const latest = new Map<string, Promise<void>>();
 
-/** Loads Discover once per session (or again with `refresh`); concurrent calls share one. */
+/**
+ * Loads Discover for the chosen vibe once per session (or again with `refresh`); concurrent calls
+ * for the same vibe share one, and an answer for a vibe left meanwhile is dropped.
+ */
 export function loadDiscover(refresh = false): Promise<void> {
   const { client } = hubStore.get();
   if (!client) return Promise.resolve();
-  if (inFlight && !refresh) return inFlight;
+  const { vibe } = discoverStore.get();
+  // An ask for this vibe still out (even if the tab went to another vibe and back) is shared.
+  const pending = latest.get(vibe ?? '');
+  if (pending && !refresh) return pending;
   const { songs, have } = discoverSeeds(
     libraryStore.get().snapshot.tracks,
     requestsStore.get().values(),
   );
   discoverStore.set((s) => ({ ...s, status: 'loading' }));
   const run = client
-    .discover({ songs, have, ...(refresh ? { refresh: true } : {}) })
-    .then((data) => discoverStore.set({ status: 'ready', data }))
-    .catch(() => discoverStore.set((s) => ({ ...s, status: 'failed' })))
+    .discover({
+      songs,
+      have,
+      ...(refresh ? { refresh: true } : {}),
+      ...(vibe ? { vibe } : {}),
+    })
+    .then((answer) => {
+      const data = { ...answer, songs: answer.songs.filter((p) => !hiddenHere.has(p.song.id)) };
+      // Only a whole answer is kept for switching back; a part-filled one is asked again.
+      const whole =
+        (!songs.length || data.songs.length > 0) &&
+        (vibe ? data.songs.length > 0 : data.chart.length > 0);
+      if (latest.get(vibe ?? '') !== run) return;
+      if (whole) answers.set(vibe ?? '', data);
+      else answers.delete(vibe ?? '');
+      if (discoverStore.get().vibe === vibe) discoverStore.set({ status: 'ready', data, vibe });
+    })
+    .catch(() => {
+      if (latest.get(vibe ?? '') !== run) return;
+      if (discoverStore.get().vibe === vibe) discoverStore.set((s) => ({ ...s, status: 'failed' }));
+    })
     .finally(() => {
-      if (inFlight === run) inFlight = null;
+      if (latest.get(vibe ?? '') === run) latest.delete(vibe ?? '');
     });
-  inFlight = run;
+  latest.set(vibe ?? '', run);
   return run;
+}
+
+/** Turns the whole tab to a vibe (null = back to the profile's own mix). */
+export function setDiscoverVibe(vibe: DiscoverVibeId | null): Promise<void> {
+  try {
+    if (vibe) sessionStorage.setItem(VIBE_KEY, vibe);
+    else sessionStorage.removeItem(VIBE_KEY);
+  } catch {
+    // Private mode: the vibe lasts until the page reloads.
+  }
+  const had = answers.get(vibe ?? '');
+  discoverStore.set({ status: had ? 'ready' : 'loading', data: had ?? null, vibe });
+  return had ? Promise.resolve() : loadDiscover();
+}
+
+/** Surprise me: any vibe but the one on now. */
+export function surpriseVibe(random = Math.random): Promise<void> {
+  const current = discoverStore.get().vibe;
+  const others = DISCOVER_VIBE_IDS.filter((v) => v !== current);
+  const pick = others[Math.floor(random() * others.length)] ?? others[0]!;
+  return setDiscoverVibe(pick);
 }
 
 /** A thumbs-down: the song leaves the screen at once and the hub keeps it out for good. */
@@ -101,11 +185,14 @@ export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promis
   const { client } = hubStore.get();
   if (!client) return;
   const { song } = pick;
+  hiddenHere.add(song.id);
   discoverStore.set((s) =>
     s.data
       ? { ...s, data: { ...s.data, songs: s.data.songs.filter((p) => p.song.id !== song.id) } }
       : s,
   );
+  for (const [key, data] of answers)
+    answers.set(key, { ...data, songs: data.songs.filter((p) => p.song.id !== song.id) });
   moodDiscoverStore.set((s) => ({ ...s, picks: s.picks.filter((p) => p.song.id !== song.id) }));
   try {
     await client.hideSong({ id: song.id, name: `${song.title} · ${song.artist}` });
@@ -174,9 +261,21 @@ export function loadMoodDiscover(): Promise<void> {
     });
 }
 
-/** Tests: back to nothing loaded. */
-export function resetDiscoverForTests(): void {
-  inFlight = null;
-  discoverStore.set({ status: 'idle', data: null });
+/**
+ * Back to nothing loaded: on a sign-out, so the next person in this tab never sees the last one's
+ * answers (built from their library), and in tests.
+ */
+export function resetDiscover(): void {
+  latest.clear();
+  hiddenHere.clear();
+  answers.clear();
+  try {
+    sessionStorage.removeItem(VIBE_KEY);
+  } catch {
+    // nothing kept
+  }
+  discoverStore.set({ status: 'idle', data: null, vibe: null });
   moodDiscoverStore.set({ status: 'idle', seedKey: '', picks: [] });
 }
+
+export const resetDiscoverForTests = resetDiscover;

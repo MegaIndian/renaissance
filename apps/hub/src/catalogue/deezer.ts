@@ -188,6 +188,9 @@ export function deezerClient(
         return undefined;
       }
     },
+    /** A Deezer genre station's songs (Discover vibes): hand-picked, so they stay on genre. */
+    station: (radioId: number, limit = 100, who: Omit<ScheduleOptions, 'key'> = {}) =>
+      listAt<DeezerTrack>(`radio/${radioId}/tracks`, { limit: String(limit) }, who),
     /** The most played songs on Deezer right now. */
     chart: (limit = 20, who: Omit<ScheduleOptions, 'key'> = {}) =>
       listAt<DeezerTrack>('chart/0/tracks', { limit: String(limit) }, who),

@@ -33,5 +33,6 @@ export { trimTrailingSlashes } from './url';
 export type { JellyfinAdapterOptions, MoveSemantics, RequestTimeouts } from './adapters/jellyfin';
 export { DEFAULT_TIMEOUTS } from './adapters/jellyfin';
 export * from './hub';
+export { DISCOVER_VIBES } from './discover-vibes';
 export { createHubClient, HubError as HubClientError, parseSseChunk } from './hub-client';
 export type { HubClient, HubClientOptions } from './hub-client';

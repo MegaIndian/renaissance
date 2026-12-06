@@ -457,7 +457,29 @@
     "fetching_one": "વધુ {{count}} આવી રહ્યું છે",
     "fetching_other": "વધુ {{count}} આવી રહ્યાં છે",
     "forMood": "આ મૂડ માટે",
-    "forMoodIntro": "તમારી પાસે હજી નથી એવાં ગીતો, આ સત્રમાં તમને ગમેલાં અને વગાડેલાં જેવાં."
+    "forMoodIntro": "તમારી પાસે હજી નથી એવાં ગીતો, આ સત્રમાં તમને ગમેલાં અને વગાડેલાં જેવાં.",
+    "vibe": {
+      "label": "મિજાજ",
+      "yours": "તમારું મિશ્રણ",
+      "surprise": "કંઈક નવું",
+      "intro": "તમારી પાસે હજી નથી એવાં {{vibe}} ગીતો, તમારી પસંદની સૌથી નજીકનાં પહેલાં.",
+      "songs": "તમારા માટે {{vibe}}",
+      "rap": "Rap",
+      "edm": "EDM",
+      "house": "House & techno",
+      "rnb": "R&B",
+      "pop": "Pop",
+      "latin": "Latin",
+      "rock": "Rock",
+      "indie": "Indie & alt",
+      "country": "Country",
+      "throwback": "જૂનાં ગીતો",
+      "chill": "શાંત",
+      "soul": "Soul & funk",
+      "jazz": "Jazz",
+      "reggae": "Reggae",
+      "metal": "Metal"
+    }
   },
   "sample": {
     "bar": "{{title}} નો નમૂનો",

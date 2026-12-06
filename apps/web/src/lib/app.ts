@@ -13,7 +13,7 @@ import type { Session } from '@renaissance/core';
 import { startHub } from './hub';
 import { i18n, setLanguage } from './i18n';
 import { deleteLibrary, startLibrary, stopLibrary } from './library';
-import { forgetQueue, getPlayer, restoreQueue } from './player';
+import { cancelResume, forgetQueue, getPlayer, restoreQueue } from './player';
 import { followOtherTabs, restoreSession, sessionStore } from './session';
 import { settingsStore } from './settings';
 
@@ -47,8 +47,11 @@ export function startApp(queryClient: QueryClient): void {
       restoreQueue(state.session.userId);
     } else if (state.status === 'signedOut') {
       stopLibrary();
+      cancelResume();
       getPlayer().clear();
       queryClient.clear();
+      // Discover's answers in this tab were built from this person's library.
+      void import('./discover').then((m) => m.resetDiscover());
       if (lastSession && state.reason !== 'expired') {
         rememberServer(null);
         void deleteLibrary(lastSession);

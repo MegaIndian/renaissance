@@ -273,6 +273,32 @@ export function songKey(title: string, artist: string): string {
   return `${normalize(songTitle(title))}|${normalize(primaryArtist(artist))}`;
 }
 
+/**
+ * Vibes (Sahil, 2026-12-06: "I don't want it to get stuck on one genre ... go from rap to EDM"):
+ * a vibe turns the whole Discover tab to one kind of music. Each draws on Deezer's hand-made genre
+ * stations (`radio/{id}/tracks`, no key), which stay on genre far better than its genre charts;
+ * the station numbers are in `discover-vibes.ts`, which only the hub reads.
+ */
+export const DISCOVER_VIBE_IDS = [
+  'rap',
+  'edm',
+  'house',
+  'rnb',
+  'pop',
+  'latin',
+  'rock',
+  'indie',
+  'country',
+  'throwback',
+  'chill',
+  'soul',
+  'jazz',
+  'reggae',
+  'metal',
+] as const;
+export type DiscoverVibeId = (typeof DISCOVER_VIBE_IDS)[number];
+export const DiscoverVibe = z.enum(DISCOVER_VIBE_IDS);
+
 export const DiscoverSeed = z.object({ title: text, artist: text });
 export type DiscoverSeed = z.infer<typeof DiscoverSeed>;
 
@@ -289,13 +315,22 @@ export const DiscoverInput = z.object({
    * weekly refresh nor fetches the answer's songs in the background.
    */
   transient: z.boolean().optional(),
+  /**
+   * A vibe turns the answer to that kind of music: songs from its stations (those near the profile's
+   * own songs first), new releases from their artists, no chart. Never kept as the weekly seeds and
+   * never fetched in the background, so trying a vibe adds nothing to the library by itself.
+   */
+  vibe: DiscoverVibe.optional(),
 });
 export type DiscoverInput = z.infer<typeof DiscoverInput>;
 
 export const DiscoverPick = z.object({
   song: CatalogueSong,
-  /** The seed songs that lead to this one, strongest first: "Like Halo and Umbrella". */
-  because: z.array(z.string().min(1)).min(1),
+  /**
+   * The seed songs that lead to this one, strongest first: "Like Halo and Umbrella". Empty for a
+   * vibe's song that none of the profile's songs lead to.
+   */
+  because: z.array(z.string().min(1)),
 });
 export type DiscoverPick = z.infer<typeof DiscoverPick>;
 
@@ -318,6 +353,8 @@ export const Discover = z.object({
   chart: z.array(CatalogueSong),
   /** The seed songs' titles, most first. */
   seeds: z.array(z.string()),
+  /** The vibe the answer was built for; absent for the profile's own mix. */
+  vibe: DiscoverVibe.optional(),
   generatedAt: z.iso.datetime(),
 });
 export type Discover = z.infer<typeof Discover>;

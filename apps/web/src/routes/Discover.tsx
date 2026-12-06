@@ -1,9 +1,11 @@
+import { DISCOVER_VIBE_IDS } from '@renaissance/core';
 import type { CatalogueSong, DiscoverPick, DiscoverRelease, Track } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '../components/Button';
+import { Chip } from '../components/Chip';
 import { CatalogueListItem } from '../components/CatalogueListItem';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
@@ -13,6 +15,8 @@ import {
   loadDiscover,
   loadMoodDiscover,
   moodDiscoverStore,
+  setDiscoverVibe,
+  surpriseVibe,
 } from '../lib/discover';
 import { moodStore } from '../lib/mood';
 import { playNow } from '../lib/actions';
@@ -25,12 +29,13 @@ import { useStoreValue } from '../lib/useStore';
 /**
  * Discover (F88): songs not in the library, one list, never grouped by artist. Songs like the ones
  * played and kept most, each saying which; new releases; the chart. Every song previews with a tap
- * and adds with one more, like a search row; "Not for me" hides that song for good.
+ * and adds with one more, like a search row; "Not for me" hides that song for good. The vibe row
+ * turns the whole tab to another kind of music (rap to EDM) and back.
  */
 export function Discover() {
   const { t, i18n } = useTranslation();
   const hub = useStoreValue(hubStore);
-  const { status, data } = useStoreValue(discoverStore);
+  const { status, data, vibe } = useStoreValue(discoverStore);
   const requests = useStoreValue(requestsStore);
   // Re-render as songs arrive, so Play Discover counts them.
   const library = useStoreValue(libraryStore);
@@ -42,10 +47,11 @@ export function Discover() {
   useEffect(() => {
     if (hub.client && discoverStore.get().status === 'idle') void loadDiscover();
   }, [hub.client]);
-  // The mood row follows the session: asked again when its seed songs change.
+  // The mood row follows the session: asked again when its seed songs change. It is hidden while a
+  // vibe is on, so it is not asked for then.
   useEffect(() => {
-    if (hub.client) void loadMoodDiscover();
-  }, [hub.client, mood.session, libraryLoaded]);
+    if (hub.client && !vibe) void loadMoodDiscover();
+  }, [hub.client, mood.session, libraryLoaded, vibe]);
 
   if (!hub.client) {
     return (
@@ -55,7 +61,8 @@ export function Discover() {
     );
   }
   const fresh = (s: CatalogueSong) => !findLibraryTrack(s.title, s.artist);
-  const moodPicks = moodPicksState.picks.filter((p) => fresh(p.song)).slice(0, 12);
+  // The session's mood row would pull back to what was just playing: it steps aside for a vibe.
+  const moodPicks = vibe ? [] : moodPicksState.picks.filter((p) => fresh(p.song)).slice(0, 12);
   const moodIds = new Set(moodPicks.map((p) => p.song.id));
   // A song in the mood row is not shown again below it.
   const picks = (data?.songs ?? []).filter((p) => fresh(p.song) && !moodIds.has(p.song.id));
@@ -110,10 +117,30 @@ export function Discover() {
         </Button>
       }
     >
+      <div
+        role="group"
+        aria-label={t('discover.vibe.label')}
+        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
+      >
+        <Chip nowrap on={!vibe} onClick={() => void setDiscoverVibe(null)}>
+          {t('discover.vibe.yours')}
+        </Chip>
+        <Chip nowrap on={false} onClick={() => void surpriseVibe()}>
+          <Icon name="shuffle" className="mr-1 size-3" />
+          {t('discover.vibe.surprise')}
+        </Chip>
+        {DISCOVER_VIBE_IDS.map((v) => (
+          <Chip nowrap key={v} on={vibe === v} onClick={() => void setDiscoverVibe(v)}>
+            {t(`discover.vibe.${v}`)}
+          </Chip>
+        ))}
+      </div>
       <p className="text-caption text-muted-foreground">
-        {seeds.length
-          ? t('discover.basedOn', { names: listOf(seeds.slice(0, 4), i18n.language) })
-          : t('discover.intro')}
+        {vibe
+          ? t('discover.vibe.intro', { vibe: t(`discover.vibe.${vibe}`) })
+          : seeds.length
+            ? t('discover.basedOn', { names: listOf(seeds.slice(0, 4), i18n.language) })
+            : t('discover.intro')}
       </p>
       {data && all.length ? (
         <div className="flex flex-wrap items-center gap-3">
@@ -131,7 +158,7 @@ export function Discover() {
           </span>
         </div>
       ) : null}
-      {status === 'loading' && !data ? (
+      {status === 'loading' && (!data || data.vibe !== (vibe ?? undefined)) ? (
         <div
           role="progressbar"
           aria-label={t('discover.loading')}
@@ -154,7 +181,13 @@ export function Discover() {
       {data ? (
         <>
           {picks.length ? (
-            <Section title={t('discover.songs')}>
+            <Section
+              title={
+                vibe
+                  ? t('discover.vibe.songs', { vibe: t(`discover.vibe.${vibe}`) })
+                  : t('discover.songs')
+              }
+            >
               <List>
                 {picks.map((pick, i) => (
                   <PickRow key={pick.song.id} pick={pick} position={i} list={all} />
@@ -244,7 +277,9 @@ function PickRow({
     <CatalogueListItem
       row={{ kind: 'song', item: pick.song }}
       position={position}
-      note={t('discover.like', { names: listOf(pick.because.slice(0, 2), i18n.language) })}
+      {...(pick.because.length
+        ? { note: t('discover.like', { names: listOf(pick.because.slice(0, 2), i18n.language) }) }
+        : {})}
       list={list}
       trailing={
         <Button

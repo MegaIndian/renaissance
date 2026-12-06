@@ -97,6 +97,42 @@ describe('rate limiter', () => {
     expect(order).toEqual([1, 2, 3]);
     vi.useRealTimers();
   });
+
+  it('runs patient calls only when nobody else waits, in a lane with its own cap', async () => {
+    vi.useFakeTimers();
+    const limiter = createRateLimiter(1000, { maxQueue: 1, maxBackground: 2 });
+    const order: string[] = [];
+    const first = limiter.schedule(async () => order.push('running'));
+    const p1 = limiter.schedule(async () => order.push('patient 1'), { patient: true });
+    const p2 = limiter.schedule(async () => order.push('patient 2'), { patient: true });
+    // The patient lane is full: a third is refused, the typing is not.
+    await expect(
+      limiter.schedule(async () => order.push('patient 3'), { patient: true }),
+    ).rejects.toMatchObject({ code: 'busy' });
+    const typed = limiter.schedule(async () => order.push('typed'));
+    await vi.advanceTimersByTimeAsync(4000);
+    await Promise.all([first, p1, p2, typed]);
+    // Typed after the patient calls, yet it goes first.
+    expect(order).toEqual(['running', 'typed', 'patient 1', 'patient 2']);
+    vi.useRealTimers();
+  });
+
+  it('a typed call that shares a waiting background call moves it up to the main queue', async () => {
+    vi.useFakeTimers();
+    const limiter = createRateLimiter(1000);
+    const order: string[] = [];
+    const first = limiter.schedule(async () => order.push('running'));
+    const p1 = limiter.schedule(async () => order.push('patient 1'), { patient: true });
+    const shared = limiter.schedule(async () => order.push('shared'), {
+      patient: true,
+      key: 'k',
+    });
+    const typed = limiter.schedule(async () => order.push('typed copy'), { key: 'k' });
+    await vi.advanceTimersByTimeAsync(4000);
+    await Promise.all([first, p1, shared, typed]);
+    expect(order).toEqual(['running', 'shared', 'patient 1']);
+    vi.useRealTimers();
+  });
 });
 
 describe('musicBrainzClient', () => {
