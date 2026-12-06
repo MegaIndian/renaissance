@@ -53,7 +53,7 @@ jobs:
         run: pnpm test
       - name: Build web
         run: pnpm --filter web build
-      - name: Shell bundle budget (200 kB gzipped first load)
+      - name: Shell bundle budget (215 kB gzipped first load)
         run: pnpm --filter web size
       - name: Browser tests (accessibility in Chromium; the Jellyfin suite skips here, see docs/testing.md)
         run: |

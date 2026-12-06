@@ -36,6 +36,9 @@ describe('DomAudioPort', () => {
     a.dispatchEvent(new Event('loadedmetadata'));
     expect(a.currentTime).toBe(30);
     port.preload('http://x/Audio/2/universal');
+    // The next track waits until this one plays, so the two never share the bandwidth at the start.
+    expect(b.hasAttribute('src')).toBe(false);
+    a.dispatchEvent(new Event('playing'));
     expect(b.src).toBe('http://x/Audio/2/universal');
     expect(port.takeOver('http://x/Audio/9/universal')).toBe(false);
     expect(port.takeOver('http://x/Audio/2/universal')).toBe(true);
@@ -43,7 +46,7 @@ describe('DomAudioPort', () => {
     b.dispatchEvent(new Event('playing'));
     b.dispatchEvent(new Event('ended'));
     a.dispatchEvent(new Event('playing'));
-    expect(events.map((e) => e.type)).toEqual(['playing', 'ended']);
+    expect(events.map((e) => e.type)).toEqual(['playing', 'playing', 'ended']);
     expect(port.duration()).toBe(120);
     port.setVolume(0.4);
     expect(b.volume).toBe(0.4);
@@ -53,7 +56,7 @@ describe('DomAudioPort', () => {
     expect(a.hasAttribute('src')).toBe(false);
     port.destroy();
     b.dispatchEvent(new Event('playing'));
-    expect(events).toHaveLength(2);
+    expect(events).toHaveLength(3);
   });
 
   it('fetches nothing until a stream is loaded or preloaded on purpose (a restored queue starts no transcode)', () => {
@@ -67,6 +70,8 @@ describe('DomAudioPort', () => {
     expect(a.preload).toBe('auto');
     expect(b.preload).toBe('none');
     port.preload('http://x/Audio/2/universal');
+    expect(b.preload).toBe('none');
+    a.dispatchEvent(new Event('playing'));
     expect(b.preload).toBe('auto');
     port.preload(null);
     expect(b.preload).toBe('none');

@@ -10,6 +10,7 @@ export interface NavItem {
 export const primaryNav: readonly NavItem[] = [
   { to: '/', key: 'nav.home', icon: 'home' },
   { to: '/library', key: 'nav.library', icon: 'library' },
+  { to: '/discover', key: 'nav.discover', icon: 'music' },
   { to: '/requests', key: 'nav.requests', icon: 'requests' },
 ];
 
@@ -19,6 +20,7 @@ export const advancedNav: readonly NavItem[] = [
   { to: '/search', key: 'nav.search', icon: 'search' },
   primaryNav[1] as NavItem,
   primaryNav[2] as NavItem,
+  primaryNav[3] as NavItem,
 ];
 
 export function navFor(mode: 'simple' | 'advanced'): readonly NavItem[] {

@@ -38,3 +38,19 @@ describe('relativeTime', () => {
     expect(relativeTime('2026-11-10T12:00:00.000Z', t, now)).toBe('8 days ago');
   });
 });
+
+describe('flacProxyFor', () => {
+  const server = {
+    id: 'nas',
+    kind: 'jellyfin' as const,
+    name: 'nas',
+    url: 'https://nas.example:40013',
+  };
+  it('is used only for the server it was built for', async () => {
+    const { flacProxyFor } = await import('./session');
+    const env = { VITE_FLAC_PROXY: '/flac', VITE_FLAC_PROXY_SERVER: 'https://nas.example:40013/' };
+    expect(flacProxyFor(server, env)).toEqual({ flacProxy: '/flac' });
+    expect(flacProxyFor({ ...server, url: 'https://other.example' }, env)).toEqual({});
+    expect(flacProxyFor(server, {})).toEqual({});
+  });
+});

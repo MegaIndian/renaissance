@@ -1,7 +1,9 @@
 /**
  * The network class for the playback policy (F27). Chrome exposes `navigator.connection`; where it
  * is absent a desktop browser is treated as Wi-Fi and a phone browser as unknown (the policy caps
- * unknown like cellular). Settings can pin either class.
+ * unknown like cellular). Settings can pin either class. (Kept on the 2026-12-05 speed pass: some
+ * library FLACs carry 3 MB of cover art before the first frame and hi-res ones run to 85 MB, so on
+ * a phone's connection the 320 kbps stream starts sooner than the file itself.)
  */
 import type { NetworkClass, Settings } from '@renaissance/core';
 

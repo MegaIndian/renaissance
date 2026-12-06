@@ -88,6 +88,7 @@ function deviceName(): string {
  */
 export function createAdapter(server: Server, onUnauthorized?: () => void): JellyfinAdapter {
   const adapter: JellyfinAdapter = new JellyfinAdapter(server, {
+    ...flacProxyFor(server),
     deviceName: deviceName(),
     deviceId: deviceId(),
     version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0',
@@ -122,6 +123,25 @@ function carriesToken(init: RequestInit | undefined): boolean {
 /** Does the typed address name a scheme? Without one, https is tried first (ADR 0008). */
 export function addressHasScheme(address: string): boolean {
   return /^https?:\/\//i.test(address.trim());
+}
+
+/**
+ * The picture-free FLAC proxy next to this player (`VITE_FLAC_PROXY`, e.g. `/flac`), used only for
+ * the media server it was set up for (`VITE_FLAC_PROXY_SERVER`, that server's origin): it reads
+ * that server's files from the machine both run on (speed pass, 2026-12-05). Unset: none.
+ */
+export function flacProxyFor(
+  server: Server,
+  env: Record<string, unknown> = import.meta.env,
+): { flacProxy?: string } {
+  const proxy = env['VITE_FLAC_PROXY'];
+  const forServer = env['VITE_FLAC_PROXY_SERVER'];
+  if (typeof proxy !== 'string' || !proxy || typeof forServer !== 'string') return {};
+  try {
+    return new URL(server.url).origin === new URL(forServer).origin ? { flacProxy: proxy } : {};
+  } catch {
+    return {};
+  }
 }
 
 /**

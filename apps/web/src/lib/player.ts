@@ -12,7 +12,12 @@ import { debug } from './log';
 import { networkFor } from './network';
 import { sessionStore } from './session';
 import { settingsStore } from './settings';
+import { onPreviewStart, setPreviewVolume, stopPreview } from './preview';
 import { toast } from './toast';
+
+/** A 1-sample silent WAV: enough for a play() that unlocks an element on iPhone Safari. */
+const SILENT_WAV =
+  'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
 
 export class DomAudioPort implements AudioPort {
   private slots: [HTMLAudioElement, HTMLAudioElement];
@@ -20,6 +25,12 @@ export class DomAudioPort implements AudioPort {
   private listeners = new Set<(event: AudioEvent) => void>();
   private pendingSeek: number | null = null;
   private preloadedUrl: string | null = null;
+  /**
+   * The next track waits until this one is playing (speed pass, 2026-12-05): started together, the
+   * two downloads split the bandwidth and the song tapped took up to twice as long to start.
+   */
+  private deferredPreload: string | null = null;
+  private currentPlaying = false;
 
   constructor(create: () => HTMLAudioElement = () => new Audio()) {
     this.slots = [create(), create()];
@@ -49,7 +60,11 @@ export class DomAudioPort implements AudioPort {
       this.emit({ type: 'time', position: this.el.currentTime, duration: this.el.duration || 0 }),
     durationchange: () =>
       this.emit({ type: 'time', position: this.el.currentTime, duration: this.el.duration || 0 }),
-    playing: () => this.emit({ type: 'playing' }),
+    playing: () => {
+      this.currentPlaying = true;
+      this.flushPreload();
+      this.emit({ type: 'playing' });
+    },
     pause: () => {
       if (!this.el.ended) this.emit({ type: 'paused' });
     },
@@ -64,6 +79,26 @@ export class DomAudioPort implements AudioPort {
     },
   };
 
+  /**
+   * Blesses both audio elements for later playback while a tap is still being handled: iPhone
+   * Safari only lets an element start sound from a person's gesture, and a requested song starts
+   * playing minutes after the tap on +. Elements holding a song are left alone.
+   */
+  unlock(): void {
+    for (const el of this.slots) {
+      if (el.getAttribute('src')) continue;
+      el.muted = true;
+      el.src = SILENT_WAV;
+      const reset = (): void => {
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+        el.muted = false;
+      };
+      void el.play().then(reset, reset);
+    }
+  }
+
   private attach(el: HTMLAudioElement): void {
     for (const [name, handler] of Object.entries(this.handlers)) el.addEventListener(name, handler);
   }
@@ -74,6 +109,7 @@ export class DomAudioPort implements AudioPort {
   }
 
   load(url: string, position = 0): void {
+    this.currentPlaying = false;
     this.pendingSeek = position > 0 ? position : null;
     this.el.preload = 'auto';
     this.el.src = url;
@@ -81,6 +117,7 @@ export class DomAudioPort implements AudioPort {
   }
 
   play(): Promise<void> {
+    stopPreview(); // one sound at a time: the song takes over from a catalogue sample
     return this.el.play();
   }
 
@@ -95,10 +132,26 @@ export class DomAudioPort implements AudioPort {
 
   setVolume(volume: number): void {
     for (const el of this.slots) el.volume = volume;
+    setPreviewVolume(volume);
   }
 
   preload(url: string | null): void {
     this.preloadedUrl = url;
+    this.deferredPreload = null;
+    if (url && !this.currentPlaying && this.spare.src !== url) {
+      this.deferredPreload = url;
+      return;
+    }
+    this.applyPreload(url);
+  }
+
+  private flushPreload(): void {
+    const url = this.deferredPreload;
+    this.deferredPreload = null;
+    if (url && url === this.preloadedUrl) this.applyPreload(url);
+  }
+
+  private applyPreload(url: string | null): void {
     if (url) {
       if (this.spare.src !== url) {
         this.spare.preload = 'auto';
@@ -121,6 +174,9 @@ export class DomAudioPort implements AudioPort {
     old.removeAttribute('src');
     this.current = 1 - this.current;
     this.attach(this.el);
+    // The adopted element is buffered already; the track after it waits for its 'playing' too.
+    this.currentPlaying = false;
+    this.deferredPreload = null;
     this.preloadedUrl = null;
     this.pendingSeek = null;
     return true;
@@ -327,12 +383,20 @@ function rehydrate(
 }
 
 let player: Player | null = null;
+let domAudio: DomAudioPort | null = null;
+
+/** See `DomAudioPort.unlock`; call it from a tap. */
+export function unlockAudio(): void {
+  getPlayer();
+  domAudio?.unlock();
+}
 
 /** The one Player for the page, created on first use and kept across sign-ins (the session is read live). */
 export function getPlayer(): Player {
   if (player) return player;
+  domAudio = new DomAudioPort();
   const created = new Player({
-    audio: new DomAudioPort(),
+    audio: domAudio,
     adapter: new Proxy({} as never, {
       get: (_target, prop) => {
         const adapter = sessionStore.get().adapter;
@@ -347,6 +411,7 @@ export function getPlayer(): Player {
     onReportError: () => undefined,
   });
   player = created;
+  onPreviewStart(() => created.pause()); // a no-op unless a song is playing or loading
   attachPersistence(created);
   attachMediaSession(created);
   return created;
