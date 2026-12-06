@@ -89,11 +89,12 @@ export function liveMoodSession(session: MoodSession | null | undefined, now: nu
   return session;
 }
 
+/** "Drake, Future", "Drake feat. X": the first named artist. Linear: no `\s*` around separators. */
+export const firstArtist = (name: string): string =>
+  (name.split(/,|&|;| feat\.? | ft\.? | x /i)[0] ?? name).trim();
+
 export const moodArtistKey = (track: Pick<Track, 'artistName' | 'albumArtistName'>): string =>
-  (track.artistName || track.albumArtistName || '')
-    .split(/\s*(?:,|&|;| feat\.? | ft\.? | x )\s*/i)[0]!
-    .trim()
-    .toLowerCase();
+  firstArtist(track.artistName || track.albumArtistName || '').toLowerCase();
 
 const genreKey = (g: string): string => g.trim().toLowerCase();
 export const decadeOf = (year: number | undefined): number | undefined =>
@@ -363,8 +364,7 @@ export function describeMood(
     for (const g of t.genres) spelled.set(genreKey(g), g);
     const a = moodArtistKey(t);
     const shown = t.artistName || t.albumArtistName || '';
-    if (a && !spelled.has(`a:${a}`))
-      spelled.set(`a:${a}`, shown.split(/\s*(?:,|&|;| feat\.? | ft\.? | x )\s*/i)[0]!);
+    if (a && !spelled.has(`a:${a}`)) spelled.set(`a:${a}`, firstArtist(shown));
   }
   const avoid = [...profile.artists.entries(), ...profile.genres.entries()]
     .filter(([, v]) => v < -1.5)

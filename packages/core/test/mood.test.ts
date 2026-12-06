@@ -209,3 +209,24 @@ describe('classifyEnd on short songs', () => {
     expect(classifyEnd(6, 8, false)).toBe('complete');
   });
 });
+
+describe('artist and title splitting stay fast', () => {
+  it('handles a name of many spaces quickly and keeps the answers', async () => {
+    const { firstArtist } = await import('../src/mood');
+    const { primaryArtist, songTitle } = await import('../src/hub');
+    const spaces = ' '.repeat(50_000);
+    const started = Date.now();
+    firstArtist(`a${spaces}b`);
+    primaryArtist(`a${spaces}b`);
+    songTitle(`a${spaces}(ft${'(ft'.repeat(10_000)}`);
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(firstArtist('Drake feat. Future')).toBe('Drake');
+    expect(primaryArtist('Lil Tjay feat. 6LACK')).toBe('Lil Tjay');
+    expect(primaryArtist('Drake & Future')).toBe('Drake');
+    expect(songTitle('Halo (feat. X)')).toBe('Halo');
+    expect(songTitle('Halo - Remastered 2011')).toBe('Halo');
+    expect(songTitle('Halo [Radio Edit]')).toBe('Halo');
+    expect(songTitle('Halo (feat. X) - Radio Edit')).toBe('Halo');
+    expect(songTitle('Back to Black - Live')).toBe('Back to Black - Live');
+  });
+});

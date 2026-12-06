@@ -238,20 +238,34 @@ export type AlreadyHere = z.infer<typeof AlreadyHere>;
 
 /** "Lil Tjay feat. 6LACK", "Drake & Future": the first named artist is the one that counts. */
 export function primaryArtist(name: string): string {
-  return (
-    name.split(/\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s*/i)[0] ?? name
-  ).trim();
+  // No `\s*` around the separators: trimming the first part gives the same answer in linear time
+  // (CodeQL: a name of many spaces made the old pattern slow).
+  return (name.split(/,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b/i)[0] ?? name).trim();
 }
 
 /** "Halo (feat. X)", "Halo - Remastered 2011", "Halo [Radio Edit]": the song's own name, "Halo". */
 export function songTitle(title: string): string {
-  return title
+  // Linear patterns only (CodeQL): bracket contents capped at 120 characters, the " - suffix" found
+  // with lastIndexOf instead of a pattern.
+  const bare = title
     .replace(
-      /\s*[([](?:feat|ft|with|prod|radio edit|album version|explicit|clean|remaster)[^)\]]*[)\]]/gi,
+      /[([](?:feat|ft|with|prod|radio edit|album version|explicit|clean|remaster)[^)\]]{0,120}[)\]]/gi,
       '',
     )
-    .replace(/\s+-\s+(?:.*remaster.*|radio edit|album version|explicit|clean)$/i, '')
     .trim();
+  const dash = bare.lastIndexOf(' - ');
+  if (dash > 0) {
+    const suffix = bare
+      .slice(dash + 3)
+      .trim()
+      .toLowerCase();
+    if (
+      suffix.includes('remaster') ||
+      ['radio edit', 'album version', 'explicit', 'clean'].includes(suffix)
+    )
+      return bare.slice(0, dash).trim();
+  }
+  return bare.replace(/ {2,}/g, ' ');
 }
 
 /** The key two songs are the same song by: the song's own name and its first artist. */
