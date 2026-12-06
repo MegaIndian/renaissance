@@ -42,9 +42,20 @@ export interface SlskdTransfer {
   exception?: string;
 }
 
+export interface SearchOptions {
+  timeoutMs?: number;
+  /** True once these responses, `elapsedMs` into the search, need no more waiting. */
+  enough?: (responses: readonly SlskdResponse[], elapsedMs: number) => boolean;
+  signal?: AbortSignal;
+}
+
 export interface SlskdClient {
-  /** Runs a search to completion (or the timeout) and returns every response. */
-  search(text: string, options?: { timeoutMs?: number }): Promise<SlskdResponse[]>;
+  /**
+   * Runs a search to completion (or the timeout) and returns every response. With `enough`, the
+   * responses so far are checked as they arrive and the search is stopped once they are enough;
+   * an aborted `signal` stops it too. Either way the responses so far are returned.
+   */
+  search(text: string, options?: SearchOptions): Promise<SlskdResponse[]>;
   enqueue(username: string, files: { filename: string; size: number }[]): Promise<void>;
   transfers(username: string): Promise<SlskdTransfer[]>;
   /**
@@ -77,6 +88,8 @@ export function toCandidates(responses: readonly SlskdResponse[]): Candidate[] {
 }
 
 export const SEARCH_TIMEOUT_MS = 12_000;
+/** How often a running search is looked at (state, and new responses for `enough`). */
+export const SEARCH_POLL_MS = 500;
 /** Waits for a free search slot when slskd answers 429: up to 20 x 1.5 s. */
 export const SEARCH_SLOT_TRIES = 20;
 export const SEARCH_SLOT_WAIT_MS = 1_500;
@@ -97,7 +110,7 @@ export function slskdClient(options: {
   const api = `${options.url}/api/v0`;
 
   return {
-    async search(text, opts = {}) {
+    async search(text, opts: SearchOptions = {}) {
       const timeout = opts.timeoutMs ?? SEARCH_TIMEOUT_MS;
       // slskd answers 429 while too many searches are running (the pipeline starts every wording
       // at once): wait for a slot instead of failing the request.
@@ -130,11 +143,27 @@ export function slskdClient(options: {
       // slskd runs a couple of searches at a time and queues the rest: the search's own timeout
       // starts when it leaves the queue, so the wait does too (2026-12-05: every wording of a
       // request gave up while still Queued and reported 0 files). The queue wait has its own cap.
-      const queueCap = Date.now() + SEARCH_QUEUE_CAP_MS;
-      let deadline = Date.now() + timeout + 8_000;
+      const startedAt = Date.now();
+      const queueCap = startedAt + SEARCH_QUEUE_CAP_MS;
+      let deadline = startedAt + timeout + 8_000;
+      /** When the search left slskd's queue: `enough` is told the time it has really been running. */
+      let runningSince = startedAt;
       let state = started.body.state;
+      let seen = 0;
+      let stopped = false;
+      const readResponses = async () =>
+        (
+          await httpJson<SlskdResponse[]>(
+            'slskd',
+            `${api}/searches/${id}/responses`,
+            { headers },
+            doFetch,
+          )
+        ).body;
       while (!state.startsWith('Completed') && Date.now() < deadline) {
-        await wait(1_000);
+        if (opts.signal?.aborted) break;
+        await wait(opts.enough ? SEARCH_POLL_MS : 1_000);
+        if (opts.signal?.aborted) break;
         const current = await httpJson<SlskdSearch>(
           'slskd',
           `${api}/searches/${id}`,
@@ -142,17 +171,38 @@ export function slskdClient(options: {
           doFetch,
         );
         state = current.body.state;
-        if (/^(Queued|Requested|None)\b/.test(state) && Date.now() < queueCap)
+        const queued = /^(Queued|Requested|None)\b/.test(state);
+        if (queued && Date.now() < queueCap) {
           deadline = Math.max(deadline, Date.now() + timeout + 8_000);
+          runningSince = Date.now();
+        }
+        const count = current.body.responseCount ?? 0;
+        if (opts.enough && count > seen && !state.startsWith('Completed')) {
+          seen = count;
+          const so = await readResponses();
+          if (opts.enough(so, Date.now() - runningSince)) break;
+        }
       }
-      const responses = await httpJson<SlskdResponse[]>(
-        'slskd',
-        `${api}/searches/${id}/responses`,
-        { headers },
-        doFetch,
-      );
+      if (!state.startsWith('Completed')) {
+        // Enough already, or nobody wants the rest: stop the search on the network (best effort;
+        // the responses so far stay readable).
+        stopped = true;
+        await httpJson(
+          'slskd',
+          `${api}/searches/${id}`,
+          { method: 'PUT', headers, okStatuses: [404, 409] },
+          doFetch,
+        ).catch(() => undefined);
+      }
+      const responses = { body: await readResponses() };
       options.log.info(
-        { query: text, state, responses: responses.body.length },
+        {
+          query: text,
+          state,
+          responses: responses.body.length,
+          ms: Date.now() - startedAt,
+          ...(stopped ? { stoppedEarly: true } : {}),
+        },
         'slskd search finished',
       );
       // The search list in slskd would otherwise grow by every query ever tried; best effort.

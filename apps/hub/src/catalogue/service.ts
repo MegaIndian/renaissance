@@ -66,9 +66,11 @@ export const ROW_LIMITS = { songs: 8, albums: 4, artists: 3 } as const;
 /**
  * How long the typeahead waits for MusicBrainz when Deezer has no row that is the title and artist
  * typed (Deezer's catalogue lacks some originals altogether: Adele, Beyoncé's plain "Halo"). The
- * full search runs on regardless and lands in the cache for the next letters.
+ * full search runs on regardless, lands in the cache for the next letters and reaches the open
+ * panel on the typist's stream. 0 since 2026-12-05 (speed pass): the 2 s wait was most of the
+ * typeahead's answer time, and the stream already carries the late answer.
  */
-export const FAST_WAIT_MS = 2_000;
+export const FAST_WAIT_MS = 0;
 
 export interface SearchOptions {
   /** The profile typing; a newer search from the same profile drops this one while it waits. */
@@ -768,11 +770,13 @@ export function catalogueService(options: {
     if (split && !hasExactRow(query, ranked) && !looksLikeSentence(query)) {
       if (now() < busyUntil) return { ...result, busy: true, exact: false };
       const full = startFull(query, who);
-      const winner = await Promise.race([
-        full.catch(() => undefined),
-        sleep(fastWaitMs).then(() => undefined),
-      ]);
-      if (winner) return winner;
+      if (fastWaitMs > 0) {
+        const winner = await Promise.race([
+          full.catch(() => undefined),
+          sleep(fastWaitMs).then(() => undefined),
+        ]);
+        if (winner) return winner;
+      }
       // Too slow for this keystroke: the panel shows the Deezer rows now, marked provisional, and
       // the owner's stream carries the full answer, or the busy mark, when MusicBrainz is done
       // (design AH, AM). The cache already prefers that answer for the next keystroke.

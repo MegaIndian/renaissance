@@ -32,8 +32,19 @@ export async function catalogueRoutes(
    * them is the song typed, so the app offers no primary Add on a radio edit (functionality Y).
    */
   async function fullOrTypeahead(q: string, who: { owner: string }) {
+    // The typeahead rows and the full search start together. When the rows already hold the song
+    // typed, they answer at once and the full search finishes in the background (it fills the
+    // cache for the next keystroke and the add path); otherwise the full search is waited for,
+    // since only MusicBrainz can find an original Deezer lacks (speed pass, 2026-12-05).
+    const fullCall = deps.catalogue.search(q, who);
+    fullCall.catch(() => undefined);
+    const fast = await deps.catalogue.search(q, { ...who, fast: true }).catch(() => undefined);
+    if (fast && !fast.busy && isSongTyped(q, fast)) {
+      const { pending: _pending, ...rows } = fast;
+      return { ...rows, exact: true };
+    }
     try {
-      const answer = await deps.catalogue.search(q, who);
+      const answer = await fullCall;
       return { ...answer, exact: !answer.busy && isSongTyped(q, answer) };
     } catch (error) {
       if (!(error instanceof LimiterBusyError)) {
@@ -42,9 +53,9 @@ export async function catalogueRoutes(
           'catalogue lookup failed; answering from the typeahead rows',
         );
       }
-      const fast = await deps.catalogue.search(q, { ...who, fast: true });
-      if (isSongTyped(q, fast)) return { ...fast, exact: true };
-      const { pending: _pending, ...rows } = fast;
+      const rowsNow = fast ?? (await deps.catalogue.search(q, { ...who, fast: true }));
+      if (isSongTyped(q, rowsNow)) return { ...rowsNow, exact: true };
+      const { pending: _pending, ...rows } = rowsNow;
       return { ...rows, busy: true, exact: false };
     }
   }
@@ -59,6 +70,12 @@ export async function catalogueRoutes(
       }
       const who = { owner: request.profile!.id };
       const full = parsed.data.full === '1';
+      // The library lookup for the words does not depend on the catalogue: start it now.
+      const libraryHits =
+        deps.library.configured && request.callerToken
+          ? deps.library.search(request.callerToken, parsed.data.q, 10)
+          : undefined;
+      libraryHits?.catch(() => undefined);
       let result;
       try {
         result = full
@@ -93,7 +110,7 @@ export async function catalogueRoutes(
             return empty;
           });
         const [instant, byArtist] = await Promise.all([
-          orNothing(deps.library.search(token, parsed.data.q, 10), {
+          orNothing(libraryHits ?? deps.library.search(token, parsed.data.q, 10), {
             tracks: [],
             albums: [],
             artists: [],

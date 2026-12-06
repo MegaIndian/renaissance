@@ -260,7 +260,12 @@ function playOrQueue(track: Track, t: TFunction): void {
 async function playWhenListed(request: MusicRequest, t: TFunction): Promise<void> {
   await refreshLibrary().catch(swallow('library refresh after Ready'));
   const name = request.matched ?? { title: request.title, artist: request.artist };
-  const track = findLibraryTrack(name.title, name.artist);
+  let track = findLibraryTrack(name.title, name.artist);
+  if (!track) {
+    // The refresh joined one that started before the song was listed: one more finds it.
+    await refreshLibrary().catch(swallow('library refresh after Ready'));
+    track = findLibraryTrack(name.title, name.artist);
+  }
   if (track) playOrQueue(track, t);
 }
 

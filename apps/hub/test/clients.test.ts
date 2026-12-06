@@ -174,6 +174,46 @@ describe('slskdClient', () => {
     expect(log2.lines.some((l) => l.includes('slskd search not deleted'))).toBe(true);
   });
 
+  it('stops a search once its responses are enough, and when the caller aborts (speed pass)', async () => {
+    let polls = 0;
+    const { fetch, calls } = fakeFetch({
+      '/api/v0/searches/abc/responses': () => [
+        { username: 'u', hasFreeUploadSlot: true, uploadSpeed: 1, queueLength: 0, files: [] },
+      ],
+      '/api/v0/searches/abc': (_u, init) => {
+        if (init.method === 'PUT' || init.method === 'DELETE') return {};
+        polls += 1;
+        return { id: 'abc', state: 'InProgress', responseCount: polls };
+      },
+      '/api/v0/searches': () => ({ id: 'abc', state: 'InProgress' }),
+    });
+    const client = slskdClient({
+      url: 'http://slskd.test',
+      apiKey: 'key',
+      log: recordingLogger(),
+      fetch,
+      sleep: instantSleep,
+    });
+    const seen: number[] = [];
+    const out = await client.search('x', {
+      timeoutMs: 60_000,
+      enough: (responses) => {
+        seen.push(responses.length);
+        return seen.length >= 2;
+      },
+    });
+    expect(out).toHaveLength(1);
+    expect(seen).toEqual([1, 1]);
+    expect(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/api/v0/searches/abc'))).toBe(
+      true,
+    );
+    const aborted = new AbortController();
+    aborted.abort();
+    polls = 0;
+    expect(await client.search('x', { timeoutMs: 60_000, signal: aborted.signal })).toHaveLength(1);
+    expect(polls).toBe(0);
+  });
+
   it('logs instead of writing in dry-run mode', async () => {
     const { fetch, calls } = fakeFetch({});
     const log = recordingLogger();

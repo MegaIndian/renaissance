@@ -229,7 +229,18 @@ export interface ServerAdapter {
   library(session: Session): Library;
   readonly favorites: Favorites;
   readonly playlists: Playlists;
-  streamUrl(session: Session, track: Track, quality: StreamQuality, playSessionId?: string): string;
+  /**
+   * The URL a track plays from. `direct`: the policy chose direct play, so the file itself is
+   * served as it is (no negotiation, no transcode: the fastest start); otherwise the server may
+   * transcode to the quality asked.
+   */
+  streamUrl(
+    session: Session,
+    track: Track,
+    quality: StreamQuality,
+    playSessionId?: string,
+    direct?: boolean,
+  ): string;
   downloadUrl(session: Session, track: Track): string;
   imageUrl(session: Session, imageId: string, width?: number): string;
   lyrics(session: Session, trackId: string): Promise<Lyrics | null>;

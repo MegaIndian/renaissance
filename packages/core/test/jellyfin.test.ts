@@ -45,6 +45,18 @@ describe('JellyfinAdapter URLs and headers', () => {
     expect(url.searchParams.get('TranscodingContainer')).toBe('mp3');
   });
 
+  it('direct play streams the static file, with no negotiation or transcode', () => {
+    const url = new URL(adapter.streamUrl(session, track, 'original', 'ps2', true));
+    expect(url.pathname).toBe('/Audio/abc/stream');
+    expect(url.searchParams.get('static')).toBe('true');
+    expect(url.searchParams.get('ApiKey')).toBe('tok');
+    expect(url.searchParams.get('PlaySessionId')).toBe('ps2');
+    // A capped quality is never served static, even when asked.
+    expect(new URL(adapter.streamUrl(session, track, { maxBitrate: 1 }, 'p', true)).pathname).toBe(
+      '/Audio/abc/universal',
+    );
+  });
+
   it('omits the cap for original quality', () => {
     const url = new URL(adapter.streamUrl(session, track, 'original'));
     expect(url.searchParams.has('MaxStreamingBitrate')).toBe(false);

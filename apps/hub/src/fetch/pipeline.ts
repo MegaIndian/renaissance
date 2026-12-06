@@ -90,6 +90,10 @@ export interface PipelineDeps {
   albumDeadlineMs?: number;
   /** How many ranked files to try before giving up on a download. */
   maxAttempts?: number;
+  /** How many sharers download the song at once; the first file in wins (default `PARALLEL_DOWNLOADS`). */
+  parallelDownloads?: number;
+  /** How many wordings a song search needs before it stops early (default: per `goodEnough`). */
+  earlySearch?: boolean;
   /** Polls without a transfer record for the enqueued file before the attempt counts as failed. */
   missingTransferPolls?: number;
   /** How often an album poll looks in the download folders for files Lidarr refused to import. */
@@ -121,8 +125,35 @@ export const CATALOGUE_BUSY_RETRIES = 6;
 export const CATALOGUE_BUSY_RETRY_MS = 10_000;
 export const TRACKS_TIMEOUT_MS = 90_000;
 export const ALBUM_DEADLINE_MS = 7 * 24 * 60 * 60_000;
-export const MISSING_TRANSFER_POLLS = 5;
-export const POLL_MS = 3_000;
+/** About 15 s without a transfer record for an enqueued file (polled every `POLL_MS`). */
+export const MISSING_TRANSFER_POLLS = 15;
+/** Polls of slskd, Lidarr and Jellyfin while a request runs (was 3 s before the 2026-12-05 speed pass). */
+export const POLL_MS = 1_000;
+/**
+ * Sharers asked for the same song at once (speed pass, 2026-12-05): the first whole file wins and
+ * the other transfer is cancelled, so one slow or stalled sharer no longer holds the request up.
+ */
+export const PARALLEL_DOWNLOADS = 2;
+/** A file at least this good (title, duration, lossless or 320, free slot) needs no more search time. */
+export const GOOD_SCORE = 100;
+/** The same without a duration to compare (40 points fewer are possible). */
+export const GOOD_SCORE_NO_DURATION = 60;
+/** Two good sharers after this long, or one after `EARLY_ONE_MS`, end a Soulseek search early. */
+export const EARLY_TWO_MS = 2_000;
+export const EARLY_ONE_MS = 5_000;
+
+/** Whether a search can stop: enough good files from distinct sharers for the download race. */
+export function goodEnough(
+  ranked: readonly Scored[],
+  want: { duration?: number | undefined },
+  elapsedMs: number,
+): boolean {
+  const bar = want.duration !== undefined ? GOOD_SCORE : GOOD_SCORE_NO_DURATION;
+  const users = new Set(ranked.filter((r) => r.score >= bar).map((r) => r.candidate.username));
+  return (
+    (users.size >= 2 && elapsedMs >= EARLY_TWO_MS) || (users.size >= 1 && elapsedMs >= EARLY_ONE_MS)
+  );
+}
 /** How long a song import waits for Jellyfin to list it before it is called Ready anyway. */
 export const LIBRARY_WAIT_MS = 180_000;
 export const ARRIVAL_CHECK_MS = 10 * 60_000;
@@ -520,97 +551,77 @@ export function createPipeline(deps: PipelineDeps) {
     slskd: SlskdClient,
     ranked: Scored[],
   ): Promise<Scored> {
-    const maxAttempts = deps.maxAttempts ?? 3;
+    const parallel = Math.max(1, deps.parallelDownloads ?? PARALLEL_DOWNLOADS);
+    // Racing two sharers uses two attempts at once: one more keeps the fallback depth.
+    const maxAttempts = deps.maxAttempts ?? (parallel > 1 ? 4 : 3);
     const timeoutMs = deps.downloadTimeoutMs ?? DOWNLOAD_TIMEOUT_MS;
     const graceMisses = deps.missingTransferPolls ?? MISSING_TRANSFER_POLLS;
     let lastFailure = 'no file was tried';
     const triedUsers = new Set<string>();
     // Only transfers that started count as attempts; a sharer refusing the queue costs nothing.
     let attempts = 0;
-    for (const pick of ranked) {
-      if (attempts >= maxAttempts) break;
-      const { username, filename, size } = pick.candidate;
-      if (triedUsers.has(username)) continue;
-      triedUsers.add(username);
-      // A cancel that landed while the files were being ranked stops here, before any download.
-      live(req.id);
-      update(req.id, {
-        status: 'downloading',
-        detail: describePick(pick),
-        progress: { unit: 'percent', done: 0, total: 100 },
-      });
-      try {
-        await slskd.enqueue(username, [{ filename, size }]);
-      } catch (error) {
-        // slskd can answer 500 and still queue the file (seen 2026-12-05); only a file it has no
-        // record of counts as refused, and a refusal moves on to the next sharer.
-        const queued =
-          !deps.dryRun &&
-          (await slskd.transfers(username).catch(() => [])).some((x) => x.filename === filename);
-        if (!queued) {
-          lastFailure = `${baseName(filename)} from ${username}: ${error instanceof Error ? error.message : String(error)}`;
-          log.warn(
-            { request: req.id, username, error: lastFailure },
-            'enqueue refused, trying the next file',
-          );
-          continue;
-        }
-      }
-      attempts += 1;
-      if (deps.dryRun) {
-        // Nothing was enqueued: the file is treated as downloaded so the mapping step can be shown.
-        update(req.id, {
-          status: 'downloading',
-          detail: `Dry run: ${baseName(filename)} counted as downloaded`,
-          ids: { sourceFile: filename },
-        });
-        return pick;
-      }
+    let cursor = 0;
+    let shownPercent = -1;
+
+    interface Attempt {
+      pick: Scored;
+      cancelled: boolean;
+      done: Promise<{ ok: true } | { ok: false; reason: string }>;
+    }
+    const active: Attempt[] = [];
+
+    /** Watches one transfer until it succeeds, fails, is too slow, or is cancelled by the winner. */
+    async function watch(attempt: Attempt): Promise<{ ok: true } | { ok: false; reason: string }> {
+      const { username, filename, size } = attempt.pick.candidate;
       const started = now();
       const deadline = started + timeoutMs;
       const queuedTimeout = deps.queuedTimeoutMs ?? QUEUED_TIMEOUT_MS;
       let firstByteAt: number | undefined;
-      let lastPercent = -1;
       let misses = 0;
       for (;;) {
         const transfers = await slskd.transfers(username);
         const t = transfers.find((x) => x.filename === filename);
+        if (attempt.cancelled) {
+          if (t && !t.state.includes('Succeeded')) await removeTransfer(slskd, req, username, t.id);
+          return { ok: false, reason: 'cancelled: another sharer was faster' };
+        }
         if (!t) {
           // slskd has no record of the file: the enqueue was dropped or the record was purged.
           misses += 1;
           if (misses > graceMisses) {
-            lastFailure = `${baseName(filename)} from ${username}: slskd has no transfer for it`;
-            break;
+            return {
+              ok: false,
+              reason: `${baseName(filename)} from ${username}: slskd has no transfer for it`,
+            };
           }
           await sleep(POLL_MS);
           continue;
         }
-        if (t.state.includes('Succeeded')) {
-          update(req.id, {
-            status: 'downloading',
-            detail: `Downloaded ${baseName(filename)}`,
-            ids: { sourceFile: filename },
-          });
-          return pick;
-        }
+        if (t.state.includes('Succeeded')) return { ok: true };
         if (t.state.startsWith('Completed')) {
-          lastFailure = `${baseName(filename)} from ${username}: ${t.state}${t.exception ? ` (${t.exception})` : ''}`;
           await removeTransfer(slskd, req, username, t.id);
-          break;
+          return {
+            ok: false,
+            reason: `${baseName(filename)} from ${username}: ${t.state}${t.exception ? ` (${t.exception})` : ''}`,
+          };
         }
         const bytes = t.bytesTransferred ?? 0;
         if (bytes > 0 && firstByteAt === undefined) firstByteAt = now();
         if (now() > deadline) {
-          lastFailure = `${baseName(filename)} from ${username}: not finished after ${Math.round(timeoutMs / 60_000)} minutes`;
           await removeTransfer(slskd, req, username, t.id);
-          break;
+          return {
+            ok: false,
+            reason: `${baseName(filename)} from ${username}: not finished after ${Math.round(timeoutMs / 60_000)} minutes`,
+          };
         }
         // Still in the uploader's queue with nothing sent: another user is a better bet than the
         // rest of the download timeout (functionality AD).
         if (bytes === 0 && now() - started > queuedTimeout) {
-          lastFailure = `${baseName(filename)} from ${username}: still ${t.state} with nothing sent after ${Math.round(queuedTimeout / 60_000)} minutes`;
           await removeTransfer(slskd, req, username, t.id);
-          break;
+          return {
+            ok: false,
+            reason: `${baseName(filename)} from ${username}: still ${t.state} with nothing sent after ${Math.round(queuedTimeout / 60_000)} minutes`,
+          };
         }
         // Crawling: hand the song to the next sharer while there is one to try.
         if (
@@ -621,14 +632,17 @@ export function createPipeline(deps: PipelineDeps) {
         ) {
           const left = etaSeconds(bytes, size, now() - firstByteAt);
           if (left !== undefined && left > (deps.slowEtaSeconds ?? SLOW_ETA_S)) {
-            lastFailure = `${baseName(filename)} from ${username}: too slow (about ${left} s left)`;
             await removeTransfer(slskd, req, username, t.id);
-            break;
+            return {
+              ok: false,
+              reason: `${baseName(filename)} from ${username}: too slow (about ${left} s left)`,
+            };
           }
         }
         const percent = size > 0 && bytes > 0 ? Math.min(99, Math.floor((bytes / size) * 100)) : 0;
-        if (percent !== lastPercent) {
-          lastPercent = percent;
+        // Two sharers at once: the row shows the one furthest along.
+        if (percent > shownPercent || (percent === 0 && shownPercent < 0)) {
+          shownPercent = percent;
           const value: RequestProgress = { unit: 'percent', done: percent, total: 100 };
           // The rate is measured from the first byte, not from the enqueue: a wait in the queue
           // is not transfer time.
@@ -638,20 +652,124 @@ export function createPipeline(deps: PipelineDeps) {
         }
         await sleep(POLL_MS);
       }
-      log.warn({ request: req.id, failure: lastFailure }, 'download attempt failed');
     }
-    throw new PipelineError('download_failed', lastFailure);
+
+    /** Enqueues the next untried sharer's file; undefined when none is left to try. */
+    async function startNext(): Promise<Attempt | 'dry' | undefined> {
+      while (cursor < ranked.length && attempts < maxAttempts) {
+        const pick = ranked[cursor++]!;
+        const { username, filename, size } = pick.candidate;
+        if (triedUsers.has(username)) continue;
+        triedUsers.add(username);
+        // A cancel that landed while the files were being ranked stops here, before any download.
+        live(req.id);
+        if (active.length === 0) {
+          update(req.id, {
+            status: 'downloading',
+            detail: describePick(pick),
+            progress: { unit: 'percent', done: Math.max(0, shownPercent), total: 100 },
+          });
+        }
+        try {
+          await slskd.enqueue(username, [{ filename, size }]);
+        } catch (error) {
+          // slskd can answer 500 and still queue the file (seen 2026-12-05); only a file it has no
+          // record of counts as refused, and a refusal moves on to the next sharer.
+          const queued =
+            !deps.dryRun &&
+            (await slskd.transfers(username).catch(() => [])).some((x) => x.filename === filename);
+          if (!queued) {
+            lastFailure = `${baseName(filename)} from ${username}: ${error instanceof Error ? error.message : String(error)}`;
+            log.warn(
+              { request: req.id, username, error: lastFailure },
+              'enqueue refused, trying the next file',
+            );
+            continue;
+          }
+        }
+        attempts += 1;
+        if (deps.dryRun) {
+          // Nothing was enqueued: the file is treated as downloaded so the mapping step can be shown.
+          update(req.id, {
+            status: 'downloading',
+            detail: `Dry run: ${baseName(filename)} counted as downloaded`,
+            ids: { sourceFile: filename },
+          });
+          winnerOfDryRun = pick;
+          return 'dry';
+        }
+        if (active.length > 0) {
+          log.info(
+            { request: req.id, username, file: baseName(filename) },
+            'also downloading from a second sharer; the first whole file wins',
+          );
+        }
+        const attempt = { pick, cancelled: false } as Attempt;
+        attempt.done = watch(attempt).catch((error: unknown) => {
+          if (error instanceof PipelineError) throw error;
+          return {
+            ok: false as const,
+            reason: `${baseName(filename)} from ${username}: ${error instanceof Error ? error.message : String(error)}`,
+          };
+        });
+        // Never an unhandled rejection: a cancel thrown here also reaches the race below.
+        attempt.done.catch(() => undefined);
+        return attempt;
+      }
+      return undefined;
+    }
+
+    let winnerOfDryRun: Scored | undefined;
+    const fill = async (): Promise<boolean> => {
+      while (active.length < parallel) {
+        const next = await startNext();
+        if (next === 'dry') return true;
+        if (!next) break;
+        active.push(next);
+      }
+      return false;
+    };
+
+    try {
+      if (await fill()) return winnerOfDryRun!;
+      return await race();
+    } finally {
+      // The request was cancelled or failed mid-race: the transfers still going stop too.
+      for (const other of active) other.cancelled = true;
+    }
+
+    async function race(): Promise<Scored> {
+      while (active.length > 0) {
+        const { attempt, result } = await Promise.race(
+          active.map((a) => a.done.then((result) => ({ attempt: a, result }))),
+        );
+        active.splice(active.indexOf(attempt), 1);
+        if (result.ok) {
+          // The others stop and their transfers go; their own loops remove the slskd records.
+          for (const other of active) other.cancelled = true;
+          await Promise.all(active.map((a) => a.done.catch(() => undefined)));
+          update(req.id, {
+            status: 'downloading',
+            detail: `Downloaded ${baseName(attempt.pick.candidate.filename)}`,
+            ids: { sourceFile: attempt.pick.candidate.filename },
+          });
+          return attempt.pick;
+        }
+        lastFailure = result.reason;
+        log.warn({ request: req.id, failure: lastFailure }, 'download attempt failed');
+        if (await fill()) return winnerOfDryRun!;
+      }
+      throw new PipelineError('download_failed', lastFailure);
+    }
   }
 
-  async function importTrack(
-    req: MusicRequest,
-    lidarr: LidarrClient,
-    remoteFilename: string,
-  ): Promise<void> {
+  /**
+   * The Lidarr side of a song import that needs no file: the artist, the album, its release and
+   * the track the file will be. It runs while the file downloads (speed pass, 2026-12-05).
+   */
+  async function prepareImport(req: MusicRequest, lidarr: LidarrClient) {
     if (!req.artistId || !req.releaseGroupId)
       throw new PipelineError('catalogue_miss', 'No MusicBrainz ids');
-    // A cancel cannot land past `finding`, but the import is the costly write: check once more.
-    live(req.id);
     const { artist, note } = await ensureArtist(lidarr, req.artistId);
     const album = await ensureAlbum(lidarr, artist, req.releaseGroupId, false);
     const full = await waitForReleases(lidarr, album);
@@ -681,12 +799,25 @@ export function createPipeline(deps: PipelineDeps) {
         `None of the ${tracks.length} tracks on ${full.title} (release ${release.foreignReleaseId}) is "${want.title}"`,
       );
     }
+    return { artist, note, full, release, track };
+  }
+
+  async function importTrack(
+    req: MusicRequest,
+    lidarr: LidarrClient,
+    remoteFilename: string,
+    prepared?: Promise<Awaited<ReturnType<typeof prepareImport>>>,
+  ): Promise<void> {
+    // A cancel cannot land past `finding`, but the import is the costly write: check once more.
+    live(req.id);
+    const { artist, note, full, release, track } = await (prepared ?? prepareImport(req, lidarr));
+    live(req.id);
     const path = lidarrPathFor(deps.lidarrDownloadsDir, remoteFilename);
     const folder = posix.dirname(path);
     let candidate = (await lidarr.importCandidates(folder)).find(
       (c) => baseName(c.path) === baseName(path),
     );
-    for (let i = 0; !candidate && i < 5; i++) {
+    for (let i = 0; !candidate && i < 15; i++) {
       await sleep(POLL_MS);
       candidate = (await lidarr.importCandidates(folder)).find(
         (c) => baseName(c.path) === baseName(path),
@@ -872,20 +1003,58 @@ export function createPipeline(deps: PipelineDeps) {
     const tried: string[] = [];
     // Every wording is searched at once: the Soulseek server answers nothing for some artist names
     // (searches with "beyonce" time out empty, 2026-12-05), and one after another each dead wording
-    // cost the whole search timeout. The first wording in order with usable files still wins.
-    const searches = queries.map((query) => slskd.search(query).catch((error: unknown) => error));
+    // cost the whole search timeout. A wording whose files are already good enough for the download
+    // race ends the search for all of them (speed pass, 2026-12-05); otherwise every wording runs
+    // its course and the first in order with usable files wins.
+    const early = deps.earlySearch !== false;
+    const stopAll = new AbortController();
+    const enough = (responses: Parameters<typeof toCandidates>[0], elapsedMs: number) =>
+      goodEnough(rank(toCandidates(responses), want).ranked, want, elapsedMs);
+    const searchOptions = early ? { enough, signal: stopAll.signal } : {};
+    const started = now();
+    const searches = queries.map((query) =>
+      slskd.search(query, searchOptions).then(
+        (responses) => ({ query, responses, ms: now() - started }),
+        (error: unknown) => ({ query, error }),
+      ),
+    );
+    type Done = Awaited<(typeof searches)[number]>;
+    const results = new Map<string, Done>();
+    let winner: { query: string; ranked: Scored[] } | undefined;
+    if (early) {
+      const pending = new Set(searches);
+      while (pending.size > 0 && !winner) {
+        const done = await Promise.race([...pending].map((p) => p.then((value) => ({ p, value }))));
+        pending.delete(done.p);
+        results.set(done.value.query, done.value);
+        if ('responses' in done.value) {
+          const result = rank(toCandidates(done.value.responses), want);
+          if (goodEnough(result.ranked, want, Number.POSITIVE_INFINITY) && result.ranked.length) {
+            winner = { query: done.value.query, ranked: result.ranked };
+          }
+        }
+      }
+      // The other wordings stop on the network; what they found so far is still read below.
+      stopAll.abort();
+    }
     for (const [index, query] of queries.entries()) {
       live(resolved.id);
-      const answer = await searches[index]!;
-      if (answer instanceof Error) throw answer;
-      const responses = answer as Awaited<ReturnType<SlskdClient['search']>>;
-      const candidates = toCandidates(responses);
+      const answer = results.get(query) ?? (await searches[index]!);
+      if ('error' in answer) {
+        if (winner) continue;
+        throw answer.error;
+      }
+      const candidates = toCandidates(answer.responses);
       const result = rank(candidates, want);
       fileCount += candidates.length;
       const summary = `"${query}": ${candidates.length} files, ${result.ranked.length} usable`;
       tried.push(summary);
       excludedCount += result.excluded.length;
-      if (result.ranked.length > 0) {
+      if (winner && winner.query === query) {
+        ranked = result.ranked;
+        break;
+      }
+      if (!winner && result.ranked.length > 0) {
         ranked = result.ranked;
         break;
       }
@@ -907,13 +1076,16 @@ export function createPipeline(deps: PipelineDeps) {
       status: 'finding',
       detail: `${tried[tried.length - 1]}; best: ${describePick(ranked[0]!)}`,
     });
+    // Lidarr's artist, album and track are made ready while the file downloads.
+    const prepared = prepareImport(resolved, lidarr);
+    prepared.catch(() => undefined);
     const pick = await download(resolved, slskd, ranked);
     const current = live(resolved.id);
     update(current.id, {
       status: 'importing',
       detail: `Importing ${baseName(pick.candidate.filename)}`,
     });
-    await importTrack(current, lidarr, pick.candidate.filename);
+    await importTrack(current, lidarr, pick.candidate.filename, prepared);
     await untilListed(current);
     return finish(live(current.id), `Imported ${baseName(pick.candidate.filename)}`);
   }

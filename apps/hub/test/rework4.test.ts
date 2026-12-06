@@ -597,11 +597,41 @@ describe('one bad uploader and censored edits (functionality S, T)', () => {
     return { stores, bus, events, slskd, lidarr, lib, log, pipeline, manualImports };
   }
 
+  it('two sharers race for the song: the first whole file wins and the other transfer is cancelled (speed pass)', async () => {
+    const t = pipelineSetup({
+      results: {
+        'lil wayne fireman': [
+          response('slowpoke', [{ filename: FLAC }]),
+          response('quick', [{ filename: MP3, extension: 'mp3', bitRate: 320, size: 9_000_000 }]),
+        ],
+      },
+      transfers: {
+        [FLAC]: [{ state: 'InProgress', bytesTransferred: 1_000 }],
+        [MP3]: [
+          { state: 'InProgress', bytesTransferred: 1_000 },
+          { state: 'Completed, Succeeded' },
+        ],
+      },
+      downloadTimeoutMs: 60_000,
+    });
+    const req = t.stores.requests.create(
+      { kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
+      sahil.id,
+    );
+    const out = await t.pipeline.run(req.id);
+    expect(out?.status).toBe('ready');
+    expect(t.slskd.enqueued.map((e) => e.username)).toEqual(['slowpoke', 'quick']);
+    expect(t.stores.requests.get(req.id)?.sourceFile).toBe(MP3);
+    expect(t.slskd.removed).toEqual([{ username: 'slowpoke', transferId: `t-slowpoke-${FLAC}` }]);
+  });
+
   it('after a timed-out transfer skips the uploader, draws attempts from distinct users and removes the record (S)', async () => {
     const A1 = '@@ad\\Lil Wayne\\01 - Fireman.flac';
     const A2 = '@@ad\\Lil Wayne\\02 - Fireman.flac';
     const A3 = '@@ad\\Lil Wayne\\03 - Fireman.flac';
     const t = pipelineSetup({
+      // One sharer at a time: the attempt bookkeeping this case is about (the race has its own).
+      parallelDownloads: 1,
       results: {
         'lil wayne fireman': [
           response('advertiser', [{ filename: A1 }, { filename: A2 }, { filename: A3 }]),
@@ -624,6 +654,8 @@ describe('one bad uploader and censored edits (functionality S, T)', () => {
     expect(t.slskd.removed).toEqual([{ username: 'advertiser', transferId: `t-advertiser-${A1}` }]);
     // Errored and timed-out transfers alike: the record goes and the user is not asked again.
     const u = pipelineSetup({
+      // One sharer at a time: the attempt bookkeeping this case is about (the race has its own).
+      parallelDownloads: 1,
       results: {
         'lil wayne fireman': [
           response('advertiser', [{ filename: A1 }, { filename: A2 }]),
@@ -645,6 +677,8 @@ describe('one bad uploader and censored edits (functionality S, T)', () => {
     expect(u.slskd.removed.map((r) => r.username).sort()).toEqual(['advertiser', 'b']);
     // Three users all failing: download_failed, no fourth attempt.
     const v = pipelineSetup({
+      // One sharer at a time: the attempt bookkeeping this case is about (the race has its own).
+      parallelDownloads: 1,
       results: {
         'lil wayne fireman': [
           response('a', [{ filename: A1 }]),

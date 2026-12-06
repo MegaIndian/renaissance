@@ -264,6 +264,38 @@ describe('the busy-MusicBrainz seam (functionality X, Y; design AM)', () => {
     await fineApp.close();
   });
 
+  it('Enter answers from the typeahead rows at once when they hold the song typed; the full search runs on behind it (speed pass)', async () => {
+    let fullStarted = 0;
+    let releaseFull: () => void = () => {};
+    const catalogue = fakeCatalogue();
+    catalogue.search = async (q: string, who?: { fast?: boolean }) => {
+      if (!who?.fast) {
+        fullStarted += 1;
+        await new Promise<void>((resolve) => {
+          releaseFull = resolve;
+        });
+      }
+      return {
+        query: q,
+        songs: [{ id: 'dz:track:2', title: 'Hotel California', artist: 'Eagles' }],
+        albums: [],
+        artists: [],
+        cached: false,
+        partial: true,
+        pending: true,
+      };
+    };
+    const app = await hubOver(catalogue);
+    const out = (
+      await app.inject({ url: '/catalogue/search?q=hotel%20california&full=1', headers: routeAuth })
+    ).json();
+    expect(out).toMatchObject({ exact: true, partial: true });
+    expect(out.pending).toBeUndefined();
+    expect(fullStarted).toBe(1);
+    releaseFull();
+    await app.close();
+  });
+
   it('marks every answer with `exact`: the full search with the song, the typeahead without it', async () => {
     const { svc } = catalogueOver({
       '/recording?': () => ({
@@ -303,6 +335,7 @@ describe('the busy-MusicBrainz seam (functionality X, Y; design AM)', () => {
       {
         // The typeahead's wait never ends on its own here: MusicBrainz is asked and fails first.
         sleep: () => new Promise(() => {}),
+        fastWaitMs: 2_000,
         now: () => clock,
         onLateAnswer: (owner, result) => late.push({ owner, result }),
       },
