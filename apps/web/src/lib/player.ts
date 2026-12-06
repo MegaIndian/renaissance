@@ -503,7 +503,7 @@ function persist(userId: string, queue: QueueState, position: number): void {
 function attachPersistence(p: Player): void {
   let positionTimer: ReturnType<typeof setTimeout> | undefined;
   // The queue the player starts with is not a change to save (it is empty until the restore).
-  let lastQueue: QueueState | null = p.snapshot.queue;
+  let lastQueue: QueueState = p.snapshot.queue;
   let lastUserId: string | undefined = sessionStore.get().session?.userId;
   const clearTimer = (): void => {
     if (positionTimer) clearTimeout(positionTimer);
@@ -515,7 +515,9 @@ function attachPersistence(p: Player): void {
     const userId = state.session?.userId;
     if (userId === lastUserId) return;
     lastUserId = userId;
-    lastQueue = null;
+    // Only a change made after this point is saved for the new user: a volume change or a tick
+    // before their queue is restored must not write the queue on screen over theirs.
+    lastQueue = p.snapshot.queue;
     clearTimer();
   });
   p.subscribe((snapshot) => {

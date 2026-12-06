@@ -159,6 +159,18 @@ describe('volume persistence', () => {
       const loaded = loadQueue(session.userId, lookup);
       expect(loaded?.queue.items.map((t) => t.id)).toEqual(tracks.map((t) => t.id));
       expect(loaded?.position).toBe(40);
+      // Signed out and in again with the player already made: a volume change before the restore
+      // leaves the saved queue alone too.
+      sessionStore.set(before);
+      sessionStore.set({
+        status: 'signedIn',
+        session,
+        adapter: fakeAdapter().adapter,
+        vault: 'encrypted',
+        reason: null,
+      });
+      player.setVolume(0.6);
+      expect(loadQueue(session.userId, lookup)?.queue.items).toHaveLength(tracks.length);
     } finally {
       resetPlayerForTests();
       sessionStore.set(before);
