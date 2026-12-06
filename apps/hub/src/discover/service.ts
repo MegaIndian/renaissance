@@ -15,7 +15,7 @@
  */
 import { createHash } from 'node:crypto';
 
-import { primaryArtist, songKey } from '@renaissance/core';
+import { primaryArtist, songKey, songTitle } from '@renaissance/core';
 import type {
   CatalogueSong,
   Discover,
@@ -107,7 +107,8 @@ export function discoverService(deps: {
         const entry = scored.get(key) ?? { track, score: 0, because: [] };
         entry.score +=
           seedWeight * (1 + (RADIO_SIZE - Math.min(position, RADIO_SIZE - 1)) / RADIO_SIZE);
-        if (!entry.because.includes(seed.song.title)) entry.because.push(seed.song.title);
+        const like = songTitle(seed.song.title);
+        if (!entry.because.includes(like)) entry.because.push(like);
         scored.set(key, entry);
       });
     });
@@ -213,7 +214,7 @@ export function discoverService(deps: {
         songs: songRows,
         releases: releaseRows.filter((r) => !have.has(songKey(r.song.title, r.song.artist))),
         chart: chartRows,
-        seeds: seeds.map((s) => s.song.title),
+        seeds: seeds.map((s) => songTitle(s.song.title)),
         generatedAt: new Date(now()).toISOString(),
       };
       // An answer Deezer could not fill is not kept: the next open asks again.
