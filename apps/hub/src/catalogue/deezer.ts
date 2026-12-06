@@ -56,9 +56,16 @@ export function deezerClient(
     limit: number,
     who: Omit<ScheduleOptions, 'key'>,
   ): Promise<T[] | undefined> {
+    return listAt<T>(path, { q, limit: String(limit) }, who);
+  }
+
+  async function listAt<T>(
+    path: string,
+    params: Record<string, string>,
+    who: Omit<ScheduleOptions, 'key'>,
+  ): Promise<T[] | undefined> {
     const url = new URL(`${base}/${path}`);
-    url.searchParams.set('q', q);
-    url.searchParams.set('limit', String(limit));
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
     try {
       const res = await limiter.schedule(
         () =>
@@ -104,6 +111,21 @@ export function deezerClient(
       list<DeezerAlbum>('search/album', q, limit, who),
     searchArtists: (q: string, limit = 3, who: Omit<ScheduleOptions, 'key'> = {}) =>
       list<DeezerArtist>('search/artist', q, limit, who),
+    /** Artists Deezer's listeners pair with this one (Discover, F88). */
+    related: (artistId: number, limit = 20, who: Omit<ScheduleOptions, 'key'> = {}) =>
+      listAt<DeezerArtist>(`artist/${artistId}/related`, { limit: String(limit) }, who),
+    /** The artist's most played songs. */
+    top: (artistId: number, limit = 3, who: Omit<ScheduleOptions, 'key'> = {}) =>
+      listAt<DeezerTrack>(`artist/${artistId}/top`, { limit: String(limit) }, who),
+    /** The artist's releases, newest first as Deezer lists them. */
+    albums: (artistId: number, limit = 10, who: Omit<ScheduleOptions, 'key'> = {}) =>
+      listAt<DeezerAlbum>(`artist/${artistId}/albums`, { limit: String(limit) }, who),
+    /** A release's songs; they carry no album, so the caller adds it. */
+    albumTracks: (albumId: number, limit = 50, who: Omit<ScheduleOptions, 'key'> = {}) =>
+      listAt<Omit<DeezerTrack, 'album'>>(`album/${albumId}/tracks`, { limit: String(limit) }, who),
+    /** The most played songs on Deezer right now. */
+    chart: (limit = 20, who: Omit<ScheduleOptions, 'key'> = {}) =>
+      listAt<DeezerTrack>('chart/0/tracks', { limit: String(limit) }, who),
   };
 }
 export type DeezerClient = ReturnType<typeof deezerClient>;

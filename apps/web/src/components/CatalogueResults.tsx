@@ -1,14 +1,10 @@
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
 
 import { addsStore, hubStore, requestsStore, rowStatus } from '../lib/hub';
 import type { CatalogueRow } from '../lib/hub';
-import { useLibrary } from '../lib/queries';
 import { useCatalogue } from '../lib/useCatalogue';
 import { useStoreValue } from '../lib/useStore';
-import { chooseCatalogue, localFor } from './AskBar';
-import { Button } from './Button';
-import { PreviewButton, RemoteArt, RowGlyph, rowHeading, rowSubtitle } from './CatalogueRow';
+import { CatalogueListItem } from './CatalogueListItem';
 
 /**
  * The catalogue under the library results on the search page (F61): the full search, MusicBrainz
@@ -18,8 +14,6 @@ import { PreviewButton, RemoteArt, RowGlyph, rowHeading, rowSubtitle } from './C
  */
 export function CatalogueResults({ term }: { term: string }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const { index } = useLibrary();
   const hub = useStoreValue(hubStore);
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
@@ -66,55 +60,9 @@ export function CatalogueResults({ term }: { term: string }) {
       ) : null}
       {rows.length ? (
         <ul className="flex flex-col divide-y divide-border rounded-md border border-border bg-card">
-          {rows.map((row, i) => {
-            const status = rowStatus(row, adds, requests);
-            const { title } = rowHeading(row);
-            const canAdd = status.kind === 'none' || status.kind === 'failed';
-            const canPlay =
-              (status.kind === 'ready' || status.kind === 'already') && !!localFor(row, index);
-            return (
-              <li key={row.item.id} className="flex items-center gap-3 px-3 py-2">
-                <RemoteArt src={row.item.art} index={i} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-body font-medium">{title}</span>
-                  <span className="truncate text-caption text-muted-foreground">
-                    {rowSubtitle(row, status, t)}
-                  </span>
-                </span>
-                {row.kind === 'song' && row.item.preview ? (
-                  <PreviewButton src={row.item.preview} title={row.item.title} />
-                ) : null}
-                {canAdd || canPlay ? (
-                  <Button
-                    tone={i === primary ? 'primary' : canPlay ? 'ghost' : 'secondary'}
-                    className="shrink-0"
-                    aria-label={
-                      canAdd
-                        ? t(
-                            row.kind === 'album' ? 'catalogue.addAlbumLabel' : 'catalogue.addLabel',
-                            {
-                              title: row.item.title,
-                              artist: row.item.artist,
-                            },
-                          )
-                        : t('catalogue.playLabel', { title: row.item.title })
-                    }
-                    onClick={() =>
-                      chooseCatalogue(row, status, { index, navigate, t, onPlayed: () => {} })
-                    }
-                  >
-                    {canAdd
-                      ? row.kind === 'album'
-                        ? t('catalogue.addAlbum')
-                        : t('catalogue.add')
-                      : t('catalogue.play')}
-                  </Button>
-                ) : (
-                  <RowGlyph status={status} />
-                )}
-              </li>
-            );
-          })}
+          {rows.map((row, i) => (
+            <CatalogueListItem key={row.item.id} row={row} position={i} primary={i === primary} />
+          ))}
         </ul>
       ) : null}
     </section>

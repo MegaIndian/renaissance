@@ -3,9 +3,17 @@
  * they already hold; the hub turns it into a profile. Every answer is validated against the shapes
  * in `hub.ts`, so a hub of another version fails loudly instead of rendering nonsense.
  */
-import type { z } from 'zod';
+import { z } from 'zod';
 
-import { AlreadyHere, AlreadyRequested, CatalogueSearch, HubEvent, MusicRequest } from './hub';
+import {
+  AlreadyHere,
+  AlreadyRequested,
+  CatalogueSearch,
+  Discover,
+  HubEvent,
+  MusicRequest,
+} from './hub';
+import type { DiscoverHide, DiscoverInput } from './hub';
 import type { HubEvent as HubEventT, NewRequest } from './hub';
 import { trimTrailingSlashes } from './url';
 
@@ -100,6 +108,10 @@ export function createHubClient(options: HubClientOptions) {
         undefined,
         signal,
       ),
+    /** Discover (F88): similar artists not in the library, new releases from its artists, the chart. */
+    discover: (input: DiscoverInput) => call(Discover, 'POST', '/discover', input),
+    /** A thumbs-down: the artist stays out of Discover for this profile. */
+    hideArtist: (input: DiscoverHide) => call(z.undefined(), 'POST', '/discover/hide', input),
     /** The caller's own requests and the ones they watch, newest first. */
     requests: () => call(MusicRequest.array(), 'GET', '/requests'),
     request: (id: string) => call(MusicRequest, 'GET', `/requests/${encodeURIComponent(id)}`),

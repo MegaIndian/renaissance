@@ -101,6 +101,14 @@ export const migrations: readonly string[] = [
   // The parked files already handed to Lidarr for an album request, as JSON ({path: "sent" |
   // "kept"}), so a restart never hands the same file over twice (production AE).
   `ALTER TABLE requests ADD COLUMN filed_paths TEXT;`,
+  // Discover (F88): artists a profile turned down, kept out of its similar-artist rows for good.
+  `CREATE TABLE discover_hidden (
+     profile TEXT NOT NULL,
+     artist_id TEXT NOT NULL,
+     name TEXT NOT NULL,
+     hidden_at TEXT NOT NULL,
+     PRIMARY KEY (profile, artist_id)
+   );`,
 ];
 
 /** The database file cannot be opened, written or migrated: a read-only volume, a full disk, a bad path. */

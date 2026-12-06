@@ -6,6 +6,10 @@ import type { FastifyInstance } from 'fastify';
 import { jellyfinAuthenticator } from './auth/authenticator.js';
 import type { Authenticator } from './auth/authenticator.js';
 import { deezerClient } from './catalogue/deezer.js';
+import type { DeezerClient } from './catalogue/deezer.js';
+import { discoverService } from './discover/service.js';
+import type { DiscoverService } from './discover/service.js';
+import { discoverRoutes } from './routes/discover.js';
 import { musicBrainzClient } from './catalogue/musicbrainz.js';
 import type { MusicBrainzClient } from './catalogue/musicbrainz.js';
 import { catalogueService } from './catalogue/service.js';
@@ -58,6 +62,10 @@ export interface BuildOptions {
   collection?: CollectionSink;
   /** Who sees and manages a request (F87); default: the asker and the watchers. */
   access?: RequestAccess;
+  /** Discover (F88); default: built on the Deezer client below. */
+  discover?: DiscoverService;
+  /** A Deezer client for Discover (tests). */
+  deezer?: DeezerClient;
   /** Household rules for the ranking (F80); default: none. */
   rules?: RuleSource;
   /** The tie-break; default: the model when `config.modelPick`, else none. */
@@ -123,11 +131,13 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     });
   const musicBrainz =
     options.musicBrainz ?? musicBrainzClient({ version, contact: config.contact, fetch: doFetch });
+  // One Deezer client (and so one limiter under Deezer's quota) for search and Discover.
+  const deezer = deezerClient({ fetch: doFetch });
   const catalogue =
     options.catalogue ??
     catalogueService({
       musicBrainz,
-      deezer: deezerClient({ fetch: doFetch }),
+      deezer,
       cache: stores.cache,
       // The full answer the typeahead could not wait for reaches the typist's open panel.
       onLateAnswer: (owner, result) => bus.publish(owner, { type: 'catalogue', result }),
@@ -232,6 +242,16 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   await healthRoutes(app, config, authenticator, health);
   await catalogueRoutes(app, { authenticator, catalogue, library });
   await requestRoutes(app, { authenticator, requests });
+  await discoverRoutes(app, {
+    authenticator,
+    discover:
+      options.discover ??
+      discoverService({
+        deezer: options.deezer ?? deezer,
+        cache: stores.cache,
+        hidden: stores.hidden,
+      }),
+  });
   await eventRoutes(app, {
     authenticator,
     bus,
