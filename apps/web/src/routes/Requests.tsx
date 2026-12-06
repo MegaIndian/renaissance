@@ -1,4 +1,5 @@
 import type { MusicRequest } from '@renaissance/core';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Artwork, colorIndex } from '../components/Artwork';
@@ -14,7 +15,8 @@ import {
   requestsStore,
   retryRequest,
 } from '../lib/hub';
-import { libraryStore } from '../lib/library';
+import { libraryStore, refreshLibrary } from '../lib/library';
+import { swallow } from '../lib/log';
 import { toast } from '../lib/toast';
 import { useStoreValue } from '../lib/useStore';
 
@@ -25,6 +27,11 @@ export function Requests() {
   const list = requestList(useStoreValue(requestsStore));
   // Re-render when the library changes, so a Ready song finds its art and becomes playable.
   useStoreValue(libraryStore);
+  // A song that arrived while this tab was closed is not in the saved library yet: read it again.
+  const missing = list.some((r) => r.status === 'ready' && r.kind === 'track' && !requestTrack(r));
+  useEffect(() => {
+    if (missing) void refreshLibrary().catch(swallow('library refresh on Requests'));
+  }, [missing]);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
       <h1 className="text-heading font-semibold">{t('nav.requests')}</h1>

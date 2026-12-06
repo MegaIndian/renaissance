@@ -57,6 +57,14 @@ describe('Requests tab', () => {
             title: 'Gone',
             status: 'cancelled',
           }),
+          // An older failed ask for the same song: the newer request stands for it.
+          request({
+            id: '55555555-5555-4555-8555-555555555555',
+            title: 'Starboy',
+            artist: 'The Weeknd',
+            status: 'failed',
+            createdAt: '2026-12-05T08:00:00.000Z',
+          }),
         ].map((r) => [r.id, r]),
       ),
     );

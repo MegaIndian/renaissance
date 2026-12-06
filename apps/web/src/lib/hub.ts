@@ -344,11 +344,21 @@ export async function cancelRow(row: CatalogueRow, requestId: string, t: TFuncti
   }
 }
 
-/** The Requests tab's list: newest first, cancelled ones left out. */
+/**
+ * The Requests tab's list: newest first, cancelled ones left out, and one row per song or album
+ * (asking again after a failure leaves the old failed request behind; the newest one stands).
+ */
 export function requestList(requests: ReadonlyMap<string, MusicRequest>): MusicRequest[] {
+  const seen = new Set<string>();
   return [...requests.values()]
     .filter((r) => r.status !== 'cancelled')
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .filter((r) => {
+      const key = `${r.kind}:${normalize(r.title)}:${normalize(r.artist)}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 /** The library song a Ready request brought in, if the library lists it yet. */
