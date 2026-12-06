@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { closeFloat, floatStore } from '../lib/float';
 import { setLanguage } from '../lib/i18n';
-import { playSample, stopPreview } from '../lib/preview';
+import { playSample, sampleStore, stopPreview } from '../lib/preview';
 import { setViewport } from '../test/setup';
 import { signInFake } from '../test/fakes';
+import { useFakeHub } from '../test/hub';
 import { renderWithI18n } from '../test/render';
 import { FloatPanel } from './FloatPanel';
 import { NowPlayingBar } from './NowPlayingBar';
@@ -13,7 +14,7 @@ import type * as Hub from '../lib/hub';
 
 type HubModule = typeof Hub;
 
-const addRow = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+const addRow = vi.hoisted(() => vi.fn<HubModule['addRow']>());
 vi.mock('../lib/hub', async (importActual) => ({
   ...(await importActual<HubModule>()),
   addRow,
@@ -105,6 +106,30 @@ describe('floating mini player', () => {
     // Closing the window clears it, so the bar's button opens a new one next time.
     act(() => win.close());
     expect(floatStore.get()).toBeNull();
+  });
+
+  it('after Add in the window, Next plays the next sample of the same list', async () => {
+    const actual = await vi.importActual<HubModule>('../lib/hub');
+    addRow.mockImplementation(actual.addRow);
+    const hub = useFakeHub();
+    const win = fakeWindow();
+    await act(() => playSample(songs[0]!, songs));
+    renderWithI18n(<FloatPanel win={win} />);
+    const body = win.document.body;
+    await act(async () => {
+      body.querySelector<HTMLButtonElement>('button[aria-label^="Add Song A"]')!.click();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(hub.created).toHaveLength(1));
+    expect(sampleStore.get().list).toHaveLength(2);
+
+    const next = body.querySelector<HTMLButtonElement>('button[aria-label="Next"]')!;
+    expect(next.disabled).toBe(false);
+    act(() => next.click());
+    expect(sampleStore.get().song?.id).toBe('dz:track:B');
+    expect(sampleStore.get().playing).toBe(true);
+    expect(within(body).getByText('Song B')).toBeTruthy();
+    actual.setHubForTests(null);
   });
 
   it('shows nothing playing between samples rather than an empty window', () => {

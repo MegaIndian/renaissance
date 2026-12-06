@@ -22,7 +22,7 @@ import { playNext, playNow } from './actions';
 import { libraryStore, refreshLibrary } from './library';
 import { getPlayer, unlockAudio } from './player';
 import { setErrorSender } from './errors';
-import { playSample, setPreviewHub, stopPreview } from './preview';
+import { playSample, sampleStore, setPreviewHub, stopPreview, toggleSample } from './preview';
 import { swallow } from './log';
 import { sessionStore } from './session';
 import type { SessionState } from './session';
@@ -275,11 +275,21 @@ async function playWhenListed(request: MusicRequest, t: TFunction): Promise<void
   if (track) playOrQueue(track, t);
 }
 
-/** While a song downloads, its 30-second preview plays, unless the player is already playing. */
+/**
+ * While a song downloads, its 30-second preview plays, unless the player is already playing. The
+ * sample already loaded for this song is kept with its list, so next and previous still move
+ * through Discover or the search results after an add.
+ */
 function previewWhileFetching(row: CatalogueRow): void {
   if (row.kind !== 'song' || !row.item.preview) return;
   if (getPlayer().snapshot.status === 'playing') return;
-  void playSample(row.item);
+  const sample = sampleStore.get();
+  if (sample.song?.id === row.item.id) {
+    if (!sample.playing) toggleSample();
+    return;
+  }
+  const inList = sample.list.some((s) => s.id === row.item.id);
+  void playSample(row.item, inList ? sample.list : undefined);
 }
 
 export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState> {

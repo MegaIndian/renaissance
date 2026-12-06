@@ -2,10 +2,12 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setHubForTests } from '../lib/hub';
 import { setLanguage } from '../lib/i18n';
 import { playSample, stopPreview } from '../lib/preview';
 import { setViewport } from '../test/setup';
 import { signInFake, tracks } from '../test/fakes';
+import { useFakeHub } from '../test/hub';
 import { renderWithI18n } from '../test/render';
 import { NowPlayingBar } from './NowPlayingBar';
 import { TrackRow } from './TrackRow';
@@ -93,6 +95,34 @@ describe('NowPlayingBar with a catalogue sample', () => {
 
     await user.click(within(last).getByRole('button', { name: 'Stop the sample' }));
     expect(screen.queryByRole('contentinfo', { name: /Sample of/ })).toBeNull();
+  });
+
+  it('after Add, Next still moves through the same list and plays the next sample', async () => {
+    setLanguage('en');
+    setViewport(390);
+    signInFake();
+    const hub = useFakeHub();
+    renderWithI18n(<NowPlayingBar />);
+    await act(async () => {
+      await playSample(songs[0]!, songs);
+    });
+    const user = userEvent.setup();
+    const bar = screen.getByRole('contentinfo', { name: 'Sample of Song A' });
+    await user.click(within(bar).getByRole('button', { name: /^Add Song A/ }));
+    await vi.waitFor(() => expect(hub.created).toHaveLength(1));
+    const added = screen.getByRole('contentinfo', { name: 'Sample of Song A' });
+    expect(within(added).queryByRole('button', { name: /^Add Song A/ })).toBeNull();
+
+    await user.click(within(added).getByRole('button', { name: 'Next' }));
+    const next = screen.getByRole('contentinfo', { name: 'Sample of Song B' });
+    expect(playing.at(-1)!.src).toBe('https://cdn.test/B.mp3');
+    expect(playing.at(-1)!.paused).toBe(false);
+    // Add's status stays with Song A: Song B can still be added.
+    expect(within(next).getByRole('button', { name: /^Add Song B/ })).toBeInTheDocument();
+
+    await user.click(within(next).getByRole('button', { name: 'Previous' }));
+    expect(screen.getByRole('contentinfo', { name: 'Sample of Song A' })).toBeInTheDocument();
+    setHubForTests(null);
   });
 
   it('keeps the volume slider on a wide screen while a sample plays, and it sets the sample volume', async () => {
