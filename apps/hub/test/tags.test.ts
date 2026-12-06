@@ -320,3 +320,19 @@ describe('Discover one-off asks (the mood row)', () => {
     await app.close();
   });
 });
+
+describe('Deezer track misses', () => {
+  it('only "no data" (800) is a miss; a quota answer is a failed call', async () => {
+    const { deezerClient } = await import('../src/catalogue/deezer.js');
+    const { fakeFetch } = await import('./helpers.js');
+    const { fetch } = fakeFetch({
+      '/track/1': () => ({ error: { type: 'DataException', code: 800 } }),
+      '/track/2': () => ({
+        error: { type: 'Exception', message: 'Quota limit exceeded', code: 4 },
+      }),
+    });
+    const dz = deezerClient({ fetch });
+    expect(await dz.track(1)).toBeNull();
+    expect(await dz.track(2)).toBeUndefined();
+  });
+});

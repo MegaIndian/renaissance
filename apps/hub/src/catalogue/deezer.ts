@@ -42,6 +42,12 @@ export interface DeezerArtist {
   picture_medium?: string;
 }
 
+/** The `code` in a Deezer error body, when it has one. */
+export function deezerErrorCode(error: unknown): number | undefined {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'number' ? code : undefined;
+}
+
 export function deezerClient(
   options: { fetch?: Fetch; baseUrl?: string; limiter?: RateLimiter } = {},
 ) {
@@ -104,7 +110,10 @@ export function deezerClient(
         { key: url },
       );
       if (!res.body) return undefined;
-      if (res.body.error || typeof res.body.id !== 'number') return null;
+      // Only Deezer's "no data" (code 800) means it does not know the song; any other error body
+      // (a quota hit answers 200 with code 4) is a failed call, never remembered as a miss.
+      if (res.body.error) return deezerErrorCode(res.body.error) === 800 ? null : undefined;
+      if (typeof res.body.id !== 'number') return null;
       return res.body;
     } catch (error) {
       if (error instanceof LimiterBusyError) throw error;
