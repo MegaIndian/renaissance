@@ -46,6 +46,30 @@ describe('moodsFrom', () => {
     expect(t.energy).toBe(0.5);
   });
 
+  it('an artist’s genres are not a mood, and stacked genre hints count once', () => {
+    const t = moodsFrom({
+      recording: [],
+      artist: [
+        { name: 'singer-songwriter', count: 20 },
+        { name: 'indie folk', count: 4 },
+        { name: 'chamber pop', count: 2 },
+      ],
+      genres: ['Indie / Alternative'],
+    });
+    expect(t.moods).toEqual([]);
+    const folk = moodsFrom({
+      recording: [
+        { name: 'indie folk' },
+        { name: 'folk pop' },
+        { name: 'chamber pop' },
+        { name: 'house' },
+      ],
+      artist: [],
+      genres: [],
+    });
+    expect(folk.moods.sort()).toEqual(['chill', 'energetic']);
+  });
+
   it('artist tags count for less than the song’s own', () => {
     const t = moodsFrom({
       recording: [{ name: 'sad', count: 2 }],

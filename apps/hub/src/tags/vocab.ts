@@ -159,22 +159,33 @@ export interface TagInput {
 export function moodsFrom(input: TagInput): SongTags {
   const score = new Map<MoodWord, number>();
   const add = (mood: MoodWord, by: number) => score.set(mood, (score.get(mood) ?? 0) + by);
-  const fromTags = (tags: TagInput['recording'], weight: number) => {
-    for (const t of tags) {
-      const name = t.name.trim().toLowerCase();
-      const votes = Math.min(3, Math.max(1, t.count ?? 1));
-      const direct = tagIndex.get(name);
-      if (direct) add(direct, weight * votes);
-      else hint(name, (weight * votes) / 2);
-    }
+  /**
+   * Genre hints from one source count once per mood, at the strongest: four folk-ish genres on one
+   * song are one hint of "chill", not four (Taylor Swift came out chill on every song, 2026-12-06).
+   */
+  const hints = (names: { name: string; by: number }[]) => {
+    const best = new Map<MoodWord, number>();
+    for (const { name, by } of names)
+      for (const [mood, words] of Object.entries(GENRE_HINTS) as [MoodWord, readonly string[]][])
+        if (words.some((w) => hasWord(name, w))) best.set(mood, Math.max(best.get(mood) ?? 0, by));
+    for (const [mood, by] of best) add(mood, by);
   };
-  const hint = (name: string, by: number) => {
-    for (const [mood, words] of Object.entries(GENRE_HINTS) as [MoodWord, readonly string[]][])
-      if (words.some((w) => hasWord(name, w))) add(mood, by);
-  };
-  fromTags(input.recording, 1);
-  fromTags(input.artist, 1 / 3);
-  for (const g of input.genres) hint(g.toLowerCase(), 0.5);
+  const votes = (t: { count?: number }) => Math.min(3, Math.max(1, t.count ?? 1));
+  // The song's own tags: mood words outright, genres as hints.
+  const loose: { name: string; by: number }[] = [];
+  for (const t of input.recording) {
+    const name = t.name.trim().toLowerCase();
+    const direct = tagIndex.get(name);
+    if (direct) add(direct, votes(t));
+    else loose.push({ name, by: votes(t) / 2 });
+  }
+  hints(loose);
+  // The artist's tags count only where they name a mood: an artist's genres say little about one song.
+  for (const t of input.artist) {
+    const direct = tagIndex.get(t.name.trim().toLowerCase());
+    if (direct) add(direct, votes(t) / 3);
+  }
+  hints(input.genres.map((g) => ({ name: g.toLowerCase(), by: 0.5 })));
 
   const ranked = [...score.entries()].filter(([, v]) => v >= 0.5).sort((a, b) => b[1] - a[1]);
   const top = ranked[0]?.[1] ?? 0;

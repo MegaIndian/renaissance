@@ -19,7 +19,7 @@ export const TAGS_TTL_MS = 60 * 24 * 60 * 60_000;
 export const TAGS_MISS_TTL_MS = 14 * 24 * 60 * 60_000;
 export const ARTIST_TTL_MS = 60 * 24 * 60 * 60_000;
 export const TAG_GAP_MS = 1_500;
-const VERSION = 'v1';
+const VERSION = 'v2'; // v2 2026-12-06: artist genres no longer count as moods
 
 type Song = JellyfinItem & { Genres?: string[] };
 
