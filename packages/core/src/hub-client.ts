@@ -10,10 +10,12 @@ import {
   AlreadyRequested,
   CatalogueSearch,
   Discover,
+  ErrorLogRow,
   HubEvent,
   MusicRequest,
+  TagsAnswer,
 } from './hub';
-import type { DiscoverHide, DiscoverInput } from './hub';
+import type { ClientErrorReport, DiscoverHide, DiscoverInput } from './hub';
 import type { HubEvent as HubEventT, NewRequest } from './hub';
 import { trimTrailingSlashes } from './url';
 
@@ -100,18 +102,32 @@ export function createHubClient(options: HubClientOptions) {
   return {
     url: base,
     /** Typeahead (F61): abortable, so the app drops the answer to letters already replaced. */
-    catalogueSearch: (q: string, signal?: AbortSignal, options: { full?: boolean } = {}) =>
+    /**
+     * `marks: false`: the caller marks the rows already in the library itself (the web app holds
+     * the whole library), so the hub skips its Jellyfin lookups and answers sooner.
+     */
+    catalogueSearch: (
+      q: string,
+      signal?: AbortSignal,
+      options: { full?: boolean; marks?: boolean } = {},
+    ) =>
       call(
         CatalogueSearch,
         'GET',
-        `/catalogue/search?q=${encodeURIComponent(q)}${options.full ? '&full=1' : ''}`,
+        `/catalogue/search?q=${encodeURIComponent(q)}${options.full ? '&full=1' : ''}${options.marks === false ? '&marks=0' : ''}`,
         undefined,
         signal,
       ),
-    /** Discover (F88): similar artists not in the library, new releases from its artists, the chart. */
+    /** Discover (F88): songs like the ones played most, new releases, the chart. */
     discover: (input: DiscoverInput) => call(Discover, 'POST', '/discover', input),
-    /** A thumbs-down: the artist stays out of Discover for this profile. */
-    hideArtist: (input: DiscoverHide) => call(z.undefined(), 'POST', '/discover/hide', input),
+    /** A thumbs-down: the song stays out of Discover for this profile. */
+    hideSong: (input: DiscoverHide) => call(z.undefined(), 'POST', '/discover/hide', input),
+    /** Mood and energy tags for every library song the hub has tagged so far. */
+    tags: () => call(TagsAnswer, 'GET', '/tags'),
+    /** Problems the player hit, kept on the hub's error log. */
+    reportErrors: (report: ClientErrorReport) => call(z.undefined(), 'POST', '/log', report),
+    /** The error log, newest first: the player's and the hub's own problems. */
+    errorLog: (limit = 200) => call(ErrorLogRow.array(), 'GET', `/log?limit=${limit}`),
     /** The caller's own requests and the ones they watch, newest first. */
     requests: () => call(MusicRequest.array(), 'GET', '/requests'),
     request: (id: string) => call(MusicRequest, 'GET', `/requests/${encodeURIComponent(id)}`),

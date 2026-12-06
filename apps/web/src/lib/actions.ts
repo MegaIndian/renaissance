@@ -48,6 +48,9 @@ export async function toggleFavorite(
   try {
     const { adapter, session } = current();
     await adapter.favorites.set(session, item.id, next);
+    // A heart the server kept steers the session mood (its own chunk, loaded at startup).
+    if (kind === 'track')
+      void import('./mood').then((m) => m.noteMoodFavorite(item as Track, next));
     broadcastLibraryChange();
     toast(t(next ? 'favorites.added' : 'favorites.removed', { title }), {
       undo: () => void toggleFavorite(kind, { ...item, isFavorite: next }, t),

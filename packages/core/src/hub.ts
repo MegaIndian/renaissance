@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { normalize } from './search';
+
 /** Longest title, artist, album, rule or name the hub accepts. */
 export const HUB_MAX_TEXT = 200;
 
@@ -232,30 +234,70 @@ export const AlreadyHere = z.object({
 });
 export type AlreadyHere = z.infer<typeof AlreadyHere>;
 
-// Discover (F88): music not in the library, from Deezer's related artists, new releases and chart
+// Discover (F88): songs not in the library, picked song by song from the ones played and kept most
 
-/** What the app tells the hub about its library: who it plays most, and every artist it has. */
+/** "Lil Tjay feat. 6LACK", "Drake & Future": the first named artist is the one that counts. */
+export function primaryArtist(name: string): string {
+  // No `\s*` around the separators: trimming the first part gives the same answer in linear time
+  // (CodeQL: a name of many spaces made the old pattern slow).
+  return (name.split(/,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b/i)[0] ?? name).trim();
+}
+
+/** "Halo (feat. X)", "Halo - Remastered 2011", "Halo [Radio Edit]": the song's own name, "Halo". */
+export function songTitle(title: string): string {
+  // Linear patterns only (CodeQL): bracket contents capped at 120 characters, the " - suffix" found
+  // with lastIndexOf instead of a pattern.
+  const bare = title
+    .replace(
+      /[([](?:feat|ft|with|prod|radio edit|album version|explicit|clean|remaster)[^)\]]{0,120}[)\]]/gi,
+      '',
+    )
+    .trim();
+  const dash = bare.lastIndexOf(' - ');
+  if (dash > 0) {
+    const suffix = bare
+      .slice(dash + 3)
+      .trim()
+      .toLowerCase();
+    if (
+      suffix.includes('remaster') ||
+      ['radio edit', 'album version', 'explicit', 'clean'].includes(suffix)
+    )
+      return bare.slice(0, dash).trim();
+  }
+  return bare.replace(/ {2,}/g, ' ');
+}
+
+/** The key two songs are the same song by: the song's own name and its first artist. */
+export function songKey(title: string, artist: string): string {
+  return `${normalize(songTitle(title))}|${normalize(primaryArtist(artist))}`;
+}
+
+export const DiscoverSeed = z.object({ title: text, artist: text });
+export type DiscoverSeed = z.infer<typeof DiscoverSeed>;
+
+/** What the app tells the hub: the songs it plays or keeps most, and every song it has. */
 export const DiscoverInput = z.object({
-  /** The artists the profile plays or keeps most, most first. */
-  seeds: z.array(text).max(12),
-  /** Every artist in the library (and asked for), so the hub leaves them out. */
-  have: z.array(text).max(1000),
+  /** The songs the profile plays or keeps most, most first (one per artist). */
+  songs: z.array(DiscoverSeed).max(12),
+  /** `songKey` of every song in the library (and asked for), so the hub leaves them out. */
+  have: z.array(z.string().max(2 * HUB_MAX_TEXT)).max(20_000),
   /** True asks past the hub's cache (the Refresh button). */
   refresh: z.boolean().optional(),
+  /**
+   * True for a one-off ask (the session mood's row): the hub neither keeps these seeds for the
+   * weekly refresh nor fetches the answer's songs in the background.
+   */
+  transient: z.boolean().optional(),
 });
 export type DiscoverInput = z.infer<typeof DiscoverInput>;
 
-export const DiscoverArtist = z.object({
-  /** `dz:artist:<id>`. */
-  id: z.string().min(1),
-  name: z.string().min(1),
-  art: z.url().optional(),
-  /** The seeds that point at this artist, strongest first: "because you have X and Y". */
+export const DiscoverPick = z.object({
+  song: CatalogueSong,
+  /** The seed songs that lead to this one, strongest first: "Like Halo and Umbrella". */
   because: z.array(z.string().min(1)).min(1),
-  /** The artist's most played songs, each with a preview where Deezer has one. */
-  songs: z.array(CatalogueSong),
 });
-export type DiscoverArtist = z.infer<typeof DiscoverArtist>;
+export type DiscoverPick = z.infer<typeof DiscoverPick>;
 
 export const DiscoverRelease = z.object({
   album: z.string().min(1),
@@ -270,20 +312,59 @@ export const DiscoverRelease = z.object({
 export type DiscoverRelease = z.infer<typeof DiscoverRelease>;
 
 export const Discover = z.object({
-  similar: z.array(DiscoverArtist),
+  /** Songs like the seeds, best first; never grouped by artist. */
+  songs: z.array(DiscoverPick),
   releases: z.array(DiscoverRelease),
   chart: z.array(CatalogueSong),
+  /** The seed songs' titles, most first. */
   seeds: z.array(z.string()),
   generatedAt: z.iso.datetime(),
 });
 export type Discover = z.infer<typeof Discover>;
 
-/** Hides an artist from Discover for this profile, for good (a thumbs-down). */
+/** Hides a song from Discover for this profile, for good (a thumbs-down). */
 export const DiscoverHide = z.object({
-  artistId: z.string().min(1).max(64),
+  /** `dz:track:<id>`. */
+  id: z.string().min(1).max(64),
   name: text,
 });
 export type DiscoverHide = z.infer<typeof DiscoverHide>;
+
+// Error log: problems the player and the hub hit, kept on the hub so they can be read later.
+
+/** One problem the player saw (a sample or song that would not play, a failed call, a crash). */
+export const ClientErrorEntry = z.object({
+  at: z.iso.datetime(),
+  /** What failed, short and stable: `sample`, `playback`, `request`, `crash`, `hub`. */
+  kind: z.string().min(1).max(40),
+  message: z.string().min(1).max(500),
+  /** Anything that helps: the song, the URL without its query, the browser's error name. */
+  detail: z.record(z.string(), z.unknown()).optional(),
+});
+export type ClientErrorEntry = z.infer<typeof ClientErrorEntry>;
+
+export const ClientErrorReport = z.object({
+  entries: z.array(ClientErrorEntry).min(1).max(25),
+  /** The page the player was on and its build, once per report. */
+  page: z.string().max(200).optional(),
+  build: z.string().max(80).optional(),
+  agent: z.string().max(300).optional(),
+});
+export type ClientErrorReport = z.infer<typeof ClientErrorReport>;
+
+/** A logged problem as the hub keeps it: from the player (`web`) or the hub itself (`hub`). */
+export const ErrorLogRow = z.object({
+  id: z.number().int(),
+  at: z.string(),
+  source: z.enum(['web', 'hub']),
+  level: z.enum(['warn', 'error']),
+  kind: z.string(),
+  message: z.string(),
+  /** The profile's name for player rows; absent for the hub's own. */
+  who: z.string().optional(),
+  detail: z.record(z.string(), z.unknown()).optional(),
+});
+export type ErrorLogRow = z.infer<typeof ErrorLogRow>;
 
 // Library hits (the hub's Jellyfin search)
 
@@ -339,3 +420,36 @@ export function splitTitleVersion(title: string): { title: string; version?: str
   if (!match) return { title };
   return { title: match[1]!, version: match[2]!.trim() };
 }
+
+/**
+ * Mood and energy tags (F77, website-first, 2026-12-06): the hub tags every library song from
+ * MusicBrainz listener tags and Deezer's tempo and loudness, and the app reads them for the session
+ * mood. Keyed by the Jellyfin item id.
+ */
+export const MOOD_WORDS = [
+  'chill',
+  'happy',
+  'sad',
+  'energetic',
+  'romantic',
+  'dark',
+  'nostalgic',
+] as const;
+export const MoodWord = z.enum(MOOD_WORDS);
+export type MoodWord = z.infer<typeof MoodWord>;
+
+export const SongTags = z.object({
+  /** Strongest first; empty when no source said anything about the mood. */
+  moods: z.array(MoodWord),
+  /** 0 calm to 1 intense; null when unknown. */
+  energy: z.number().min(0).max(1).nullable(),
+});
+export type SongTags = z.infer<typeof SongTags>;
+
+export const TagsAnswer = z.object({
+  tags: z.record(z.string(), SongTags),
+  /** Songs looked at so far and songs in the library: the first run takes a few minutes. */
+  done: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+export type TagsAnswer = z.infer<typeof TagsAnswer>;

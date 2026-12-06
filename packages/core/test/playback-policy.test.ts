@@ -17,6 +17,23 @@ const flac: Track = {
 };
 
 describe('decidePlayback', () => {
+  it('without a bitrate (song lists carry none), a lossless file is over the cap and a lossy one within it', () => {
+    const { bitrate: _b, ...noRate } = flac;
+    expect(decidePlayback(noRate, 'cellular').method).toBe('transcode');
+    expect(decidePlayback(noRate, 'unknown').method).toBe('transcode');
+    expect(decidePlayback(noRate, 'wifi').method).toBe('direct');
+    expect(decidePlayback({ ...noRate, codec: 'mp3' }, 'cellular').method).toBe('direct');
+    // A lower cap than 320 kbps transcodes a lossy song of unknown rate; ALAC hides in m4a.
+    expect(
+      decidePlayback({ ...noRate, codec: 'mp3' }, 'cellular', {
+        directPlayCodecs: ['mp3', 'm4a'],
+        cellularMaxBitrate: 128_000,
+        wifiMaxBitrate: 0,
+      }).method,
+    ).toBe('transcode');
+    expect(decidePlayback({ ...noRate, codec: 'm4a' }, 'cellular').method).toBe('transcode');
+  });
+
   it('direct plays a supported codec on Wi-Fi', () => {
     expect(decidePlayback(flac, 'wifi')).toEqual({ method: 'direct', quality: 'original' });
   });

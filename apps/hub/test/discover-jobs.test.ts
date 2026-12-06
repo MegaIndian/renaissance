@@ -12,20 +12,10 @@ import { createRequestService, memoryStores, sahil } from './helpers.js';
 
 const song = (title: string, artist: string) => ({ id: `dz:track:${title}`, title, artist });
 const answer: Discover = {
-  seeds: ['Lil Tjay'],
-  similar: [
-    {
-      id: 'dz:artist:10',
-      name: 'Polo G',
-      because: ['Lil Tjay'],
-      songs: [song('RAPSTAR', 'Polo G'), song('Pop Out', 'Polo G')],
-    },
-    {
-      id: 'dz:artist:11',
-      name: 'YNW Melly',
-      because: ['Lil Tjay'],
-      songs: [song('Murder on My Mind', 'YNW Melly')],
-    },
+  seeds: ['Calling My Phone'],
+  songs: [
+    { song: song('RAPSTAR', 'Polo G'), because: ['Calling My Phone'] },
+    { song: song('Murder on My Mind', 'YNW Melly'), because: ['Calling My Phone'] },
   ],
   releases: [
     {
@@ -95,7 +85,7 @@ function setup(
 }
 
 describe('Discover prefetch (F88)', () => {
-  it('picks each similar artist’s top song and each new release, never the chart', () => {
+  it('picks the best songs, then each new release, never the chart', () => {
     expect(prefetchPicks(answer).map((s) => s.title)).toEqual([
       'RAPSTAR',
       'Murder on My Mind',
@@ -122,11 +112,9 @@ describe('Discover prefetch (F88)', () => {
     const batch = (n: number): Discover => ({
       ...answer,
       releases: [],
-      similar: Array.from({ length: 15 }, (_, i) => ({
-        id: `dz:artist:${n}-${i}`,
-        name: `Artist ${n}-${i}`,
-        because: ['Lil Tjay'],
-        songs: [song(`Song ${n}-${i}`, `Artist ${n}-${i}`)],
+      songs: Array.from({ length: 15 }, (_, i) => ({
+        song: song(`Song ${n}-${i}`, `Artist ${n}-${i}`),
+        because: ['Calling My Phone'],
       })),
     });
     expect(await t.jobs.prefetch(sahil, batch(1))).toBe(15);
@@ -193,7 +181,7 @@ describe('Discover clean-up (F88, 14 days)', () => {
   };
 
   async function readySong(t: ReturnType<typeof setup>) {
-    await t.jobs.prefetch(sahil, { ...answer, similar: [answer.similar[0]!], releases: [] });
+    await t.jobs.prefetch(sahil, { ...answer, songs: [answer.songs[0]!], releases: [] });
     const r = t.stores.requests.listByOrigin('discover')[0]!;
     t.stores.requests.update(
       r.id,

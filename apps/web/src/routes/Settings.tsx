@@ -13,6 +13,7 @@ import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
 import { Button } from '../components/Button';
+import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
 import { focusRing } from '../components/focus';
@@ -228,6 +229,12 @@ export function Settings() {
             </Button>
             <SyncStatus />
           </div>
+        </Section>
+      ) : null}
+
+      {session.status === 'signedIn' ? (
+        <Section title={t('settings.errorLog')}>
+          <ErrorLog />
         </Section>
       ) : null}
 

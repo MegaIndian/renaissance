@@ -3,15 +3,21 @@
  * this one plays and takes over on `ended`, F21), the Player singleton wired to the session and
  * settings, the persisted queue (F22) and the MediaSession bridge for media keys and lock screens (F25).
  */
-import { Player, parseQueue, playbackSettingsFrom } from '@renaissance/core';
+import {
+  Player,
+  current as currentTrack,
+  parseQueue,
+  playbackSettingsFrom,
+} from '@renaissance/core';
 import type { AudioEvent, AudioPort, QueueState, RepeatMode, Track } from '@renaissance/core';
 
 import { i18n } from './i18n';
-import { libraryStore } from './library';
+import { libraryStore, noteSongStarting } from './library';
 import { debug } from './log';
 import { networkFor } from './network';
 import { sessionStore } from './session';
 import { settingsStore } from './settings';
+import { reportError } from './errors';
 import { onPreviewStart, setPreviewVolume, stopPreview } from './preview';
 import { toast } from './toast';
 
@@ -408,12 +414,33 @@ export function getPlayer(): Player {
     session: () => sessionStore.get().session,
     network: () => networkFor(settingsStore.get()),
     settings: () => playbackSettingsFrom(settingsStore.get()),
-    onReportError: () => undefined,
+    onReportError: (error) =>
+      reportError('report', 'Jellyfin did not take a play report', {}, error),
   });
   player = created;
   onPreviewStart(() => created.pause()); // a no-op unless a song is playing or loading
+  // A song that would not play goes on the error log, once per song and reason.
+  let lastError: string | null = null;
+  created.subscribe((snapshot) => {
+    if (!snapshot.error) {
+      lastError = null;
+      return;
+    }
+    const track = currentTrack(snapshot.queue);
+    const key = `${track?.id ?? ''}|${snapshot.error}`;
+    if (key === lastError) return;
+    lastError = key;
+    reportError('playback', 'a song would not play', {
+      song: track ? `${track.title} — ${track.artistName}` : undefined,
+      id: track?.id,
+      reason: snapshot.error,
+      method: snapshot.method,
+    });
+  });
   attachPersistence(created);
   attachMediaSession(created);
+  // The library's startup refresh waits while a song is loading (first-load pass, 2026-12-06).
+  created.subscribe((snapshot) => noteSongStarting(snapshot.status === 'loading'));
   return created;
 }
 

@@ -247,6 +247,22 @@ async function allPages<T>(
   return out;
 }
 
+/** Songs per request when a delta looks for new ones (they carry stream details). */
+const NEW_SONGS_PAGE = 50;
+
+/** A song without stream details takes them from its cached copy, when that has them. */
+export function keepDetails(cached: Track | undefined, fresh: Track): Track {
+  if (!cached || fresh.bitrate !== undefined || cached.bitrate === undefined) return fresh;
+  // A file replaced by another format is not the cached one any more.
+  if (cached.container && fresh.container && cached.container !== fresh.container) return fresh;
+  return {
+    ...fresh,
+    ...(cached.codec !== undefined ? { codec: cached.codec } : {}),
+    bitrate: cached.bitrate,
+    ...(cached.sampleRate !== undefined ? { sampleRate: cached.sampleRate } : {}),
+  };
+}
+
 function dedupe<T extends { id: string }>(items: T[]): T[] {
   const byId = new Map<string, T>();
   for (const item of items) byId.set(item.id, item);
@@ -337,14 +353,30 @@ export async function syncLibrary(
   const isOld = (item: { dateAdded?: string | undefined }) =>
     item.dateAdded !== undefined && Date.parse(item.dateAdded) < since;
   const [newTracks, newAlbums, changedUserData, editedTracks, editedAlbums] = await Promise.all([
-    pages((p) => library.tracks(p, { sort: 'dateAdded', order: 'desc' }), undefined, isOld),
+    // New songs come with their stream details, which Jellyfin reads per song: pages of 50, so a
+    // delta with nothing new asks for 50 songs, not a thousand.
+    allPages(
+      (p) => library.tracks(p, { sort: 'dateAdded', order: 'desc', details: true }),
+      Math.min(pageSize, NEW_SONGS_PAGE),
+      undefined,
+      isOld,
+      signal,
+    ),
     pages((p) => library.albums(p, { sort: 'dateAdded', order: 'desc' }), undefined, isOld),
     pages((p) => library.userDataChangedSince(mark.saved, p)),
     library.tracks({ start: 0, limit: 200, signal }, { sort: 'lastSaved', order: 'desc' }),
     library.albums({ start: 0, limit: 200, signal }, { sort: 'lastSaved', order: 'desc' }),
   ]);
   checkCancelled(signal, 'sync');
-  const trackUpdates = dedupe([...newTracks, ...changedUserData, ...editedTracks.items]);
+  // Played, hearted or edited songs come without their stream details (see ItemQuery.details):
+  // the cached copy's details are kept.
+  const cachedTracks = valid(TrackSchema, await store.read('track'));
+  const cachedById = new Map(cachedTracks.map((t) => [t.id, t] as const));
+  // A new song can come back in the edited page too, without details: the copy with details wins.
+  const withDetails = new Map(newTracks.map((t) => [t.id, t] as const));
+  const trackUpdates = dedupe([...newTracks, ...changedUserData, ...editedTracks.items]).map((t) =>
+    keepDetails(withDetails.get(t.id) ?? cachedById.get(t.id), t),
+  );
   const albumUpdates = dedupe([...newAlbums, ...editedAlbums.items]);
   watermark.see(trackUpdates);
   watermark.see(albumUpdates);
@@ -392,7 +424,10 @@ export async function syncLibrary(
 
   const newMeta = finish();
   await store.writeMeta(newMeta);
-  tracks ??= await store.read('track');
+  // Nothing removed or fetched: the songs read above with this delta's updates on top.
+  tracks ??= trackUpdates.length
+    ? [...new Map([...cachedTracks, ...trackUpdates].map((t) => [t.id, t])).values()]
+    : cachedTracks;
   albums ??= await store.read('album');
   return {
     mode: 'delta',

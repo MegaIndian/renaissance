@@ -69,9 +69,16 @@ export interface MbArtist {
   type?: string;
   score?: number;
 }
+export interface MbTag {
+  name: string;
+  count?: number;
+}
 export interface MbRelease extends MbReleaseRef {
   'artist-credit'?: MbArtistCredit[];
 }
+
+/** A MusicBrainz id: a lower-case UUID. */
+export const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function userAgent(version: string, contact: string | undefined): string {
   return `Renaissance/${version} (${contact ?? 'https://github.com/MegaIndian/renaissance'})`;
@@ -159,6 +166,21 @@ export function musicBrainzClient(options: {
         { inc: 'recordings+artist-credits+release-groups' },
         who,
       );
+    },
+    /**
+     * Listener tags and genres on a recording or an artist, with their vote counts (mood tags,
+     * F77). The tagger asks one at a time, so a search waits behind at most one of these. The id
+     * comes from file tags, so anything but a MusicBrainz id is refused before it reaches the URL.
+     */
+    async tags(kind: 'recording' | 'artist', id: string): Promise<MbTag[]> {
+      if (!MBID.test(id)) throw new Error('not a MusicBrainz id');
+      const body = await get<{ tags?: MbTag[]; genres?: MbTag[] }>(`${kind}/${id}`, {
+        inc: 'tags+genres',
+      });
+      const out = new Map<string, number>();
+      for (const t of [...(body.tags ?? []), ...(body.genres ?? [])])
+        out.set(t.name.toLowerCase(), Math.max(out.get(t.name.toLowerCase()) ?? 0, t.count ?? 1));
+      return [...out].map(([name, count]) => ({ name, count }));
     },
     recording(id: string): Promise<MbRecording> {
       return get<MbRecording>(`recording/${id}`, { inc: 'artist-credits+releases+release-groups' });

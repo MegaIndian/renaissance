@@ -1,14 +1,20 @@
-import type { CatalogueSong, DiscoverArtist, DiscoverRelease, Track } from '@renaissance/core';
+import type { CatalogueSong, DiscoverPick, DiscoverRelease, Track } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '../components/Button';
 import { CatalogueListItem } from '../components/CatalogueListItem';
-import { RemoteArt } from '../components/CatalogueRow';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
-import { discoverStore, hideDiscoverArtist, loadDiscover } from '../lib/discover';
+import {
+  discoverStore,
+  hideDiscoverSong,
+  loadDiscover,
+  loadMoodDiscover,
+  moodDiscoverStore,
+} from '../lib/discover';
+import { moodStore } from '../lib/mood';
 import { playNow } from '../lib/actions';
 import { findLibraryTrack, hubStore, requestForRow, requestTrack, requestsStore } from '../lib/hub';
 import { libraryStore } from '../lib/library';
@@ -17,9 +23,9 @@ import { playSample } from '../lib/preview';
 import { useStoreValue } from '../lib/useStore';
 
 /**
- * Discover (F88): music not in the library. Artists like the ones played and kept most, with
- * their top songs; new releases from the library's artists; the chart. Every song previews with
- * a tap and adds with one more, like a search row.
+ * Discover (F88): songs not in the library, one list, never grouped by artist. Songs like the ones
+ * played and kept most, each saying which; new releases; the chart. Every song previews with a tap
+ * and adds with one more, like a search row; "Not for me" hides that song for good.
  */
 export function Discover() {
   const { t, i18n } = useTranslation();
@@ -27,10 +33,19 @@ export function Discover() {
   const { status, data } = useStoreValue(discoverStore);
   const requests = useStoreValue(requestsStore);
   // Re-render as songs arrive, so Play Discover counts them.
-  useStoreValue(libraryStore);
+  const library = useStoreValue(libraryStore);
+  // The mood row asks once the library is in, not once per page of the first sync.
+  const libraryLoaded =
+    library.ready && library.sync.status !== 'loading' && library.sync.status !== 'syncing';
+  const mood = useStoreValue(moodStore);
+  const moodPicksState = useStoreValue(moodDiscoverStore);
   useEffect(() => {
     if (hub.client && discoverStore.get().status === 'idle') void loadDiscover();
   }, [hub.client]);
+  // The mood row follows the session: asked again when its seed songs change.
+  useEffect(() => {
+    if (hub.client) void loadMoodDiscover();
+  }, [hub.client, mood.session, libraryLoaded]);
 
   if (!hub.client) {
     return (
@@ -39,11 +54,18 @@ export function Discover() {
       </Page>
     );
   }
-  const chart = (data?.chart ?? []).filter((s) => !findLibraryTrack(s.title, s.artist));
+  const fresh = (s: CatalogueSong) => !findLibraryTrack(s.title, s.artist);
+  const moodPicks = moodPicksState.picks.filter((p) => fresh(p.song)).slice(0, 12);
+  const moodIds = new Set(moodPicks.map((p) => p.song.id));
+  // A song in the mood row is not shown again below it.
+  const picks = (data?.songs ?? []).filter((p) => fresh(p.song) && !moodIds.has(p.song.id));
+  const releases = (data?.releases ?? []).filter((r) => fresh(r.song));
+  const chart = (data?.chart ?? []).filter(fresh);
   // Every song on the page in order: a sample's next and previous move through all of them.
   const all = [
-    ...(data?.similar ?? []).flatMap((a) => a.songs),
-    ...(data?.releases ?? []).map((r) => r.song),
+    ...moodPicks.map((p) => p.song),
+    ...picks.map((p) => p.song),
+    ...releases.map((r) => r.song),
     ...chart,
   ];
   const seeds = data?.seeds ?? [];
@@ -119,21 +141,31 @@ export function Discover() {
         </div>
       ) : null}
       {status === 'failed' && !data ? <EmptyState title={t('discover.failed')} /> : null}
+      {moodPicks.length ? (
+        <Section title={t('discover.forMood')}>
+          <p className="text-caption text-muted-foreground">{t('discover.forMoodIntro')}</p>
+          <List>
+            {moodPicks.map((pick, i) => (
+              <PickRow key={pick.song.id} pick={pick} position={i} list={all} />
+            ))}
+          </List>
+        </Section>
+      ) : null}
       {data ? (
         <>
-          {data.similar.length ? (
-            <Section title={t('discover.similar')}>
-              <div className="flex flex-col gap-3">
-                {data.similar.map((artist, i) => (
-                  <ArtistCard key={artist.id} artist={artist} position={i} list={all} />
+          {picks.length ? (
+            <Section title={t('discover.songs')}>
+              <List>
+                {picks.map((pick, i) => (
+                  <PickRow key={pick.song.id} pick={pick} position={i} list={all} />
                 ))}
-              </div>
+              </List>
             </Section>
           ) : null}
-          {data.releases.length ? (
+          {releases.length ? (
             <Section title={t('discover.releases')}>
               <List>
-                {data.releases.map((release, i) => (
+                {releases.map((release, i) => (
                   <CatalogueListItem
                     key={release.song.id}
                     row={{ kind: 'song', item: release.song }}
@@ -158,7 +190,7 @@ export function Discover() {
               </List>
             </Section>
           ) : null}
-          {!data.similar.length && !data.releases.length && !chart.length ? (
+          {!picks.length && !releases.length && !chart.length ? (
             <EmptyState title={t('discover.nothing')} />
           ) : null}
         </>
@@ -197,49 +229,34 @@ function List({ children }: { children: React.ReactNode }) {
   );
 }
 
-function ArtistCard({
-  artist,
+/** A song like yours: the row says which of your songs it is like, and Not for me hides it. */
+function PickRow({
+  pick,
   position,
   list,
 }: {
-  artist: DiscoverArtist;
+  pick: DiscoverPick;
   position: number;
   list: readonly CatalogueSong[];
 }) {
   const { t, i18n } = useTranslation();
   return (
-    <article
-      aria-label={artist.name}
-      className="overflow-hidden rounded-md border border-border bg-card"
-    >
-      <header className="flex items-center gap-3 px-3 py-2">
-        <RemoteArt src={artist.art} index={position} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-body font-semibold">{artist.name}</span>
-          <span className="truncate text-caption text-muted-foreground">
-            {t('discover.because', { names: listOf(artist.because, i18n.language) })}
-          </span>
-        </span>
+    <CatalogueListItem
+      row={{ kind: 'song', item: pick.song }}
+      position={position}
+      note={t('discover.like', { names: listOf(pick.because.slice(0, 2), i18n.language) })}
+      list={list}
+      trailing={
         <Button
           tone="ghost"
           className="shrink-0"
-          aria-label={t('discover.hideLabel', { name: artist.name })}
-          onClick={() => void hideDiscoverArtist(artist, t)}
+          aria-label={t('discover.hideLabel', { name: pick.song.title })}
+          onClick={() => void hideDiscoverSong(pick, t)}
         >
           {t('discover.hide')}
         </Button>
-      </header>
-      <ul className="flex flex-col divide-y divide-border border-t border-border">
-        {artist.songs.map((song, i) => (
-          <CatalogueListItem
-            key={song.id}
-            row={{ kind: 'song', item: song }}
-            position={i}
-            list={list}
-          />
-        ))}
-      </ul>
-    </article>
+      }
+    />
   );
 }
 

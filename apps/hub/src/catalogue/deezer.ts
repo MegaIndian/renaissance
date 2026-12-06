@@ -42,6 +42,12 @@ export interface DeezerArtist {
   picture_medium?: string;
 }
 
+/** The `code` in a Deezer error body, when it has one. */
+export function deezerErrorCode(error: unknown): number | undefined {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'number' ? code : undefined;
+}
+
 export function deezerClient(
   options: { fetch?: Fetch; baseUrl?: string; limiter?: RateLimiter } = {},
 ) {
@@ -91,7 +97,33 @@ export function deezerClient(
   const field = (name: string, value: string): string =>
     `${name}:"${value.replace(/"/g, '').trim()}"`;
 
+  /**
+   * One track; `null` when Deezer answered that it does not know it, undefined when the call failed
+   * (timeout, 5xx), so a caller caches only a real "no such song".
+   */
+  async function track(id: number): Promise<DeezerTrack | null | undefined> {
+    const url = `${base}/track/${id}`;
+    try {
+      const res = await limiter.schedule(
+        () =>
+          httpJson<DeezerTrack & { error?: unknown }>('deezer', url, { timeoutMs: 6_000 }, doFetch),
+        { key: url },
+      );
+      if (!res.body) return undefined;
+      // Only Deezer's "no data" (code 800) means it does not know the song; any other error body
+      // (a quota hit answers 200 with code 4) is a failed call, never remembered as a miss.
+      if (res.body.error) return deezerErrorCode(res.body.error) === 800 ? null : undefined;
+      if (typeof res.body.id !== 'number') return null;
+      return res.body;
+    } catch (error) {
+      if (error instanceof LimiterBusyError) throw error;
+      return undefined;
+    }
+  }
+
   return {
+    /** One track by its Deezer id: a fresh preview link (Deezer's expire 15 minutes after issue). */
+    track,
     search: (q: string, limit = 15, who: Omit<ScheduleOptions, 'key'> = {}) =>
       list<DeezerTrack>('search', q, limit, who),
     /** `artist:"adele" track:"rolling in the deep"`: the song by that artist, when the plain search listed others. */
@@ -114,6 +146,9 @@ export function deezerClient(
     /** Artists Deezer's listeners pair with this one (Discover, F88). */
     related: (artistId: number, limit = 20, who: Omit<ScheduleOptions, 'key'> = {}) =>
       listAt<DeezerArtist>(`artist/${artistId}/related`, { limit: String(limit) }, who),
+    /** Deezer's song mix for an artist: songs its listeners play alongside (Discover, F88). */
+    radio: (artistId: number, limit = 40, who: Omit<ScheduleOptions, 'key'> = {}) =>
+      listAt<DeezerTrack>(`artist/${artistId}/radio`, { limit: String(limit) }, who),
     /** The artist's most played songs. */
     top: (artistId: number, limit = 3, who: Omit<ScheduleOptions, 'key'> = {}) =>
       listAt<DeezerTrack>(`artist/${artistId}/top`, { limit: String(limit) }, who),
@@ -123,6 +158,36 @@ export function deezerClient(
     /** A release's songs; they carry no album, so the caller adds it. */
     albumTracks: (albumId: number, limit = 50, who: Omit<ScheduleOptions, 'key'> = {}) =>
       listAt<Omit<DeezerTrack, 'album'>>(`album/${albumId}/tracks`, { limit: String(limit) }, who),
+    /**
+     * One song's tempo and loudness (mood tags, F77). Deezer gives a bpm of 0 for most songs; gain
+     * is the loudness in dB (about -12 quiet to -5 loud). Undefined when Deezer did not answer.
+     */
+    async trackSound(
+      trackId: number,
+      who: Omit<ScheduleOptions, 'key'> = {},
+    ): Promise<{ bpm: number; gain: number | null } | undefined> {
+      const url = `${base}/track/${trackId}`;
+      try {
+        const res = await limiter.schedule(
+          () =>
+            httpJson<{ bpm?: number; gain?: number; error?: unknown }>(
+              'deezer',
+              url,
+              { timeoutMs: 6_000 },
+              doFetch,
+            ),
+          { ...who, key: url },
+        );
+        if (!res.body || res.body.error) return undefined;
+        return {
+          bpm: typeof res.body.bpm === 'number' ? res.body.bpm : 0,
+          gain: typeof res.body.gain === 'number' ? res.body.gain : null,
+        };
+      } catch (error) {
+        if (error instanceof LimiterBusyError) throw error;
+        return undefined;
+      }
+    },
     /** The most played songs on Deezer right now. */
     chart: (limit = 20, who: Omit<ScheduleOptions, 'key'> = {}) =>
       listAt<DeezerTrack>('chart/0/tracks', { limit: String(limit) }, who),

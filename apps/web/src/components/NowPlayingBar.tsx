@@ -149,11 +149,14 @@ function MiniProgress() {
 
 /**
  * The bar while a catalogue sample plays (Discover, search): its art and title, "Sample" and what
- * its add did, previous, play or pause, next through the list it came from, Add, and a close that
- * stops it. The hairline is the sample's 30 seconds.
+ * its add did, previous, play or pause, next through the list it came from, the volume slider (wide
+ * screens, as in the player's bar; it sets the sample's volume too), Add, and a close that stops it.
+ * The hairline is the sample's 30 seconds.
  */
 function SampleBar({ sample, song }: { sample: SampleState; song: CatalogueSong }) {
   const { t } = useTranslation();
+  const desktop = useIsDesktop();
+  const mode = useMode();
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
   const row = { kind: 'song', item: song } as const;
@@ -203,6 +206,7 @@ function SampleBar({ sample, song }: { sample: SampleState; song: CatalogueSong 
           >
             <Icon name="next" className="size-4" />
           </button>
+          {desktop ? <VolumeControl from={mode === 'simple' ? 'xl' : 'lg'} /> : null}
           {canAdd ? (
             <Button
               tone="secondary"

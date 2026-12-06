@@ -37,6 +37,8 @@ interface ItemsResult {
 }
 
 export const TICKS_PER_SECOND = 10_000_000;
+/** Songs per page when the tagger lists the whole library. */
+export const ALL_TRACKS_PAGE = 1_000;
 
 export function toHit(item: JellyfinItem): LibraryHit {
   const kind =
@@ -125,6 +127,31 @@ export function jellyfinLibrary(options: {
 
   return {
     configured,
+    /**
+     * Every song on the server with its MusicBrainz ids and genres (mood tags, F77), 1,000 a page
+     * until the server's total is reached.
+     */
+    async allTracks(): Promise<(JellyfinItem & { Genres?: string[] })[]> {
+      const out: (JellyfinItem & { Genres?: string[] })[] = [];
+      for (let start = 0; ; start += ALL_TRACKS_PAGE) {
+        const body = await adminGet<{
+          Items?: (JellyfinItem & { Genres?: string[] })[];
+          TotalRecordCount?: number;
+        }>('/Items', {
+          Recursive: 'true',
+          IncludeItemTypes: 'Audio',
+          Fields: 'ProviderIds,Genres',
+          EnableImages: 'false',
+          EnableUserData: 'false',
+          StartIndex: String(start),
+          Limit: String(ALL_TRACKS_PAGE),
+        });
+        const page = body?.Items ?? [];
+        out.push(...page);
+        if (page.length < ALL_TRACKS_PAGE || out.length >= (body?.TotalRecordCount ?? 0))
+          return out;
+      }
+    },
     /**
      * Has anyone in the house played or favourited this song, or put it in a playlist? Every user
      * and every playlist is read; any failure throws, so the caller keeps the song.

@@ -1,8 +1,8 @@
 /**
  * Discover's background work (F88):
  *
- * - Prefetch: when a fresh Discover answer is built, the top song of each similar artist and each
- *   new release (up to 15) is requested in the background, as a 320 kbps MP3 where offered, so it
+ * - Prefetch: when a fresh Discover answer is built, its best songs and each new release's (up to
+ *   15) are requested in the background, as a 320 kbps MP3 where offered, so it
  *   plays at once from the tab. Background songs run only when nobody's own ask is waiting, never
  *   come back once removed, and stay off the Requests tab.
  * - Weekly: the hub keeps each profile's last seeds and refreshes Discover (and so the prefetch)
@@ -13,13 +13,8 @@
  */
 import { posix } from 'node:path';
 
-import type {
-  CatalogueSong,
-  Discover,
-  DiscoverInput,
-  MusicRequest,
-  Profile,
-} from '@renaissance/core';
+import { DiscoverInput } from '@renaissance/core';
+import type { CatalogueSong, Discover, MusicRequest, Profile } from '@renaissance/core';
 
 import type { Stores } from '../db/index.js';
 import type { EventBus } from '../events/bus.js';
@@ -43,14 +38,11 @@ export const REFRESH_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
 const REMEMBER_MS = 120 * DAY_MS;
 
-/** The songs worth having ready: each similar artist's top song, then each new release's. */
+/** The songs worth having ready: the best picks first, then each new release's. */
 export function prefetchPicks(answer: Discover, max = PREFETCH_MAX): CatalogueSong[] {
   const seen = new Set<string>();
   const out: CatalogueSong[] = [];
-  for (const song of [
-    ...answer.similar.map((a) => a.songs[0]),
-    ...answer.releases.map((r) => r.song),
-  ]) {
+  for (const song of [...answer.songs.map((p) => p.song), ...answer.releases.map((r) => r.song)]) {
     if (!song) continue;
     const key = `${normalize(song.title)}:${normalize(song.artist)}`;
     if (seen.has(key)) continue;
@@ -178,7 +170,10 @@ export function discoverJobs(deps: {
   /** Each profile Discover knows, refreshed once a week so new picks are ready. */
   async function weekly(): Promise<void> {
     for (const profile of stores.profiles.list()) {
-      const input = stores.cache.get<DiscoverInput>(`discover:input:${profile.id}`);
+      // Seeds kept before 2026-12-06 named artists, not songs: they wait for the next open.
+      const input = DiscoverInput.safeParse(
+        stores.cache.get<unknown>(`discover:input:${profile.id}`),
+      ).data;
       if (!input) continue;
       const last = stores.cache.get<number>(`discover:prefetched:${profile.id}`) ?? 0;
       if (now() - last < REFRESH_DAYS * DAY_MS) continue;
