@@ -1,4 +1,4 @@
-import { DISCOVER_VIBES } from '@renaissance/core';
+import { DISCOVER_VIBE_IDS } from '@renaissance/core';
 import type { CatalogueSong, DiscoverPick, DiscoverRelease, Track } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 import { useEffect } from 'react';
@@ -129,9 +129,9 @@ export function Discover() {
           <Icon name="shuffle" className="mr-1 size-3" />
           {t('discover.vibe.surprise')}
         </Chip>
-        {DISCOVER_VIBES.map((v) => (
-          <Chip nowrap key={v.id} on={vibe === v.id} onClick={() => void setDiscoverVibe(v.id)}>
-            {t(`discover.vibe.${v.id}`)}
+        {DISCOVER_VIBE_IDS.map((v) => (
+          <Chip nowrap key={v} on={vibe === v} onClick={() => void setDiscoverVibe(v)}>
+            {t(`discover.vibe.${v}`)}
           </Chip>
         ))}
       </div>

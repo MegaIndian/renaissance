@@ -276,29 +276,28 @@ export function songKey(title: string, artist: string): string {
 /**
  * Vibes (Sahil, 2026-12-06: "I don't want it to get stuck on one genre ... go from rap to EDM"):
  * a vibe turns the whole Discover tab to one kind of music. Each draws on Deezer's hand-made genre
- * stations (`radio/{id}/tracks`, no key), which stay on genre far better than its genre charts.
+ * stations (`radio/{id}/tracks`, no key), which stay on genre far better than its genre charts;
+ * the station numbers are in `discover-vibes.ts`, which only the hub reads.
  */
-export const DISCOVER_VIBES = [
-  { id: 'rap', radios: [31021, 30991, 42302] },
-  { id: 'edm', radios: [648, 30621, 38215] },
-  { id: 'house', radios: [36891, 30851, 42162] },
-  { id: 'rnb', radios: [30881, 42382, 30811] },
-  { id: 'pop', radios: [37151, 31061] },
-  { id: 'latin', radios: [30941, 36791] },
-  { id: 'rock', radios: [37765, 42182, 37031] },
-  { id: 'indie', radios: [30781, 30771] },
-  { id: 'country', radios: [36801, 42282] },
-  { id: 'throwback', radios: [38305, 37101, 30811] },
-  { id: 'chill', radios: [38225, 38435] },
-  { id: 'soul', radios: [30831, 30861, 30841] },
-  { id: 'jazz', radios: [31031, 31051] },
-  { id: 'reggae', radios: [31091, 31111] },
-  { id: 'metal', radios: [42222, 30901] },
+export const DISCOVER_VIBE_IDS = [
+  'rap',
+  'edm',
+  'house',
+  'rnb',
+  'pop',
+  'latin',
+  'rock',
+  'indie',
+  'country',
+  'throwback',
+  'chill',
+  'soul',
+  'jazz',
+  'reggae',
+  'metal',
 ] as const;
-export type DiscoverVibeId = (typeof DISCOVER_VIBES)[number]['id'];
-export const DiscoverVibe = z.enum(
-  DISCOVER_VIBES.map((v) => v.id) as [DiscoverVibeId, ...DiscoverVibeId[]],
-);
+export type DiscoverVibeId = (typeof DISCOVER_VIBE_IDS)[number];
+export const DiscoverVibe = z.enum(DISCOVER_VIBE_IDS);
 
 export const DiscoverSeed = z.object({ title: text, artist: text });
 export type DiscoverSeed = z.infer<typeof DiscoverSeed>;

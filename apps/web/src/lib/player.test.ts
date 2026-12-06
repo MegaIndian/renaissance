@@ -413,7 +413,11 @@ describe('carrying on after a refresh', () => {
     };
   }
 
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  // The resume code is its own chunk: let it load, then let the probe answer.
+  const flush = async () => {
+    await import('./resume');
+    for (let i = 0; i < 3; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
 
   it('a song that was playing plays on from the saved position when the browser allows sound', async () => {
     resetPlayerForTests();

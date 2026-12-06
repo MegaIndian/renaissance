@@ -5,7 +5,7 @@
  * at once.
  */
 import {
-  DISCOVER_VIBES,
+  DISCOVER_VIBE_IDS,
   HubClientError,
   createStore,
   primaryArtist,
@@ -41,7 +41,7 @@ const VIBE_KEY = 'renaissance.discoverVibe';
 function savedVibe(): DiscoverVibeId | null {
   try {
     const v = sessionStorage.getItem(VIBE_KEY);
-    return DISCOVER_VIBES.some((x) => x.id === v) ? (v as DiscoverVibeId) : null;
+    return DISCOVER_VIBE_IDS.some((x) => x === v) ? (v as DiscoverVibeId) : null;
   } catch {
     return null;
   }
@@ -175,9 +175,9 @@ export function setDiscoverVibe(vibe: DiscoverVibeId | null): Promise<void> {
 /** Surprise me: any vibe but the one on now. */
 export function surpriseVibe(random = Math.random): Promise<void> {
   const current = discoverStore.get().vibe;
-  const others = DISCOVER_VIBES.filter((v) => v.id !== current);
+  const others = DISCOVER_VIBE_IDS.filter((v) => v !== current);
   const pick = others[Math.floor(random() * others.length)] ?? others[0]!;
-  return setDiscoverVibe(pick.id);
+  return setDiscoverVibe(pick);
 }
 
 /** A thumbs-down: the song leaves the screen at once and the hub keeps it out for good. */
