@@ -12,6 +12,7 @@ import { debug } from './log';
 import { networkFor } from './network';
 import { sessionStore } from './session';
 import { settingsStore } from './settings';
+import { onPreviewStart, stopPreview } from './preview';
 import { toast } from './toast';
 
 /** A 1-sample silent WAV: enough for a play() that unlocks an element on iPhone Safari. */
@@ -105,6 +106,7 @@ export class DomAudioPort implements AudioPort {
   }
 
   play(): Promise<void> {
+    stopPreview(); // one sound at a time: the song takes over from a catalogue sample
     return this.el.play();
   }
 
@@ -379,6 +381,7 @@ export function getPlayer(): Player {
     onReportError: () => undefined,
   });
   player = created;
+  onPreviewStart(() => created.pause()); // a no-op unless a song is playing or loading
   attachPersistence(created);
   attachMediaSession(created);
   return created;
