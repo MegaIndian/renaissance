@@ -3,6 +3,7 @@ import type { RepeatMode } from '@renaissance/core';
 import { useTranslation } from 'react-i18next';
 
 import { getPlayer } from '../lib/player';
+import { previousTrack } from '../lib/sample-hold';
 import { useMode, useSettings } from '../lib/mode';
 import { usePlayer } from '../lib/usePlayer';
 import { Icon } from './Icon';
@@ -57,7 +58,7 @@ export function TransportControls({
         type="button"
         aria-label={t('player.previous')}
         disabled={!hasTrack}
-        onClick={() => player.previous()}
+        onClick={() => previousTrack(player)}
         className={`${iconButton} ${skip} text-foreground disabled:text-muted-foreground`}
       >
         <Icon name="previous" className={glyph} />

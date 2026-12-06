@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { addRow, addsStore, requestsStore, rowStatus, rowStatusText } from '../lib/hub';
 import { titleOf } from '../lib/names';
 import { getPlayer } from '../lib/player';
+import { previousTrack } from '../lib/sample-hold';
 import { nextSample, previousSample, sampleStore, toggleSample } from '../lib/preview';
 import { useStoreValue } from '../lib/useStore';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
@@ -155,7 +156,7 @@ function FloatContent({ win }: { win: Window }) {
         <button
           type="button"
           aria-label={t('player.previous')}
-          onClick={() => player.previous()}
+          onClick={() => previousTrack(player)}
           className={control}
         >
           <Icon name="previous" className="size-4" />

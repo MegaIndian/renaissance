@@ -2,12 +2,16 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { current as currentTrack } from '@renaissance/core';
+import type { TFunction } from 'i18next';
+
 import { setHubForTests } from '../lib/hub';
-import { setLanguage } from '../lib/i18n';
-import { playSample, stopPreview } from '../lib/preview';
+import { i18n, setLanguage } from '../lib/i18n';
+import * as library from '../lib/library';
+import { playSample, sampleStore, stopPreview } from '../lib/preview';
 import { setViewport } from '../test/setup';
-import { signInFake, tracks } from '../test/fakes';
-import { useFakeHub } from '../test/hub';
+import { signInFake, track, tracks } from '../test/fakes';
+import { fakeHub, request, useFakeHub } from '../test/hub';
 import { renderWithI18n } from '../test/render';
 import { NowPlayingBar } from './NowPlayingBar';
 import { TrackRow } from './TrackRow';
@@ -123,6 +127,92 @@ describe('NowPlayingBar with a catalogue sample', () => {
     await user.click(within(next).getByRole('button', { name: 'Previous' }));
     expect(screen.getByRole('contentinfo', { name: 'Sample of Song A' })).toBeInTheDocument();
     setHubForTests(null);
+  });
+
+  describe('when an added sample turns Ready while it plays', () => {
+    /** Song A's sample is added from the bar and its request turns Ready: Song A from the library. */
+    async function addThenReady(name: 'A' | 'B') {
+      setLanguage('en');
+      setViewport(1280);
+      const fake = signInFake();
+      vi.spyOn(library, 'refreshLibrary').mockResolvedValue();
+      const full = track(`jf-${name}`, { title: `Song ${name}`, artistName: 'Polo G' });
+      library.libraryStore.set((s) => ({
+        ...s,
+        snapshot: { ...s.snapshot, tracks: [...s.snapshot.tracks, full] },
+      }));
+      const hub = fakeHub();
+      setHubForTests(hub.client, 'u1', i18n.t.bind(i18n) as TFunction);
+      renderWithI18n(<NowPlayingBar />);
+      const at = songs.findIndex((s) => s.title === `Song ${name}`);
+      await act(async () => {
+        await playSample(songs[at]!, songs);
+      });
+      const user = userEvent.setup();
+      const bar = screen.getByRole('contentinfo', { name: `Sample of Song ${name}` });
+      await user.click(within(bar).getByRole('button', { name: new RegExp(`^Add Song ${name}`) }));
+      await vi.waitFor(() => expect(hub.created).toHaveLength(1));
+      const ready = () =>
+        act(() =>
+          hub.emit({
+            type: 'ready',
+            request: request({ title: `Song ${name}`, artist: 'Polo G', status: 'ready' }),
+          }),
+        );
+      return { ...fake, hub, user, ready };
+    }
+
+    it('plays the full song, and Next plays the next sample of the list', async () => {
+      const { player, user, ready } = await addThenReady('A');
+      ready();
+      await vi.waitFor(() => expect(currentTrack(player.snapshot.queue)?.id).toBe('jf-A'));
+      expect(sampleStore.get().song).toBeNull();
+      expect(player.snapshot.status).toBe('playing');
+
+      const bar = screen.getByRole('contentinfo');
+      await user.click(within(bar).getByRole('button', { name: 'Next' }));
+      expect(screen.getByRole('contentinfo', { name: 'Sample of Song B' })).toBeInTheDocument();
+      expect(sampleStore.get().list.map((s) => s.id)).toEqual(songs.map((s) => s.id));
+      expect(playing.at(-1)!.src).toBe('https://cdn.test/B.mp3');
+      expect(playing.at(-1)!.paused).toBe(false);
+      setHubForTests(null);
+    });
+
+    it('goes on to the next sample when the full song ends', async () => {
+      const { player, audio, ready } = await addThenReady('A');
+      ready();
+      await vi.waitFor(() => expect(currentTrack(player.snapshot.queue)?.id).toBe('jf-A'));
+      act(() => audio.emit({ type: 'ended' }));
+      expect(screen.getByRole('contentinfo', { name: 'Sample of Song B' })).toBeInTheDocument();
+      expect(playing.at(-1)!.src).toBe('https://cdn.test/B.mp3');
+      setHubForTests(null);
+    });
+
+    it('goes back to the sample before it on Previous', async () => {
+      const { player, user, ready } = await addThenReady('B');
+      ready();
+      await vi.waitFor(() => expect(currentTrack(player.snapshot.queue)?.id).toBe('jf-B'));
+      const bar = screen.getByRole('contentinfo');
+      await user.click(within(bar).getByRole('button', { name: 'Previous' }));
+      expect(screen.getByRole('contentinfo', { name: 'Sample of Song A' })).toBeInTheDocument();
+      expect(playing.at(-1)!.src).toBe('https://cdn.test/A.mp3');
+      setHubForTests(null);
+    });
+
+    it('leaves the sample the user moved on to playing, with its list', async () => {
+      const { player, user, ready } = await addThenReady('A');
+      const bar = screen.getByRole('contentinfo', { name: 'Sample of Song A' });
+      await user.click(within(bar).getByRole('button', { name: 'Next' }));
+      ready();
+      await vi.waitFor(() => expect(library.refreshLibrary).toHaveBeenCalled());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByRole('contentinfo', { name: 'Sample of Song B' })).toBeInTheDocument();
+      expect(sampleStore.get()).toMatchObject({ playing: true, list: songs });
+      expect(player.snapshot.queue.index).toBe(-1);
+      setHubForTests(null);
+    });
   });
 
   it('keeps the volume slider on a wide screen while a sample plays, and it sets the sample volume', async () => {

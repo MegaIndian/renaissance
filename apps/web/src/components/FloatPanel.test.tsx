@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { closeFloat, floatStore } from '../lib/float';
 import { setLanguage } from '../lib/i18n';
+import * as library from '../lib/library';
 import { playSample, sampleStore, stopPreview } from '../lib/preview';
 import { setViewport } from '../test/setup';
-import { signInFake } from '../test/fakes';
-import { useFakeHub } from '../test/hub';
+import { signInFake, track } from '../test/fakes';
+import { request, useFakeHub } from '../test/hub';
 import { renderWithI18n } from '../test/render';
 import { FloatPanel } from './FloatPanel';
 import { NowPlayingBar } from './NowPlayingBar';
@@ -47,10 +48,12 @@ describe('floating mini player', () => {
     preview: `https://cdn.test/${name}.mp3`,
   }));
 
+  let fake: ReturnType<typeof signInFake>;
+
   beforeEach(() => {
     setLanguage('en');
     setViewport(1280);
-    signInFake();
+    fake = signInFake();
     addRow.mockClear();
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
@@ -128,6 +131,40 @@ describe('floating mini player', () => {
     act(() => next.click());
     expect(sampleStore.get().song?.id).toBe('dz:track:B');
     expect(sampleStore.get().playing).toBe(true);
+    expect(within(body).getByText('Song B')).toBeTruthy();
+    actual.setHubForTests(null);
+  });
+
+  it('when the added sample turns Ready, the full song plays and Next goes on to the next sample', async () => {
+    const actual = await vi.importActual<HubModule>('../lib/hub');
+    addRow.mockImplementation(actual.addRow);
+    vi.spyOn(library, 'refreshLibrary').mockResolvedValue();
+    const full = track('jf-A', { title: 'Song A', artistName: 'Polo G' });
+    library.libraryStore.set((s) => ({
+      ...s,
+      snapshot: { ...s.snapshot, tracks: [...s.snapshot.tracks, full] },
+    }));
+    const hub = useFakeHub();
+    const win = fakeWindow();
+    await act(() => playSample(songs[0]!, songs));
+    renderWithI18n(<FloatPanel win={win} />);
+    const body = win.document.body;
+    await act(async () => {
+      body.querySelector<HTMLButtonElement>('button[aria-label^="Add Song A"]')!.click();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(hub.created).toHaveLength(1));
+    act(() =>
+      hub.emit({
+        type: 'ready',
+        request: request({ title: 'Song A', artist: 'Polo G', status: 'ready' }),
+      }),
+    );
+    await waitFor(() => expect(fake.player.snapshot.status).toBe('playing'));
+    expect(sampleStore.get().song).toBeNull();
+
+    act(() => body.querySelector<HTMLButtonElement>('button[aria-label="Next"]')!.click());
+    expect(sampleStore.get().song?.id).toBe('dz:track:B');
     expect(within(body).getByText('Song B')).toBeTruthy();
     actual.setHubForTests(null);
   });
