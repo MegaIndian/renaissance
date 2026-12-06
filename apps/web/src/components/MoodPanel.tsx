@@ -27,8 +27,8 @@ import { focusRing } from './focus';
 
 /**
  * The session mood: what this listening session seems to want (from likes, skips and chips), a switch
- * that keeps songs like it playing next, "More like this" for the song on now, and genre and decade
- * chips to say the mood outright.
+ * that keeps songs like it playing next, "More like this" for the song on now, and mood, genre and
+ * era chips to say the mood outright.
  */
 export function MoodPanel({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();

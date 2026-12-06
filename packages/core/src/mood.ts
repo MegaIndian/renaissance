@@ -6,7 +6,8 @@
  * - a song liked (+4), played through (+1.5), or picked as "the vibe" (+5) pulls toward its artist, genres,
  *   decade and album;
  * - a song skipped early (-2.5) pushes away from them;
- * - mood chips the user taps (a genre or a decade) pull hard toward that genre or decade.
+ * - chips the user taps (a mood word, a genre or a decade) pull hard toward it; the hub's mood words
+ *   and energy for each song (F77) count when it has them.
  *
  * Every library song is scored against that, plus a boost for songs the server's own instant mix (Jellyfin
  * InstantMix) put next to a liked or chosen song. Nothing here needs the hub or the network; the web layer
