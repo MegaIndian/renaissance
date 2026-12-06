@@ -468,7 +468,9 @@ describe('GET /events', () => {
 
   it("pushes the caller's request changes and pings, by header or ?token=", async () => {
     const pending = readEvents(`${base}/events`, auth('tok-mom'), 3);
-    await new Promise((r) => setTimeout(r, 20));
+    // Wait until the stream is listening (a fixed wait missed the request on a slow CI machine).
+    for (let i = 0; built.app.hub.bus.size() === 0 && i < 200; i++)
+      await new Promise((r) => setTimeout(r, 10));
     const created = await built.app.inject({
       method: 'POST',
       url: '/requests',
