@@ -67,7 +67,7 @@ function fakeDeezer(over: Partial<Record<keyof DeezerClient, unknown>> = {}) {
   const client = {
     searchTrack: async (who: string, title: string) => {
       calls.push(`track ${who} ${title}`);
-      return seedTracks.filter((t) => t.title === title && t.artist.name === who);
+      return seedTracks.filter((t) => title.startsWith(t.title) && t.artist.name === who);
     },
     radio: async (id: number) => (calls.push(`radio ${id}`), radio[id] ?? []),
     albums: async (id: number) => albums[id] ?? [],
@@ -88,7 +88,7 @@ const NOW = Date.parse('2026-12-05T12:00:00Z');
 const seeds = [
   { title: 'Calling My Phone', artist: 'Lil Tjay feat. 6LACK' },
   { title: 'Not Every Day', artist: 'Lil Tjay' }, // same artist: one mix per artist
-  { title: 'Drowning', artist: 'A Boogie Wit da Hoodie' },
+  { title: 'Drowning (feat. Kodak Black)', artist: 'A Boogie Wit da Hoodie' },
 ];
 const have = [songKey('F.N', 'Lil Tjay'), songKey('Drowning', 'A Boogie Wit da Hoodie')];
 
