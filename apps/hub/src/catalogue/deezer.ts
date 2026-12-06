@@ -91,7 +91,26 @@ export function deezerClient(
   const field = (name: string, value: string): string =>
     `${name}:"${value.replace(/"/g, '').trim()}"`;
 
+  /** One track, or undefined when Deezer failed or does not know it. */
+  async function track(id: number): Promise<DeezerTrack | undefined> {
+    const url = `${base}/track/${id}`;
+    try {
+      const res = await limiter.schedule(
+        () =>
+          httpJson<DeezerTrack & { error?: unknown }>('deezer', url, { timeoutMs: 6_000 }, doFetch),
+        { key: url },
+      );
+      if (!res.body || res.body.error || typeof res.body.id !== 'number') return undefined;
+      return res.body;
+    } catch (error) {
+      if (error instanceof LimiterBusyError) throw error;
+      return undefined;
+    }
+  }
+
   return {
+    /** One track by its Deezer id: a fresh preview link (Deezer's expire 15 minutes after issue). */
+    track,
     search: (q: string, limit = 15, who: Omit<ScheduleOptions, 'key'> = {}) =>
       list<DeezerTrack>('search', q, limit, who),
     /** `artist:"adele" track:"rolling in the deep"`: the song by that artist, when the plain search listed others. */

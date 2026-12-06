@@ -11,6 +11,8 @@ import { discoverJobs } from './discover/jobs.js';
 import { discoverService } from './discover/service.js';
 import type { DiscoverService } from './discover/service.js';
 import { discoverRoutes } from './routes/discover.js';
+import { logRoutes } from './routes/log.js';
+import { previewRoutes } from './routes/preview.js';
 import { musicBrainzClient } from './catalogue/musicbrainz.js';
 import type { MusicBrainzClient } from './catalogue/musicbrainz.js';
 import { catalogueService } from './catalogue/service.js';
@@ -35,6 +37,7 @@ import { HttpError } from './http.js';
 import type { Fetch } from './http.js';
 import { jellyfinLibrary } from './jellyfin/library.js';
 import type { JellyfinLibrary } from './jellyfin/library.js';
+import { teeLogger } from './log.js';
 import type { Logger } from './log.js';
 import { createRequestService } from './requests/service.js';
 import { askRoutes } from './routes/ask.js';
@@ -97,23 +100,43 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     // the rest (production AK).
     forceCloseConnections: true,
   });
-  const log: Logger = app.log;
+  const stores = options.stores ?? createStores(config.databasePath);
+  // Warnings and errors also go to the error log, read in the player's Settings.
+  const log: Logger = teeLogger(app.log, (level, obj, msg) =>
+    stores.errors.add({
+      source: 'hub',
+      level,
+      kind: typeof obj.kind === 'string' ? obj.kind : 'hub',
+      message: msg,
+      detail: scrubDetail(obj),
+    }),
+  );
   const doFetch = options.fetch ?? fetch;
   // An upstream failure a route did not catch is a hub-side 502 that names the service and
   // nothing else: Fastify's default would answer with Jellyfin's or Lidarr's own status and
   // message, so a revoked token read as the hub's 401 and a path leaked (production AI).
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
-      request.log.error(
-        { service: error.service, status: error.status, url: request.url.split('?')[0] },
+      log.error(
+        {
+          kind: 'upstream',
+          service: error.service,
+          status: error.status,
+          url: request.url.split('?')[0],
+        },
         'upstream call failed inside a route',
       );
       return reply.code(502).send({ error: 'upstream_error', service: error.service });
     }
+    const status = (error as { statusCode?: number }).statusCode ?? 500;
+    if (status >= 500)
+      log.error(
+        { kind: 'route', status, url: request.url.split('?')[0], error: (error as Error).message },
+        'a route failed',
+      );
     return reply.send(error);
   });
 
-  const stores = options.stores ?? createStores(config.databasePath);
   const bus = createEventBus();
   const authenticator =
     options.authenticator ??
@@ -271,6 +294,8 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
           void jobs.prefetch(profile, answer).catch(() => undefined);
       },
     });
+  await previewRoutes(app, { deezer: options.deezer ?? deezer, log });
+  await logRoutes(app, { authenticator, errors: stores.errors, log });
   await discoverRoutes(app, {
     authenticator,
     discover,
@@ -359,4 +384,23 @@ export async function buildDegradedApp(options: {
     return { error: 'storage_error', message: 'The hub cannot use its database; see /health' };
   });
   return app;
+}
+
+/** A log line's fields for the error log: plain values only, never a token, key or password. */
+function scrubDetail(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (key === 'kind' || /token|key|password|secret|authorization/i.test(key)) continue;
+    if (value instanceof Error) out[key] = value.message;
+    else if (value === null || ['string', 'number', 'boolean'].includes(typeof value))
+      out[key] = value;
+    else {
+      try {
+        out[key] = JSON.parse(JSON.stringify(value)) as unknown;
+      } catch {
+        /* left out */
+      }
+    }
+  }
+  return out;
 }

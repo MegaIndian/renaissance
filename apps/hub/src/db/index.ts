@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import { cacheStore } from './cache.js';
 import { openDatabase } from './database.js';
+import { errorLog } from './errors.js';
 import { hiddenItems } from '../discover/hidden.js';
 import { profileStore } from './profiles.js';
 import { requestStore } from './requests.js';
@@ -17,6 +18,8 @@ export interface Stores {
   cache: ReturnType<typeof cacheStore>;
   /** Artists turned down on Discover (F88). */
   hidden: ReturnType<typeof hiddenItems>;
+  /** Problems the player reported and the hub's own warnings and errors. */
+  errors: ReturnType<typeof errorLog>;
   close(): void;
 }
 
@@ -28,6 +31,7 @@ export function createStores(path: string): Stores {
     requests: requestStore(db),
     cache: cacheStore(db),
     hidden: hiddenItems(db),
+    errors: errorLog(db),
     close: () => db.close(),
   };
 }

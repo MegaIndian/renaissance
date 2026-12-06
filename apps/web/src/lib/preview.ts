@@ -9,6 +9,8 @@
 import { createStore } from '@renaissance/core';
 import type { CatalogueSong } from '@renaissance/core';
 
+import { plainUrl, reportError } from './errors';
+
 export interface SampleState {
   /** The song whose sample is loaded; null when none is. */
   song: CatalogueSong | null;
@@ -43,6 +45,36 @@ export function onPreviewStart(fn: () => void): () => void {
 export function stopPreview(): void {
   current?.stop();
   if (sampleStore.get().song) sampleStore.set(idle);
+}
+
+let hubBase: string | null = null;
+
+/** hub.ts hands over the hub's address once signed in: fresh preview links come from it. */
+export function setPreviewHub(url: string | null): void {
+  hubBase = url;
+}
+
+/** When a Deezer preview link stops working (`hdnea=exp=<seconds>`), in ms; undefined if it does not say. */
+export function previewExpiry(url: string): number | undefined {
+  const match = /exp=(\d{9,})/.exec(url);
+  return match ? Number(match[1]) * 1000 : undefined;
+}
+
+function hubPreview(song: CatalogueSong): string | null {
+  const id = /^dz:track:(\d+)$/.exec(song.id)?.[1];
+  return id && hubBase ? `${hubBase}/preview/${id}` : null;
+}
+
+/**
+ * The link to play for a song's sample. Deezer's links expire 15 minutes after they are issued,
+ * and Discover and search answers are kept for hours, so a link with under a minute left (or
+ * already gone) is swapped for the hub's `/preview/<id>`, which redirects to a fresh one.
+ */
+export function previewUrl(song: CatalogueSong, now = Date.now()): string | undefined {
+  if (!song.preview) return undefined;
+  const expiry = previewExpiry(song.preview);
+  if (expiry !== undefined && expiry - now < 60_000) return hubPreview(song) ?? song.preview;
+  return song.preview;
 }
 
 function playable(list: readonly CatalogueSong[]): CatalogueSong[] {
@@ -99,9 +131,33 @@ export function startPreview(
   };
   return audio.play().then(
     () => true,
-    () => {
+    (error: unknown) => {
+      // Another sample took over, or a pause came before the sound: nothing failed.
+      if (!mine() || (error instanceof DOMException && error.name === 'AbortError')) return true;
+      const wasMine = true;
       stop();
       if (!current) sampleStore.set(idle);
+      // A link that died anyway (Deezer cut it early, a clock off by minutes): once more through
+      // the hub's fresh link before giving up.
+      const song = meta?.song;
+      const retry = song && wasMine ? hubPreview(song) : null;
+      if (
+        retry &&
+        retry !== src &&
+        !(error instanceof DOMException && error.name === 'NotAllowedError')
+      )
+        return startPreview(retry, onStop, meta);
+      reportError(
+        'sample',
+        'a sample would not play',
+        {
+          song: song ? `${song.title} — ${song.artist}` : undefined,
+          id: song?.id,
+          url: plainUrl(src),
+          audio: audio.error ? `media error ${audio.error.code}` : undefined,
+        },
+        error,
+      );
       return false;
     },
   );
@@ -109,8 +165,9 @@ export function startPreview(
 
 /** Plays a song's sample with its list, so the bottom bar can pause it and move through the list. */
 export function playSample(song: CatalogueSong, list?: readonly CatalogueSong[]): Promise<boolean> {
-  if (!song.preview) return Promise.resolve(false);
-  return startPreview(song.preview, undefined, { song, list: list ?? [song] });
+  const src = previewUrl(song);
+  if (!src) return Promise.resolve(false);
+  return startPreview(src, undefined, { song, list: list ?? [song] });
 }
 
 /** Pause and resume from the bottom bar; a resume pauses the player like a fresh start. */

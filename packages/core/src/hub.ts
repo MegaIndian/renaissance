@@ -311,6 +311,42 @@ export const DiscoverHide = z.object({
 });
 export type DiscoverHide = z.infer<typeof DiscoverHide>;
 
+// Error log: problems the player and the hub hit, kept on the hub so they can be read later.
+
+/** One problem the player saw (a sample or song that would not play, a failed call, a crash). */
+export const ClientErrorEntry = z.object({
+  at: z.iso.datetime(),
+  /** What failed, short and stable: `sample`, `playback`, `request`, `crash`, `hub`. */
+  kind: z.string().min(1).max(40),
+  message: z.string().min(1).max(500),
+  /** Anything that helps: the song, the URL without its query, the browser's error name. */
+  detail: z.record(z.string(), z.unknown()).optional(),
+});
+export type ClientErrorEntry = z.infer<typeof ClientErrorEntry>;
+
+export const ClientErrorReport = z.object({
+  entries: z.array(ClientErrorEntry).min(1).max(25),
+  /** The page the player was on and its build, once per report. */
+  page: z.string().max(200).optional(),
+  build: z.string().max(80).optional(),
+  agent: z.string().max(300).optional(),
+});
+export type ClientErrorReport = z.infer<typeof ClientErrorReport>;
+
+/** A logged problem as the hub keeps it: from the player (`web`) or the hub itself (`hub`). */
+export const ErrorLogRow = z.object({
+  id: z.number().int(),
+  at: z.string(),
+  source: z.enum(['web', 'hub']),
+  level: z.enum(['warn', 'error']),
+  kind: z.string(),
+  message: z.string(),
+  /** The profile's name for player rows; absent for the hub's own. */
+  who: z.string().optional(),
+  detail: z.record(z.string(), z.unknown()).optional(),
+});
+export type ErrorLogRow = z.infer<typeof ErrorLogRow>;
+
 // Library hits (the hub's Jellyfin search)
 
 export const LibraryHit = z.object({
