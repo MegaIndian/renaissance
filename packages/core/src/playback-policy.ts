@@ -45,7 +45,8 @@ export function decidePlayback(
   const codecOk = codec !== undefined && settings.directPlayCodecs.includes(codec);
   // A song from a whole-library list may carry no bitrate until its details are fetched: a lossless
   // codec, or a container that can hold one (ALAC in m4a), is over any cap; a lossy one is within a
-  // cap of 320 kbps or more (the most a lossy file is made at) and over a lower one.
+  // cap of 320 kbps or more (the most an MP3 is made at; Vorbis, Opus and AAC can go a little
+  // higher, a small overshoot until the details arrive) and over a lower one.
   const bitrateOk =
     cap === 0 ||
     (track.bitrate === undefined

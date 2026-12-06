@@ -10,25 +10,27 @@ import { useStoreSlice, useStoreValue } from './useStore';
 export const TYPEAHEAD_DEBOUNCE_MS = 80;
 export const TYPEAHEAD_MIN_CHARS = 2;
 
-/** Words that say nothing about who an artist is. */
-const FILLER = new Set(['the', 'a', 'an', 'and', 'feat', 'ft', 'featuring', 'with', 'x', '&']);
-const artistWords = (artist: string) =>
-  normalize(artist)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w && !FILLER.has(w));
+/** Where a credit's main artist ends: "Taylor Swift feat. Ed Sheeran" is Taylor Swift's. */
+const FEATURING = /\s+(?:feat\.?|ft\.?|featuring|with|x|&|and)\s+|\s*[,;/]\s*/i;
+const LEADING_THE = /^(?:the|a|an)\s+/;
 
-/** The first telling word of either artist name is one of the other's words. */
+/** The main artist of a credit, normalized: no featured names, no leading "the". */
+function mainArtist(credit: string): string {
+  return normalize(credit.split(FEATURING)[0] ?? credit)
+    .replace(LEADING_THE, '')
+    .trim();
+}
+
+/** Same main artist: "The Weeknd" and "Weeknd feat. Daft Punk", never "Eagles" and "Eagles Tribute Band". */
 function sameArtist(a: string, b: string): boolean {
-  const aw = artistWords(a);
-  const bw = artistWords(b);
-  if (!aw.length || !bw.length) return normalize(a) === normalize(b);
-  return bw.includes(aw[0]!) || aw.includes(bw[0]!);
+  const ma = mainArtist(a);
+  return !!ma && ma === mainArtist(b);
 }
 
 /**
  * Marks the rows already in the library from this browser's own copy of it (speed pass,
  * 2026-12-05): the hub then skips its Jellyfin lookups, which were most of a cached answer's time.
- * A song is the library's when the titles match and the artists share their first telling word.
+ * A song is the library's when the titles match and the main artists are the same.
  */
 export function markLibrary(answer: CatalogueSearch, index: LibraryIndex): CatalogueSearch {
   const songs = answer.songs.map((song) => {

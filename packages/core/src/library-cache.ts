@@ -250,6 +250,8 @@ async function allPages<T>(
 /** A song without stream details takes them from its cached copy, when that has them. */
 export function keepDetails(cached: Track | undefined, fresh: Track): Track {
   if (!cached || fresh.bitrate !== undefined || cached.bitrate === undefined) return fresh;
+  // A file replaced by another format is not the cached one any more.
+  if (cached.container && fresh.container && cached.container !== fresh.container) return fresh;
   return {
     ...fresh,
     ...(cached.codec !== undefined ? { codec: cached.codec } : {}),
@@ -361,11 +363,12 @@ export async function syncLibrary(
   checkCancelled(signal, 'sync');
   // Played, hearted or edited songs come without their stream details (see ItemQuery.details):
   // the cached copy's details are kept.
-  const cachedById = new Map(
-    valid(TrackSchema, await store.read('track')).map((t) => [t.id, t] as const),
-  );
+  const cachedTracks = valid(TrackSchema, await store.read('track'));
+  const cachedById = new Map(cachedTracks.map((t) => [t.id, t] as const));
+  // A new song can come back in the edited page too, without details: the copy with details wins.
+  const withDetails = new Map(newTracks.map((t) => [t.id, t] as const));
   const trackUpdates = dedupe([...newTracks, ...changedUserData, ...editedTracks.items]).map((t) =>
-    keepDetails(cachedById.get(t.id), t),
+    keepDetails(withDetails.get(t.id) ?? cachedById.get(t.id), t),
   );
   const albumUpdates = dedupe([...newAlbums, ...editedAlbums.items]);
   watermark.see(trackUpdates);
@@ -414,7 +417,10 @@ export async function syncLibrary(
 
   const newMeta = finish();
   await store.writeMeta(newMeta);
-  tracks ??= await store.read('track');
+  // Nothing removed or fetched: the songs read above with this delta's updates on top.
+  tracks ??= trackUpdates.length
+    ? [...new Map([...cachedTracks, ...trackUpdates].map((t) => [t.id, t])).values()]
+    : cachedTracks;
   albums ??= await store.read('album');
   return {
     mode: 'delta',

@@ -97,8 +97,9 @@ export interface ItemQuery {
   /** Items the server saw as new or changed after this ISO datetime, for the delta refresh (F14). */
   addedAfter?: string;
   /**
-   * Songs with their stream details (codec, bitrate, sample rate). Jellyfin reads them per song, so
-   * a whole-library list leaves them out unless asked; small lists and one song carry them.
+   * `library.tracks` only: the songs with their stream details (codec, bitrate, sample rate).
+   * Jellyfin reads them per song, so the whole-library list leaves them out unless asked; every
+   * other song list, and one song, always carries them (ADR 0014).
    */
   details?: boolean;
 }

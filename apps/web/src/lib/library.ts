@@ -266,7 +266,8 @@ export function refreshLibrary(options: { full?: boolean } = {}): Promise<void> 
       setSnapshot(snapshot);
       patchSync({ status: 'idle', progress: null, mode: result.mode });
       void fetchMissed(current);
-      if (result.mode === 'full' && snapshot.tracks.some((t) => t.bitrate === undefined))
+      // Songs still without stream details (after a full sync, or a pass cut short): fill them in.
+      if (snapshot.tracks.some((t) => t.bitrate === undefined && !detailsChecked.has(t.id)))
         void fetchDetails(current);
     })
     .catch((error: unknown) => {
@@ -295,26 +296,31 @@ export function refreshLibrary(options: { full?: boolean } = {}): Promise<void> 
 
 /** Songs asked for with stream details per request while the details are filled in. */
 const DETAILS_PAGE = 200;
-let fetchingDetails = false;
+/** The session whose details are being filled in, so a second sync does not start a second pass. */
+let fillingDetailsFor: object | null = null;
+/** Songs a pass looked at this session: one Jellyfin lists no bitrate for is not asked again and again. */
+const detailsChecked = new Set<string>();
 
 /**
- * A full sync lists the songs without their stream details (codec, bitrate, sample rate), which
- * Jellyfin reads per song (speed pass, 2026-12-05): they are filled in afterwards, a page at a time,
- * in the background. The playback policy treats a song without them carefully meanwhile.
+ * The whole-library song list comes without stream details (codec, bitrate, sample rate), which
+ * Jellyfin reads per song (speed pass, 2026-12-05, ADR 0014): they are filled in afterwards in the
+ * background, each page saved as it arrives, so a pass cut short resumes after the next sync. The
+ * playback policy treats a song without them carefully meanwhile.
  */
 async function fetchDetails(current: NonNullable<typeof active>): Promise<void> {
-  if (fetchingDetails) return;
-  fetchingDetails = true;
+  if (fillingDetailsFor === current) return;
+  fillingDetailsFor = current;
   try {
     const library = current.adapter.library(current.session);
-    const details = new Map<string, Pick<Track, 'codec' | 'bitrate' | 'sampleRate'>>();
     for (let start = 0; ; start += DETAILS_PAGE) {
       if (active !== current) return;
       const page = await library.tracks(
         { start, limit: DETAILS_PAGE, signal: current.abort.signal },
         { sort: 'dateAdded', order: 'desc', details: true },
       );
+      const details = new Map<string, Pick<Track, 'codec' | 'bitrate' | 'sampleRate'>>();
       for (const t of page.items) {
+        detailsChecked.add(t.id);
         if (t.bitrate !== undefined)
           details.set(t.id, {
             bitrate: t.bitrate,
@@ -322,21 +328,32 @@ async function fetchDetails(current: NonNullable<typeof active>): Promise<void> 
             ...(t.sampleRate !== undefined ? { sampleRate: t.sampleRate } : {}),
           });
       }
+      if (active !== current) return;
+      if (details.size) {
+        patchItems(
+          'track',
+          (item) => {
+            const d = details.get(item.id);
+            return d && (item as Track).bitrate === undefined
+              ? ({ ...item, ...d } as CacheItem)
+              : item;
+          },
+          { broadcast: false },
+        );
+      }
+      // Nothing left without details: done before the end of the list.
+      if (
+        !libraryStore
+          .get()
+          .snapshot.tracks.some((t) => t.bitrate === undefined && !detailsChecked.has(t.id))
+      )
+        break;
       if (page.items.length < DETAILS_PAGE || start + page.items.length >= page.total) break;
     }
-    if (active !== current || !details.size) return;
-    patchItems(
-      'track',
-      (item) => {
-        const d = details.get(item.id);
-        return d && (item as Track).bitrate === undefined ? ({ ...item, ...d } as CacheItem) : item;
-      },
-      { broadcast: false },
-    );
   } catch (error) {
-    debug('stream details fetch failed; the next full sync tries again', error);
+    debug('stream details fetch failed; the next sync resumes it', error);
   } finally {
-    fetchingDetails = false;
+    if (fillingDetailsFor === current) fillingDetailsFor = null;
   }
 }
 

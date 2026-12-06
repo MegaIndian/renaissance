@@ -226,6 +226,19 @@ describe('JellyfinAdapter calls', () => {
     expect(calls[0]?.body).toEqual({ Username: 'sahil', Pw: 'pw' });
   });
 
+  it('the whole-library song list leaves out media streams unless details are asked for; small lists keep them', async () => {
+    const empty = () => ({ Items: [], TotalRecordCount: 0 });
+    const { adapter, calls } = make({ 'GET /Items': empty });
+    const lib = adapter.library(session);
+    await lib.tracks({ start: 0, limit: 10 });
+    await lib.tracks({ start: 0, limit: 10 }, { details: true });
+    await lib.recentlyPlayed(12);
+    const fields = calls.map((c) => new URL(c.url).searchParams.get('Fields') ?? '');
+    expect(fields[0]).not.toContain('MediaStreams');
+    expect(fields[1]).toContain('MediaStreams');
+    expect(fields[2]).toContain('MediaStreams');
+  });
+
   it('surfaces a 401 as a ServerError with the status', async () => {
     const { adapter } = make({
       'POST /Users/AuthenticateByName': () => new Response('', { status: 401 }),
