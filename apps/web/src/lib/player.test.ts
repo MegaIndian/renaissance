@@ -8,6 +8,7 @@ import {
   forgetQueue,
   getPlayer,
   loadQueue,
+  loadVolume,
   resetPlayerForTests,
   saveQueue,
 } from './player';
@@ -104,6 +105,27 @@ describe('DomAudioPort', () => {
     });
     expect(port.takeOver('http://x/Audio/2/universal')).toBe(false);
     expect(a.src).toBe('http://x/Audio/1/universal');
+  });
+});
+
+describe('volume persistence', () => {
+  it('keeps the volume across a restart and ignores a bad saved value', () => {
+    localStorage.removeItem('renaissance.volume');
+    resetPlayerForTests();
+    try {
+      expect(getPlayer().snapshot.volume).toBe(1);
+      getPlayer().setVolume(0.35);
+      expect(localStorage.getItem('renaissance.volume')).toBe('0.35');
+      resetPlayerForTests(); // the page is opened again
+      expect(getPlayer().snapshot.volume).toBe(0.35);
+      localStorage.setItem('renaissance.volume', 'loud');
+      expect(loadVolume()).toBeNull();
+      localStorage.setItem('renaissance.volume', '0');
+      expect(loadVolume()).toBe(0);
+    } finally {
+      resetPlayerForTests();
+      localStorage.removeItem('renaissance.volume');
+    }
   });
 });
 

@@ -212,6 +212,28 @@ export class DomAudioPort implements AudioPort {
 }
 
 const QUEUE_KEY = 'renaissance.queue';
+const VOLUME_KEY = 'renaissance.volume';
+
+/** The volume last set on this browser, 0 to 1; `null` when none was saved or it does not parse. */
+export function loadVolume(): number | null {
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY);
+    if (raw === null || raw === '') return null;
+    const volume = Number(raw);
+    return Number.isFinite(volume) && volume >= 0 && volume <= 1 ? volume : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keep the volume for the next visit (a setting of this browser, like the speakers it plays on). */
+export function saveVolume(volume: number): void {
+  try {
+    localStorage.setItem(VOLUME_KEY, String(volume));
+  } catch (error) {
+    debug('volume save failed', error);
+  }
+}
 const POSITION_KEY = 'renaissance.position';
 
 /**
@@ -438,10 +460,23 @@ export function getPlayer(): Player {
     });
   });
   attachPersistence(created);
+  attachVolume(created);
   attachMediaSession(created);
   // The library's startup refresh waits while a song is loading (first-load pass, 2026-12-06).
   created.subscribe((snapshot) => noteSongStarting(snapshot.status === 'loading'));
   return created;
+}
+
+/** The volume comes back from the last visit and every change is kept. */
+function attachVolume(p: Player): void {
+  const saved = loadVolume();
+  if (saved !== null) p.setVolume(saved);
+  let last = p.snapshot.volume;
+  p.subscribe((snapshot) => {
+    if (snapshot.volume === last) return;
+    last = snapshot.volume;
+    saveVolume(last);
+  });
 }
 
 /** A save that fails is said once per page: the queue still works, it just lasts the session. */
