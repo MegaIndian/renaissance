@@ -109,7 +109,7 @@ describe('DomAudioPort', () => {
 });
 
 describe('volume persistence', () => {
-  it('keeps the volume across a restart and ignores a bad saved value', () => {
+  it('keeps the volume across a restart and ignores a bad or too-low saved value', () => {
     localStorage.removeItem('renaissance.volume');
     resetPlayerForTests();
     try {
@@ -118,13 +118,51 @@ describe('volume persistence', () => {
       expect(localStorage.getItem('renaissance.volume')).toBe('0.35');
       resetPlayerForTests(); // the page is opened again
       expect(getPlayer().snapshot.volume).toBe(0.35);
-      localStorage.setItem('renaissance.volume', 'loud');
-      expect(loadVolume()).toBeNull();
-      localStorage.setItem('renaissance.volume', '0');
-      expect(loadVolume()).toBe(0);
+      for (const bad of ['loud', ' ', '1.5', '-0.1', '0', '0.01']) {
+        localStorage.setItem('renaissance.volume', bad);
+        expect(loadVolume()).toBeNull();
+      }
+      // Muted, then reopened: back at full, since a phone has no slider to raise it.
+      resetPlayerForTests();
+      expect(getPlayer().snapshot.volume).toBe(1);
+      localStorage.setItem('renaissance.volume', '0.05');
+      expect(loadVolume()).toBe(0.05);
+      // A browser that refuses the write still changes the volume.
+      const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('full');
+      });
+      expect(() => getPlayer().setVolume(0.5)).not.toThrow();
+      expect(getPlayer().snapshot.volume).toBe(0.5);
+      spy.mockRestore();
     } finally {
       resetPlayerForTests();
       localStorage.removeItem('renaissance.volume');
+    }
+  });
+
+  it("restoring the volume at start leaves a signed-in user's saved queue alone", () => {
+    resetPlayerForTests();
+    localStorage.clear();
+    const before = sessionStore.get();
+    sessionStore.set({
+      status: 'signedIn',
+      session,
+      adapter: fakeAdapter().adapter,
+      vault: 'encrypted',
+      reason: null,
+    });
+    try {
+      saveQueue(session.userId, replace(emptyQueue, tracks, 2), 40);
+      localStorage.setItem('renaissance.volume', '0.4');
+      const player = getPlayer(); // the reload: the player is made before the queue is restored
+      expect(player.snapshot.volume).toBe(0.4);
+      const loaded = loadQueue(session.userId, lookup);
+      expect(loaded?.queue.items.map((t) => t.id)).toEqual(tracks.map((t) => t.id));
+      expect(loaded?.position).toBe(40);
+    } finally {
+      resetPlayerForTests();
+      sessionStore.set(before);
+      localStorage.clear();
     }
   });
 });

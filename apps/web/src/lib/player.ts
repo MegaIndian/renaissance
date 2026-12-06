@@ -212,15 +212,26 @@ export class DomAudioPort implements AudioPort {
 }
 
 const QUEUE_KEY = 'renaissance.queue';
+const POSITION_KEY = 'renaissance.position';
+
 const VOLUME_KEY = 'renaissance.volume';
 
-/** The volume last set on this browser, 0 to 1; `null` when none was saved or it does not parse. */
+/**
+ * Below this a saved volume is not brought back: phones and narrow windows show no volume slider, so
+ * a muted level carried into one would leave songs silent with no way to raise them in the app.
+ */
+const MIN_RESTORED_VOLUME = 0.05;
+
+/**
+ * The volume last set on this browser, 0.05 to 1; `null` when none was saved, it does not parse, or
+ * it is too low to bring back.
+ */
 export function loadVolume(): number | null {
   try {
     const raw = localStorage.getItem(VOLUME_KEY);
-    if (raw === null || raw === '') return null;
+    if (raw === null || raw.trim() === '') return null;
     const volume = Number(raw);
-    return Number.isFinite(volume) && volume >= 0 && volume <= 1 ? volume : null;
+    return Number.isFinite(volume) && volume >= MIN_RESTORED_VOLUME && volume <= 1 ? volume : null;
   } catch {
     return null;
   }
@@ -234,7 +245,6 @@ export function saveVolume(volume: number): void {
     debug('volume save failed', error);
   }
 }
-const POSITION_KEY = 'renaissance.position';
 
 /**
  * The persisted queue (F22): the id of the song behind each key, with the queue's keys and
@@ -440,6 +450,9 @@ export function getPlayer(): Player {
       reportError('report', 'Jellyfin did not take a play report', {}, error),
   });
   player = created;
+  // The saved volume goes on before anything listens: a change seen by the queue's saver before
+  // the queue is restored would write the empty queue over the saved one.
+  attachVolume(created);
   onPreviewStart(() => created.pause()); // a no-op unless a song is playing or loading
   // A song that would not play goes on the error log, once per song and reason.
   let lastError: string | null = null;
@@ -460,7 +473,6 @@ export function getPlayer(): Player {
     });
   });
   attachPersistence(created);
-  attachVolume(created);
   attachMediaSession(created);
   // The library's startup refresh waits while a song is loading (first-load pass, 2026-12-06).
   created.subscribe((snapshot) => noteSongStarting(snapshot.status === 'loading'));
@@ -490,8 +502,9 @@ function persist(userId: string, queue: QueueState, position: number): void {
 
 function attachPersistence(p: Player): void {
   let positionTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastQueue: QueueState | null = null;
-  let lastUserId: string | undefined;
+  // The queue the player starts with is not a change to save (it is empty until the restore).
+  let lastQueue: QueueState | null = p.snapshot.queue;
+  let lastUserId: string | undefined = sessionStore.get().session?.userId;
   const clearTimer = (): void => {
     if (positionTimer) clearTimeout(positionTimer);
     positionTimer = undefined;
