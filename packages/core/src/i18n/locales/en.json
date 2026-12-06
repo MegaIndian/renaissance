@@ -454,11 +454,32 @@
     "ready_one": "{{count}} song ready to play in full",
     "ready_other": "{{count}} songs ready to play in full",
     "fetching_one": "{{count}} more on its way",
-    "fetching_other": "{{count}} more on their way"
+    "fetching_other": "{{count}} more on their way",
+    "forMood": "For this mood",
+    "forMoodIntro": "Songs you don't have yet, like what you've liked and played this session."
   },
   "sample": {
     "bar": "Sample of {{title}}",
     "label": "Sample",
     "close": "Stop the sample"
+  },
+  "mood": {
+    "button": "Mood",
+    "on": "Mood on",
+    "title": "Your mood right now",
+    "empty": "Nothing yet. Heart or skip songs as you listen, tap More like this, or pick a genre below.",
+    "likeArtists": "like {{names}}",
+    "avoiding": "Steering away from {{names}}",
+    "counts": "This session: {{likes}} liked or picked · {{skips}} skipped",
+    "keepGoing": "Keep this vibe going",
+    "keepGoingHelp": "Songs from your library that fit play next, and change the moment you skip.",
+    "likeThis": "More like this song",
+    "likeThisSet": "Mood set from {{title}}",
+    "genres": "Genre",
+    "decades": "Era",
+    "decade": "{{decade}}s",
+    "play": "Play this mood",
+    "reset": "Start over",
+    "nothingFits": "Nothing in your library fits yet. Heart a song or pick a genre first."
   }
 }

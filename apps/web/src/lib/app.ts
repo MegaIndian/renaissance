@@ -61,6 +61,8 @@ export function startApp(queryClient: QueryClient): void {
   followOtherTabs();
   // The hub follows the session: its client is built from the signed-in Jellyfin token (F61).
   startHub(i18n.t.bind(i18n));
+  // The session mood follows the player and reloads per user; its own chunk, off the first paint.
+  void import('./mood').then((m) => m.startMood());
   const language = settingsStore.get().language;
   if (language) void setLanguage(language);
   void restoreSession();

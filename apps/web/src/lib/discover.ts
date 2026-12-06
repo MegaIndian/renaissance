@@ -10,6 +10,7 @@ import type { TFunction } from 'i18next';
 
 import { hubStore, requestsStore } from './hub';
 import { libraryStore } from './library';
+import { moodArtistKey, moodAvoidArtists, moodSeeds, moodStore } from './mood';
 import { toast } from './toast';
 
 export interface DiscoverState {
@@ -116,8 +117,63 @@ export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promis
   }
 }
 
+/**
+ * "For this mood": the same Discover call, seeded with the songs this listening session liked, chose
+ * and played through instead of the all-time favourites. Songs by artists the session keeps skipping
+ * are left out. Asked again only when the seeds change.
+ */
+export interface MoodDiscoverState {
+  status: 'idle' | 'loading' | 'ready' | 'failed';
+  seedKey: string;
+  picks: DiscoverPick[];
+}
+
+export const moodDiscoverStore = createStore<MoodDiscoverState>({
+  status: 'idle',
+  seedKey: '',
+  picks: [],
+});
+
+export function loadMoodDiscover(): Promise<void> {
+  const { client } = hubStore.get();
+  if (!client) return Promise.resolve();
+  const library = libraryStore.get().snapshot.tracks;
+  const { session } = moodStore.get();
+  const seeds = moodSeeds(session, library, 8);
+  const seedKey = seeds.map((t) => t.id).join(',');
+  const state = moodDiscoverStore.get();
+  if (!seeds.length) {
+    moodDiscoverStore.set({ status: 'idle', seedKey: '', picks: [] });
+    return Promise.resolve();
+  }
+  if (seedKey === state.seedKey && state.status !== 'failed') return Promise.resolve();
+  const { have } = discoverSeeds(library, requestsStore.get().values());
+  const avoid = moodAvoidArtists(session);
+  moodDiscoverStore.set({ status: 'loading', seedKey, picks: state.picks });
+  return client
+    .discover({
+      songs: seeds.map((t) => ({
+        title: t.title,
+        artist: t.artistName || t.albumArtistName || '',
+      })),
+      have,
+    })
+    .then((data) => {
+      if (moodDiscoverStore.get().seedKey !== seedKey) return;
+      const picks = data.songs.filter(
+        (p) => !avoid.has(moodArtistKey({ artistName: p.song.artist })),
+      );
+      moodDiscoverStore.set({ status: 'ready', seedKey, picks });
+    })
+    .catch(() => {
+      if (moodDiscoverStore.get().seedKey === seedKey)
+        moodDiscoverStore.set((s) => ({ ...s, status: 'failed' }));
+    });
+}
+
 /** Tests: back to nothing loaded. */
 export function resetDiscoverForTests(): void {
   inFlight = null;
   discoverStore.set({ status: 'idle', data: null });
+  moodDiscoverStore.set({ status: 'idle', seedKey: '', picks: [] });
 }

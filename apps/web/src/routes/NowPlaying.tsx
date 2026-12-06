@@ -1,3 +1,4 @@
+import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
@@ -6,11 +7,17 @@ import { titleOf } from '../lib/names';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from '../components/Artwork';
 import { EmptyState } from '../components/EmptyState';
+import { moodStore } from '../lib/mood';
+import { useStoreValue } from '../lib/useStore';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
 import { PlaybackDetails, Scrubber, TransportControls } from '../components/PlayerControls';
 import { TrackMenu } from '../components/TrackMenu';
 import { focusRing } from '../components/focus';
+
+const MoodPanel = lazy(() =>
+  import('../components/MoodPanel').then((m) => ({ default: m.MoodPanel })),
+);
 
 /**
  * Now playing (F24): lifted art, title, artist, scrubber, transport with shuffle and repeat, the
@@ -26,6 +33,8 @@ export function NowPlaying() {
   const mode = useMode();
   const track = useCurrentTrack();
   const { status, error } = usePlayer();
+  const mood = useStoreValue(moodStore);
+  const [moodOpen, setMoodOpen] = useState(false);
   if (!track) {
     return (
       <div className="mx-auto flex max-w-md flex-col gap-4">
@@ -104,6 +113,17 @@ export function NowPlaying() {
               <span className="text-caption">{t('player.lyricsLater')}</span>
             ) : null}
           </button>
+          <button
+            type="button"
+            onClick={() => setMoodOpen(true)}
+            aria-pressed={mood.keepGoing}
+            className={`flex min-h-6 min-w-6 flex-col items-center gap-1 rounded-sm px-2 py-1 text-caption ${
+              mood.keepGoing ? 'text-primary' : 'text-foreground'
+            } ${focusRing}`}
+          >
+            <Icon name="mood" className="size-5" />
+            <span>{mood.keepGoing ? t('mood.on') : t('mood.button')}</span>
+          </button>
           <Link
             to="/queue"
             className={`flex min-h-6 min-w-6 flex-col items-center gap-1 rounded-sm px-2 py-1 text-caption text-foreground ${focusRing}`}
@@ -126,6 +146,11 @@ export function NowPlaying() {
           </button>
         </div>
       </div>
+      {moodOpen ? (
+        <Suspense fallback={null}>
+          <MoodPanel onClose={() => setMoodOpen(false)} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
