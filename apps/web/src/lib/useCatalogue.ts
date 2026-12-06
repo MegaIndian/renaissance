@@ -6,7 +6,7 @@ import { hubAnswered, hubStore, lateCatalogueStore } from './hub';
 import { useStoreValue } from './useStore';
 
 /** How long the typing must pause before the catalogue is asked (F61: rows in under 300 ms). */
-export const TYPEAHEAD_DEBOUNCE_MS = 150;
+export const TYPEAHEAD_DEBOUNCE_MS = 80;
 export const TYPEAHEAD_MIN_CHARS = 2;
 
 /** The same words whatever the case, accents and spacing: "Halo  Beyoncé" and "halo beyonce". */

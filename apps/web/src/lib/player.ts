@@ -25,6 +25,12 @@ export class DomAudioPort implements AudioPort {
   private listeners = new Set<(event: AudioEvent) => void>();
   private pendingSeek: number | null = null;
   private preloadedUrl: string | null = null;
+  /**
+   * The next track waits until this one is playing (speed pass, 2026-12-05): started together, the
+   * two downloads split the bandwidth and the song tapped took up to twice as long to start.
+   */
+  private deferredPreload: string | null = null;
+  private currentPlaying = false;
 
   constructor(create: () => HTMLAudioElement = () => new Audio()) {
     this.slots = [create(), create()];
@@ -54,7 +60,11 @@ export class DomAudioPort implements AudioPort {
       this.emit({ type: 'time', position: this.el.currentTime, duration: this.el.duration || 0 }),
     durationchange: () =>
       this.emit({ type: 'time', position: this.el.currentTime, duration: this.el.duration || 0 }),
-    playing: () => this.emit({ type: 'playing' }),
+    playing: () => {
+      this.currentPlaying = true;
+      this.flushPreload();
+      this.emit({ type: 'playing' });
+    },
     pause: () => {
       if (!this.el.ended) this.emit({ type: 'paused' });
     },
@@ -99,6 +109,7 @@ export class DomAudioPort implements AudioPort {
   }
 
   load(url: string, position = 0): void {
+    this.currentPlaying = false;
     this.pendingSeek = position > 0 ? position : null;
     this.el.preload = 'auto';
     this.el.src = url;
@@ -126,6 +137,21 @@ export class DomAudioPort implements AudioPort {
 
   preload(url: string | null): void {
     this.preloadedUrl = url;
+    this.deferredPreload = null;
+    if (url && !this.currentPlaying && this.spare.src !== url) {
+      this.deferredPreload = url;
+      return;
+    }
+    this.applyPreload(url);
+  }
+
+  private flushPreload(): void {
+    const url = this.deferredPreload;
+    this.deferredPreload = null;
+    if (url && url === this.preloadedUrl) this.applyPreload(url);
+  }
+
+  private applyPreload(url: string | null): void {
     if (url) {
       if (this.spare.src !== url) {
         this.spare.preload = 'auto';
@@ -148,6 +174,9 @@ export class DomAudioPort implements AudioPort {
     old.removeAttribute('src');
     this.current = 1 - this.current;
     this.attach(this.el);
+    // The adopted element is buffered already; the track after it waits for its 'playing' too.
+    this.currentPlaying = false;
+    this.deferredPreload = null;
     this.preloadedUrl = null;
     this.pendingSeek = null;
     return true;
