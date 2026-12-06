@@ -43,6 +43,8 @@ export interface Want {
   artist: string;
   /** Catalogue duration in seconds, when known. */
   duration?: number;
+  /** The release the song is on; its words in a file name are expected, not foreign. */
+  album?: string;
   policy: RulePolicy;
 }
 
@@ -65,6 +67,54 @@ export const URL_USERNAME_PENALTY = 40;
 
 export const DURATION_TOLERANCE_S = 3;
 export const DURATION_REJECT_S = 10;
+
+/**
+ * Words a file name may carry beside the title, artist and album without being another song:
+ * track and disc labels, format and source tags, and the small words every language joins with.
+ */
+const NAME_FILLER = new Set(
+  'a an the and of feat ft featuring prod original mix version album single official audio track disc cd hq hd web flac mp3 m4a aac wav kbps khz bit lossless remaster remastered deluxe edition bonus'.split(
+    ' ',
+  ),
+);
+
+/** More words than this outside the title, artist and album: the file is another song. */
+export const FOREIGN_WORDS_MAX = 3;
+
+/**
+ * Words in a file name that belong to neither the song, its artists nor its release: "Bernard
+ * Herrmann - Citizen Kane - Passage of Time" holds six for TIME by Citizen, "Next Time You See Me"
+ * four for Time. A featured artists' clause, track numbers and single letters do not count.
+ */
+export function foreignWords(
+  base: string,
+  want: Pick<Want, 'title' | 'artist' | 'album'>,
+): string[] {
+  const known = new Set([
+    ...tokens(want.title),
+    ...tokens(want.artist),
+    ...(want.album ? tokens(want.album) : []),
+  ]);
+  const name = base
+    .replace(/[([]\s*(?:feat|ft|featuring|with|prod)\b[^)\]]*[)\]]/gi, ' ')
+    .replace(/\b(?:feat|ft|featuring)\b\.?.*$/i, ' ');
+  return tokens(name).filter(
+    (t) =>
+      t.length > 1 &&
+      !known.has(t) &&
+      !NAME_FILLER.has(t) &&
+      !/^\d+$/.test(t) &&
+      !VERSION_WORD.test(t),
+  );
+}
+
+/** Version words are judged by the rules below, not as foreign words. */
+const VERSION_WORD = new RegExp(
+  `^(?:${Object.values(VERSION_TOKENS)
+    .map((re) => re.source.replace(/\\b/g, ''))
+    .join('|')})$`,
+  'i',
+);
 
 export function baseName(filename: string): string {
   const parts = filename.split(/[\\/]/);
@@ -98,6 +148,16 @@ export function score(c: Candidate, want: Want): { scored?: Scored; excluded?: s
   if (titleOverlap < 0.5) return { excluded: 'title not in file name' };
   s += Math.round(titleOverlap * 15);
   reasons.push(`title ${Math.round(titleOverlap * 100)}% in name`);
+
+  // A short title is in many other songs' names ("Time"): the rest of the name must be this song's.
+  const artistInPath = tokenOverlap(want.artist, path) >= 0.5;
+  const foreign = foreignWords(base, want);
+  if (foreign.length > FOREIGN_WORDS_MAX || (!artistInPath && foreign.length > 0))
+    return { excluded: `another song (${foreign.slice(0, 4).join(' ')})` };
+  if (foreign.length > 0) {
+    s -= 5 * foreign.length;
+    reasons.push(`${foreign.length} other word${foreign.length === 1 ? '' : 's'} in name`);
+  }
 
   const titleTokens = new Set(tokens(want.title));
   const folder = parentName(path).replace(/[_-]/g, ' ');
@@ -171,7 +231,7 @@ export function score(c: Candidate, want: Want): { scored?: Scored; excluded?: s
     reasons.push('slow');
   }
 
-  if (tokenOverlap(want.artist, path) >= 0.5) {
+  if (artistInPath) {
     s += 10;
     reasons.push('artist in path');
   }

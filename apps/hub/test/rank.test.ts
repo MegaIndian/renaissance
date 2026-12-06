@@ -184,8 +184,54 @@ describe('dj folders and remixes', () => {
     const r = score(pack, want).scored!;
     expect(r.reasons).toContain('remix in name');
     expect(r.reasons).toContain('dj folder');
-    expect(r.score).toBe(15 + 40 + 20 + 15 + 10 + 10 - 45 - 25);
+    expect(r.reasons).toContain('2 other words in name'); // 4b, netgate
+    expect(r.score).toBe(15 + 40 + 20 + 15 + 10 + 10 - 45 - 25 - 10);
     const plain = score({ ...base, extension: 'mp3', bitRate: 320 }, want).scored!;
     expect(plain.score).toBeGreaterThan(r.score + 60);
+  });
+});
+
+describe('another song with the same word in its name', () => {
+  const short = { title: 'TIME', artist: 'Citizen', duration: 200, policy: emptyPolicy() };
+  const file = (filename: string) => ({ ...base, filename, length: 200 });
+
+  it('turns down a film score that shares the title word and the artist word', () => {
+    const r = score(
+      file('Larsenv\\Bernard Herrmann - Citizen Kane - 08 - Xanadu Theme Passage of Time.flac'),
+      short,
+    );
+    expect(r.excluded).toMatch(/^another song/);
+  });
+
+  it('turns down a name with other words when the artist is nowhere in the path', () => {
+    const want = { ...short, title: 'Time', artist: 'Soul Citizen' };
+    expect(score(file('x\\05 Next Time You See Me.flac'), want).excluded).toMatch(/^another song/);
+    expect(score(file('y\\PIU 2019\\Prime Time [604901049].m4a'), want).excluded).toMatch(
+      /^another song/,
+    );
+  });
+
+  it('keeps the song with its album, track number and featured artists in the name', () => {
+    const want = {
+      title: 'Starboy',
+      artist: 'The Weeknd',
+      album: 'Starboy',
+      duration: 230,
+      policy: emptyPolicy(),
+    };
+    const r = score(
+      { ...base, filename: 'm\\001-the_weeknd-starboy_(feat._daft_punk).flac', length: 230 },
+      want,
+    );
+    expect(r.scored?.reasons).not.toContainEqual(expect.stringMatching(/other word/));
+    const album = score(
+      {
+        ...base,
+        filename: 'm\\The Weeknd\\The Weeknd - Starboy (Deluxe) - 01 - Starboy.flac',
+        length: 230,
+      },
+      want,
+    );
+    expect(album.scored).toBeDefined();
   });
 });

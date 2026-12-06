@@ -23,7 +23,7 @@ import type { Stores } from '../db/index.js';
 import { lastRequestedAt } from '../db/requests.js';
 import type { RequestUpdate } from '../db/requests.js';
 import type { EventBus } from '../events/bus.js';
-import { isBusy, sleep as realSleep } from '../http.js';
+import { HttpError, isBusy, sleep as realSleep } from '../http.js';
 import type { JellyfinLibrary } from '../jellyfin/library.js';
 import type { Logger } from '../log.js';
 import { normalize, tokenOverlap, tokens } from '../text.js';
@@ -235,6 +235,9 @@ export function lookupTitle(title: string): string {
 export function reasonFor(error: unknown): string {
   if (error instanceof PipelineError) return error.reason;
   if (isBusy(error, 'musicbrainz')) return 'catalogue_busy';
+  // slskd refuses searches while it is not logged in to the Soulseek network.
+  if (error instanceof HttpError && error.service === 'slskd' && error.status === 409)
+    return 'soulseek_quiet';
   return 'error';
 }
 
@@ -856,6 +859,7 @@ export function createPipeline(deps: PipelineDeps) {
       policy,
     };
     if (resolved.duration !== undefined) want.duration = resolved.duration;
+    if (resolved.album) want.album = resolved.album;
     const queryInput: Parameters<typeof buildQueries>[0] = {
       title: name.title,
       artist: name.artist,
@@ -864,6 +868,7 @@ export function createPipeline(deps: PipelineDeps) {
     const queries = buildQueries(queryInput);
     let ranked: Scored[] = [];
     let excludedCount = 0;
+    let fileCount = 0;
     const tried: string[] = [];
     // Every wording is searched at once: the Soulseek server answers nothing for some artist names
     // (searches with "beyonce" time out empty, 2026-12-05), and one after another each dead wording
@@ -876,6 +881,7 @@ export function createPipeline(deps: PipelineDeps) {
       const responses = answer as Awaited<ReturnType<SlskdClient['search']>>;
       const candidates = toCandidates(responses);
       const result = rank(candidates, want);
+      fileCount += candidates.length;
       const summary = `"${query}": ${candidates.length} files, ${result.ranked.length} usable`;
       tried.push(summary);
       excludedCount += result.excluded.length;
@@ -885,6 +891,13 @@ export function createPipeline(deps: PipelineDeps) {
       }
       update(resolved.id, { status: 'finding', detail: summary });
     }
+    // Not one file for any wording, not even for the bare title: Soulseek is not answering (slskd
+    // stuck disconnected, 2026-12-05), not a song nobody has. The hub tries again shortly.
+    if (fileCount === 0)
+      throw new PipelineError(
+        'soulseek_quiet',
+        `Soulseek answered nothing for any search (${tried.join('; ')}); the downloader may be offline`,
+      );
     if (ranked.length === 0) {
       const reason = excludedCount > 0 ? 'no_candidates' : 'no_results';
       throw new PipelineError(reason, `Soulseek: ${tried.join('; ')}`);
@@ -1115,7 +1128,7 @@ export function createPipeline(deps: PipelineDeps) {
         // MusicBrainz over its share: the hub tries again itself, 10 s later, a few times,
         // before it asks a person to tap Retry (production AL). The row stays `finding` with the
         // reason in its detail; the minute tick re-enqueues it.
-        if (reason === 'catalogue_busy') {
+        if (reason === 'catalogue_busy' || reason === 'soulseek_quiet') {
           const tries = (busyTries.get(id) ?? 0) + 1;
           if (tries <= CATALOGUE_BUSY_RETRIES) {
             busyTries.set(id, tries);
@@ -1124,7 +1137,7 @@ export function createPipeline(deps: PipelineDeps) {
             try {
               return update(id, {
                 status: 'finding',
-                detail: `The music catalogue was busy (${detail}); trying again in a few seconds (${tries} of ${CATALOGUE_BUSY_RETRIES})`,
+                detail: `${reason === 'catalogue_busy' ? 'The music catalogue was busy' : 'Soulseek is not answering'} (${detail}); trying again in a few seconds (${tries} of ${CATALOGUE_BUSY_RETRIES})`,
               });
             } catch {
               busyTries.delete(id);

@@ -367,7 +367,9 @@ export function requestStatusText(request: MusicRequest, t: TFunction): string {
   if (request.status === 'failed')
     return request.reason === 'not_configured'
       ? t('catalogue.notConfigured')
-      : t('requests.failed');
+      : request.reason === 'soulseek_quiet'
+        ? t('requests.offline')
+        : t('requests.failed');
   return rowStatusText({ kind: 'onItsWay', request }, t);
 }
 

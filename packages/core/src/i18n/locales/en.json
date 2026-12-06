@@ -390,7 +390,8 @@
     "notListed": "Still being added to the library",
     "hubAway": "The hub is not answering, so requests can't be shown right now.",
     "count_one": "{{count}} request",
-    "count_other": "{{count}} requests"
+    "count_other": "{{count}} requests",
+    "offline": "Soulseek wasn't answering; try again in a few minutes"
   },
   "notFound": {
     "title": "There is no page at this address",

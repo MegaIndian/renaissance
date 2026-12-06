@@ -9,6 +9,7 @@ import {
   mapTrack,
   pickRelease,
 } from '../src/fetch/pipeline.js';
+import { CATALOGUE_BUSY_RETRIES } from '../src/fetch/pipeline.js';
 import type { PipelineDeps } from '../src/fetch/pipeline.js';
 import { createRunner } from '../src/fetch/runner.js';
 import { recordingLogger } from '../src/log.js';
@@ -282,15 +283,20 @@ describe('pipeline: a single', () => {
     );
   });
 
-  it('fails with no_results after every query, and no_candidates when files were all excluded', async () => {
+  it('tries again when Soulseek answers nothing at all, and no_candidates when files were all excluded', async () => {
     const none = setup({ slskdResults: {} });
     const r1 = none.stores.requests.create(
       { kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
       sahil.id,
     );
+    // Not one file for any wording: the downloader is offline, so the hub waits and tries again.
     const out1 = await none.pipeline.run(r1.id);
-    expect(out1).toMatchObject({ status: 'failed', reason: 'no_results' });
-    expect(none.slskd.searches).toEqual([
+    expect(out1).toMatchObject({ status: 'finding' });
+    expect(out1?.detail).toMatch(/^Soulseek is not answering/);
+    let last = out1;
+    for (let i = 0; i < CATALOGUE_BUSY_RETRIES; i++) last = await none.pipeline.run(r1.id);
+    expect(last).toMatchObject({ status: 'failed', reason: 'soulseek_quiet' });
+    expect(none.slskd.searches.slice(0, 4)).toEqual([
       'lil wayne fireman',
       'wayne fireman',
       'fireman tha carter ii',
