@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The shell's first-load budget: every script the entry page loads before any route chunk, gzipped,
- * must stay under 215 kB (plan.md, phase 1: 200 kB; see BUDGET). Walks the static import graph from `dist/index.html`,
+ * must stay under 216 kB (plan.md, phase 1: 200 kB; see BUDGET). Walks the static import graph from `dist/index.html`,
  * so lazily loaded routes do not count and nothing is guessed from file names. Exits 1 over budget.
  */
 import { readFileSync, readdirSync } from 'node:fs';
@@ -11,7 +11,9 @@ import { fileURLToPath } from 'node:url';
 // 200 kB until 2026-12-05. The speed pass then preloads the dialogs host and its imports (about 14
 // kB) from the page: they always loaded at start, a round trip later, so the first load did not
 // grow, but this walk now counts them. 215 kB keeps the same margin; back to 200 if the preload goes.
-const BUDGET = 215 * 1024;
+// 216 kB from 2026-12-06: the error log (crashes, samples and songs that would not play, sent to the
+// hub) has to be there from the first second to catch what breaks at start; it adds 1.3 kB.
+const BUDGET = 216 * 1024;
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const html = readFileSync(`${dist}index.html`, 'utf8');
 const entries = [...html.matchAll(/<script[^>]+src="\/?([^"]+\.js)"/g)].map((m) => m[1]);
