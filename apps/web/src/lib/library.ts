@@ -8,6 +8,7 @@
 import {
   LibraryIndex,
   MemoryLibraryStore,
+  buildSnapshot,
   createStore,
   emptySnapshot,
   loadSnapshot,
@@ -375,7 +376,30 @@ export async function startLibrary(adapter: ServerAdapter, session: Session): Pr
   } catch {
     /* an unreadable cache is rebuilt by the sync below */
   }
-  await refreshLibrary();
+  const firstEver = !libraryStore.get().snapshot.syncedAt;
+  const sync = refreshLibrary();
+  if (firstEver && active) void seedHome(active);
+  await sync;
+}
+
+/**
+ * A first visit has nothing cached and the whole library to sync: Home's songs (recently played and
+ * favourites, two small requests) are shown while it runs, instead of after it (speed pass,
+ * 2026-12-05). Never saved; the sync's result replaces it.
+ */
+async function seedHome(current: NonNullable<typeof active>): Promise<void> {
+  try {
+    const library = current.adapter.library(current.session);
+    const [recent, favorites] = await Promise.all([
+      library.recentlyPlayed(12),
+      library.favorites({ start: 0, limit: 50 }),
+    ]);
+    if (active !== current || libraryStore.get().snapshot.syncedAt) return;
+    const byId = new Map([...recent, ...favorites.items].map((t) => [t.id, t]));
+    setSnapshot(buildSnapshot([...byId.values()], [], [], [], null));
+  } catch (error) {
+    debug('home seed failed; the sync brings everything', error);
+  }
 }
 
 export function stopLibrary(): void {
