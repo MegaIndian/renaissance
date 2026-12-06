@@ -11,5 +11,8 @@
   "mood": {
     "button": "Mood",
     "on": "Mood on"
+  },
+  "float": {
+    "idle": "Nothing playing. Play a sample or a song in Renaissance."
   }
 }

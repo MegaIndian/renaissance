@@ -11,5 +11,8 @@
   "mood": {
     "button": "મૂડ",
     "on": "મૂડ ચાલુ"
+  },
+  "float": {
+    "idle": "કંઈ વાગતું નથી. Renaissance માં sample કે ગીત વગાડો."
   }
 }

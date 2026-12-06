@@ -12,11 +12,13 @@ import { Sidebar } from '../components/Sidebar';
 import { TabBar } from '../components/TabBar';
 import { Toast } from '../components/Toast';
 import { focusRing } from '../components/focus';
+import { floatStore } from '../lib/float';
 import { withStrings } from '../lib/i18n';
 import { useIsDesktop } from '../lib/media';
 import { useMode } from '../lib/mode';
 import { useSession } from '../lib/queries';
 import { routeTitleKey, setTitle } from '../lib/title';
+import { useStoreValue } from '../lib/useStore';
 
 /**
  * Dialogs render nothing until one opens; their code, the playlist actions and their strings
@@ -25,6 +27,15 @@ import { routeTitleKey, setTitle } from '../lib/title';
 const Dialogs = lazy(() =>
   withStrings(() => import('../components/Dialogs'), ['playlist', 'tracks'])().then((m) => ({
     default: m.Dialogs,
+  })),
+);
+/**
+ * The floating mini player's content and its strings (`nowPlaying`) load once its window opens
+ * (lib/float.ts).
+ */
+const FloatPanel = lazy(() =>
+  withStrings(() => import('../components/FloatPanel'), ['nowPlaying'])().then((m) => ({
+    default: m.FloatPanel,
   })),
 );
 
@@ -44,6 +55,7 @@ export function Root({ children }: { children?: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const main = useRef<HTMLElement>(null);
+  const floatWindow = useStoreValue(floatStore);
   const lastPath = useRef(location.pathname);
   const signedIn = session.status === 'signedIn';
   const expired = session.status === 'signedOut' && session.reason === 'expired';
@@ -114,6 +126,11 @@ export function Root({ children }: { children?: ReactNode }) {
       <Suspense fallback={null}>
         <Dialogs />
       </Suspense>
+      {floatWindow ? (
+        <Suspense fallback={null}>
+          <FloatPanel win={floatWindow} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
