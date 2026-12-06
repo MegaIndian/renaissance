@@ -486,9 +486,7 @@ function CatalogueOption({
           {rowSubtitle(row, status, t)}
         </span>
       </span>
-      {row.kind === 'song' && row.item.preview ? (
-        <PreviewButton src={row.item.preview} title={row.item.title} />
-      ) : null}
+      {row.kind === 'song' && row.item.preview ? <PreviewButton song={row.item} /> : null}
       <RowGlyph status={status} />
     </div>
   );

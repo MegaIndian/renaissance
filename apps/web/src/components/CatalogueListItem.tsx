@@ -1,3 +1,4 @@
+import type { CatalogueSong } from '@renaissance/core';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -19,8 +20,11 @@ export function CatalogueListItem({
   position,
   primary = false,
   note,
+  list,
 }: {
   row: CatalogueRow;
+  /** The songs around this one: the bottom bar's next and previous move through them. */
+  list?: readonly CatalogueSong[];
   /** The row's place in its list: picks the placeholder colour behind the art. */
   position: number;
   primary?: boolean;
@@ -47,7 +51,7 @@ export function CatalogueListItem({
         <span className="truncate text-caption text-muted-foreground">{subtitle}</span>
       </span>
       {row.kind === 'song' && row.item.preview ? (
-        <PreviewButton src={row.item.preview} title={row.item.title} />
+        <PreviewButton song={row.item} {...(list ? { list } : {})} />
       ) : null}
       {canAdd || canPlay ? (
         <Button

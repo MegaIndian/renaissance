@@ -1,7 +1,9 @@
-import { screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setLanguage } from '../lib/i18n';
+import { playSample, stopPreview } from '../lib/preview';
 import { setViewport } from '../test/setup';
 import { signInFake, tracks } from '../test/fakes';
 import { renderWithI18n } from '../test/render';
@@ -28,5 +30,68 @@ describe('NowPlayingBar placeholder colour', () => {
     const bar = within(screen.getByRole('contentinfo')).getByTestId('placeholder-art');
     expect(bar.style.background).toBe(row.style.background);
     expect(bar.style.background).not.toBe('');
+  });
+});
+
+describe('NowPlayingBar with a catalogue sample', () => {
+  const songs = ['A', 'B', 'C'].map((name) => ({
+    id: `dz:track:${name}`,
+    title: `Song ${name}`,
+    artist: 'Polo G',
+    preview: `https://cdn.test/${name}.mp3`,
+  }));
+  const playing: HTMLMediaElement[] = [];
+
+  beforeEach(() => {
+    playing.length = 0;
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      Object.defineProperty(this, 'paused', { value: false, configurable: true });
+      playing.push(this);
+      this.dispatchEvent(new Event('play'));
+      return Promise.resolve();
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      Object.defineProperty(this, 'paused', { value: true, configurable: true });
+      this.dispatchEvent(new Event('pause'));
+    });
+  });
+  afterEach(() => {
+    stopPreview();
+    vi.restoreAllMocks();
+  });
+
+  it('shows the sample with pause, next through its list, the next one when it ends, and close', async () => {
+    setLanguage('en');
+    setViewport(390);
+    signInFake();
+    renderWithI18n(<NowPlayingBar />);
+    await act(async () => {
+      await playSample(songs[0]!, songs);
+    });
+    const bar = screen.getByRole('contentinfo', { name: 'Sample of Song A' });
+    expect(within(bar).getByText('Sample · Polo G')).toBeInTheDocument();
+    const user = userEvent.setup();
+
+    await user.click(within(bar).getByRole('button', { name: 'Pause' }));
+    expect(within(bar).getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    await user.click(within(bar).getByRole('button', { name: 'Play' }));
+    expect(within(bar).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+
+    await user.click(within(bar).getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('contentinfo', { name: 'Sample of Song B' })).toBeInTheDocument();
+
+    // The sample ends: the next one in the list starts by itself.
+    await act(async () => {
+      playing.at(-1)!.dispatchEvent(new Event('ended'));
+    });
+    const last = screen.getByRole('contentinfo', { name: 'Sample of Song C' });
+    expect(within(last).getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    await user.click(within(last).getByRole('button', { name: 'Stop the sample' }));
+    expect(screen.queryByRole('contentinfo', { name: /Sample of/ })).toBeNull();
   });
 });

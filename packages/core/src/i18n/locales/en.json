@@ -438,5 +438,10 @@
       "release": "release"
     },
     "chart": "Popular right now"
+  },
+  "sample": {
+    "bar": "Sample of {{title}}",
+    "label": "Sample",
+    "close": "Stop the sample"
   }
 }

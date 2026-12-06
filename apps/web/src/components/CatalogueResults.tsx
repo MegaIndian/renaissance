@@ -26,6 +26,7 @@ export function CatalogueResults({ term }: { term: string }) {
         ...result.albums.map((item): CatalogueRow => ({ kind: 'album', item })),
       ]
     : [];
+  const songs = result?.songs ?? [];
   // The hub orders the song typed first: that row, while it can still be added, is the one blue.
   const firstSong = rows.findIndex((r) => r.kind === 'song');
   const primary =
@@ -61,7 +62,13 @@ export function CatalogueResults({ term }: { term: string }) {
       {rows.length ? (
         <ul className="flex flex-col divide-y divide-border rounded-md border border-border bg-card">
           {rows.map((row, i) => (
-            <CatalogueListItem key={row.item.id} row={row} position={i} primary={i === primary} />
+            <CatalogueListItem
+              key={row.item.id}
+              row={row}
+              position={i}
+              primary={i === primary}
+              list={songs}
+            />
           ))}
         </ul>
       ) : null}

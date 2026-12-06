@@ -1,4 +1,4 @@
-import type { DiscoverArtist, DiscoverRelease } from '@renaissance/core';
+import type { CatalogueSong, DiscoverArtist, DiscoverRelease } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,6 +33,12 @@ export function Discover() {
     );
   }
   const chart = (data?.chart ?? []).filter((s) => !findLibraryTrack(s.title, s.artist));
+  // Every song on the page in order: a sample's next and previous move through all of them.
+  const all = [
+    ...(data?.similar ?? []).flatMap((a) => a.songs),
+    ...(data?.releases ?? []).map((r) => r.song),
+    ...chart,
+  ];
   const seeds = data?.seeds ?? [];
   return (
     <Page
@@ -69,7 +75,7 @@ export function Discover() {
             <Section title={t('discover.similar')}>
               <div className="flex flex-col gap-3">
                 {data.similar.map((artist, i) => (
-                  <ArtistCard key={artist.id} artist={artist} position={i} />
+                  <ArtistCard key={artist.id} artist={artist} position={i} list={all} />
                 ))}
               </div>
             </Section>
@@ -83,6 +89,7 @@ export function Discover() {
                     row={{ kind: 'song', item: release.song }}
                     position={i}
                     note={releaseNote(release, t, i18n.language)}
+                    list={all}
                   />
                 ))}
               </List>
@@ -140,7 +147,15 @@ function List({ children }: { children: React.ReactNode }) {
   );
 }
 
-function ArtistCard({ artist, position }: { artist: DiscoverArtist; position: number }) {
+function ArtistCard({
+  artist,
+  position,
+  list,
+}: {
+  artist: DiscoverArtist;
+  position: number;
+  list: readonly CatalogueSong[];
+}) {
   const { t, i18n } = useTranslation();
   return (
     <article
@@ -166,7 +181,12 @@ function ArtistCard({ artist, position }: { artist: DiscoverArtist; position: nu
       </header>
       <ul className="flex flex-col divide-y divide-border border-t border-border">
         {artist.songs.map((song, i) => (
-          <CatalogueListItem key={song.id} row={{ kind: 'song', item: song }} position={i} />
+          <CatalogueListItem
+            key={song.id}
+            row={{ kind: 'song', item: song }}
+            position={i}
+            list={list}
+          />
         ))}
       </ul>
     </article>

@@ -1,4 +1,5 @@
 import { formatDuration, splitTitleVersion } from '@renaissance/core';
+import type { CatalogueSong } from '@renaissance/core';
 import { useState } from 'react';
 import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +7,8 @@ import type { TFunction } from 'i18next';
 
 import type { CatalogueRow, RowStatus } from '../lib/hub';
 import { rowStatusText } from '../lib/hub';
-import { startPreview, stopPreview } from '../lib/preview';
+import { playSample, sampleStore, toggleSample } from '../lib/preview';
+import { useStoreValue } from '../lib/useStore';
 import { Icon } from './Icon';
 import { PlaceholderArt } from './PlaceholderArt';
 import { focusRing } from './focus';
@@ -40,25 +42,33 @@ export function RemoteArt({ src, index }: { src: string | undefined; index: numb
 /** The title sits beside the art, so the image itself is decorative. */
 const decorativeAlt = '';
 
-/** Deezer's 30-second preview behind a small play glyph; a second tap, or another preview, stops it. */
-export function PreviewButton({ src, title }: { src: string; title: string }) {
+/**
+ * Deezer's 30-second preview behind a small play glyph: a tap plays it (and shows it in the bottom
+ * bar), a second tap pauses it. With `list`, the bar's next and previous move through that list.
+ */
+export function PreviewButton({
+  song,
+  list,
+}: {
+  song: CatalogueSong;
+  list?: readonly CatalogueSong[];
+}) {
   const { t } = useTranslation();
-  const [playing, setPlaying] = useState(false);
-  // Closing the list leaves a playing preview alone: it may be the one an add started (it stops
-  // by itself after 30 seconds, or when the song is Ready).
+  const sample = useStoreValue(sampleStore);
+  const loaded = sample.song?.id === song.id;
+  const playing = loaded && sample.playing;
   function toggle(event: MouseEvent): void {
     // The row itself adds; the preview only plays.
     event.stopPropagation();
-    if (playing) {
-      stopPreview();
-      return;
-    }
-    void startPreview(src, () => setPlaying(false)).then((started) => setPlaying(started));
+    if (loaded) toggleSample();
+    else void playSample(song, list);
   }
   return (
     <button
       type="button"
-      aria-label={playing ? t('catalogue.stopPreview') : t('catalogue.preview', { title })}
+      aria-label={
+        playing ? t('catalogue.stopPreview') : t('catalogue.preview', { title: song.title })
+      }
       aria-pressed={playing}
       onMouseDown={(e) => e.preventDefault()}
       onClick={toggle}
@@ -97,7 +107,6 @@ export function rowSubtitle(row: CatalogueRow, status: RowStatus, t: TFunction):
   return [...parts, said].filter((p): p is string => !!p).join(' · ');
 }
 
-/** The glyph at the end of the row: plus before a tap, a check once it is here or Ready. */
 export function RowGlyph({ status }: { status: RowStatus }) {
   const name =
     status.kind === 'ready' || status.kind === 'already'

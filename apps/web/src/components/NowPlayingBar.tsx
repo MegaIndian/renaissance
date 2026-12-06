@@ -1,12 +1,20 @@
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
+import type { CatalogueSong } from '@renaissance/core';
+
+import { addRow, addsStore, requestsStore, rowStatus, rowStatusText } from '../lib/hub';
 import { titleOf } from '../lib/names';
+import { nextSample, previousSample, sampleStore, stopPreview, toggleSample } from '../lib/preview';
+import type { SampleState } from '../lib/preview';
+import { useStoreValue } from '../lib/useStore';
 import { useIsDesktop } from '../lib/media';
 import { useMode } from '../lib/mode';
 import { getPlayer } from '../lib/player';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from './Artwork';
+import { Button } from './Button';
+import { RemoteArt } from './CatalogueRow';
 import { FavoriteButton } from './FavoriteButton';
 import { Icon } from './Icon';
 import { Scrubber, TransportControls, VolumeControl } from './PlayerControls';
@@ -30,7 +38,10 @@ export function NowPlayingBar() {
   const track = useCurrentTrack();
   const { status, error } = usePlayer();
   const location = useLocation();
+  const sample = useStoreValue(sampleStore);
   if (location.pathname === '/now-playing' && !desktop) return null;
+  // A catalogue sample owns the bar while it is loaded: the player is paused meanwhile.
+  if (sample.song) return <SampleBar sample={sample} song={sample.song} />;
   const player = getPlayer();
   const playing = status === 'playing' || status === 'loading';
   const wideFrom = mode === 'simple' ? 'xl' : 'lg';
@@ -133,5 +144,88 @@ function MiniProgress() {
     <div aria-hidden className="h-0.5 w-full bg-muted">
       <div className="h-full bg-info" style={{ width: `${pct}%` }} />
     </div>
+  );
+}
+
+/**
+ * The bar while a catalogue sample plays (Discover, search): its art and title, "Sample" and what
+ * its add did, previous, play or pause, next through the list it came from, Add, and a close that
+ * stops it. The hairline is the sample's 30 seconds.
+ */
+function SampleBar({ sample, song }: { sample: SampleState; song: CatalogueSong }) {
+  const { t } = useTranslation();
+  const adds = useStoreValue(addsStore);
+  const requests = useStoreValue(requestsStore);
+  const row = { kind: 'song', item: song } as const;
+  const status = rowStatus(row, adds, requests);
+  const canAdd = status.kind === 'none' || status.kind === 'failed';
+  const said = rowStatusText(status, t);
+  const at = sample.list.findIndex((s) => s.id === song.id);
+  const hasNext = at !== -1 && at < sample.list.length - 1;
+  const pct = sample.duration > 0 ? Math.min(100, (sample.position / sample.duration) * 100) : 0;
+  const control = `grid size-9 place-items-center rounded-pill text-foreground disabled:text-muted-foreground ${focusRing}`;
+  return (
+    <footer
+      aria-label={t('sample.bar', { title: song.title })}
+      className="flex flex-col border-t border-border bg-card text-body"
+    >
+      <div className="flex items-center gap-3 px-3 py-2 md:px-4">
+        <RemoteArt src={song.art} index={colorIndex(song.id)} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-medium text-foreground">{song.title}</span>
+          <span className="truncate text-caption text-muted-foreground">
+            {[t('sample.label'), song.artist, said].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+        <div className="flex shrink-0 flex-nowrap items-center gap-1">
+          <button
+            type="button"
+            aria-label={t('player.previous')}
+            onClick={() => previousSample()}
+            className={`hidden sm:grid ${control}`}
+          >
+            <Icon name="previous" className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label={sample.playing ? t('player.pause') : t('player.play')}
+            onClick={() => toggleSample()}
+            className={`grid size-9 place-items-center rounded-pill bg-primary text-primary-foreground ${focusRing}`}
+          >
+            <Icon name={sample.playing ? 'pause' : 'play'} className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label={t('player.next')}
+            disabled={!hasNext}
+            onClick={() => nextSample()}
+            className={control}
+          >
+            <Icon name="next" className="size-4" />
+          </button>
+          {canAdd ? (
+            <Button
+              tone="secondary"
+              className="shrink-0"
+              aria-label={t('catalogue.addLabel', { title: song.title, artist: song.artist })}
+              onClick={() => void addRow(row, t)}
+            >
+              {t('catalogue.add')}
+            </Button>
+          ) : null}
+          <button
+            type="button"
+            aria-label={t('sample.close')}
+            onClick={() => stopPreview()}
+            className={`grid size-8 place-items-center rounded-pill text-muted-foreground hover:text-foreground ${focusRing}`}
+          >
+            <Icon name="close" className="size-4" />
+          </button>
+        </div>
+      </div>
+      <div aria-hidden className="h-0.5 w-full bg-muted">
+        <div className="h-full bg-info" style={{ width: `${pct}%` }} />
+      </div>
+    </footer>
   );
 }

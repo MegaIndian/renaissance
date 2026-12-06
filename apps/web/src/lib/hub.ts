@@ -21,7 +21,7 @@ import type { TFunction } from 'i18next';
 import { playNext, playNow } from './actions';
 import { libraryStore, refreshLibrary } from './library';
 import { getPlayer, unlockAudio } from './player';
-import { startPreview, stopPreview } from './preview';
+import { playSample, stopPreview } from './preview';
 import { swallow } from './log';
 import { sessionStore } from './session';
 import type { SessionState } from './session';
@@ -273,7 +273,7 @@ async function playWhenListed(request: MusicRequest, t: TFunction): Promise<void
 function previewWhileFetching(row: CatalogueRow): void {
   if (row.kind !== 'song' || !row.item.preview) return;
   if (getPlayer().snapshot.status === 'playing') return;
-  void startPreview(row.item.preview);
+  void playSample(row.item);
 }
 
 export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState> {
