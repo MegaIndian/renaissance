@@ -214,6 +214,39 @@ export class DomAudioPort implements AudioPort {
 const QUEUE_KEY = 'renaissance.queue';
 const POSITION_KEY = 'renaissance.position';
 
+const VOLUME_KEY = 'renaissance.volume';
+
+/**
+ * A saved volume comes back at least this loud: phones and narrow windows show no volume slider, so
+ * a muted level carried into one would leave songs silent with no way to raise them in the app.
+ */
+const MIN_RESTORED_VOLUME = 0.05;
+
+/**
+ * The volume last set on this browser, raised to 0.05 when lower; `null` when none was saved or it
+ * is not a number from 0 to 1.
+ */
+export function loadVolume(): number | null {
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY);
+    if (raw === null || raw.trim() === '') return null;
+    const volume = Number(raw);
+    if (!Number.isFinite(volume) || volume < 0 || volume > 1) return null;
+    return Math.max(volume, MIN_RESTORED_VOLUME);
+  } catch {
+    return null;
+  }
+}
+
+/** Keep the volume for the next visit (a setting of this browser, like the speakers it plays on). */
+export function saveVolume(volume: number): void {
+  try {
+    localStorage.setItem(VOLUME_KEY, String(volume));
+  } catch (error) {
+    debug('volume save failed', error);
+  }
+}
+
 /**
  * The persisted queue (F22): the id of the song behind each key, with the queue's keys and
  * bookkeeping, never the songs themselves. A 20,000-song shuffle of the whole library is under a
@@ -418,6 +451,9 @@ export function getPlayer(): Player {
       reportError('report', 'Jellyfin did not take a play report', {}, error),
   });
   player = created;
+  // The saved volume goes on before anything listens: a change seen by the queue's saver before
+  // the queue is restored would write the empty queue over the saved one.
+  attachVolume(created);
   onPreviewStart(() => created.pause()); // a no-op unless a song is playing or loading
   // A song that would not play goes on the error log, once per song and reason.
   let lastError: string | null = null;
@@ -444,6 +480,18 @@ export function getPlayer(): Player {
   return created;
 }
 
+/** The volume comes back from the last visit and every change is kept. */
+function attachVolume(p: Player): void {
+  const saved = loadVolume();
+  if (saved !== null) p.setVolume(saved);
+  let last = p.snapshot.volume;
+  p.subscribe((snapshot) => {
+    if (snapshot.volume === last) return;
+    last = snapshot.volume;
+    saveVolume(last);
+  });
+}
+
 /** A save that fails is said once per page: the queue still works, it just lasts the session. */
 let saveFailureReported = false;
 
@@ -455,8 +503,9 @@ function persist(userId: string, queue: QueueState, position: number): void {
 
 function attachPersistence(p: Player): void {
   let positionTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastQueue: QueueState | null = null;
-  let lastUserId: string | undefined;
+  // The queue the player starts with is not a change to save (it is empty until the restore).
+  let lastQueue: QueueState = p.snapshot.queue;
+  let lastUserId: string | undefined = sessionStore.get().session?.userId;
   const clearTimer = (): void => {
     if (positionTimer) clearTimeout(positionTimer);
     positionTimer = undefined;
@@ -467,7 +516,9 @@ function attachPersistence(p: Player): void {
     const userId = state.session?.userId;
     if (userId === lastUserId) return;
     lastUserId = userId;
-    lastQueue = null;
+    // Only a change made after this point is saved for the new user: a volume change or a tick
+    // before their queue is restored must not write the queue on screen over theirs.
+    lastQueue = p.snapshot.queue;
     clearTimer();
   });
   p.subscribe((snapshot) => {
@@ -479,8 +530,9 @@ function attachPersistence(p: Player): void {
       persist(userId, snapshot.queue, Math.floor(snapshot.position));
       return;
     }
-    // The position alone, at most every five seconds, without postponing itself (prod AK).
-    if (positionTimer) return;
+    // The position alone, at most every five seconds, without postponing itself (prod AK). An empty
+    // queue has no position worth keeping: a volume change before the restore must not save 0.
+    if (positionTimer || !snapshot.queue.items.length) return;
     positionTimer = setTimeout(() => {
       positionTimer = undefined;
       // The user is read again now: the one from five seconds ago may have signed out.
