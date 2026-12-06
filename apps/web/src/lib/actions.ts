@@ -45,6 +45,8 @@ export async function toggleFavorite(
         : playlistNameOf(item, t);
   // This tab changes at once; the other tabs hear of it once the server agrees (or on the rollback).
   setLocalFavorite(kind, item.id, next, false);
+  // A heart steers the session mood; that module is its own chunk, loaded at startup.
+  if (kind === 'track') void import('./mood').then((m) => m.noteMoodFavorite(item as Track, next));
   try {
     const { adapter, session } = current();
     await adapter.favorites.set(session, item.id, next);

@@ -7,7 +7,14 @@ import { Button } from '../components/Button';
 import { CatalogueListItem } from '../components/CatalogueListItem';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
-import { discoverStore, hideDiscoverSong, loadDiscover } from '../lib/discover';
+import {
+  discoverStore,
+  hideDiscoverSong,
+  loadDiscover,
+  loadMoodDiscover,
+  moodDiscoverStore,
+} from '../lib/discover';
+import { moodStore } from '../lib/mood';
 import { playNow } from '../lib/actions';
 import { findLibraryTrack, hubStore, requestForRow, requestTrack, requestsStore } from '../lib/hub';
 import { libraryStore } from '../lib/library';
@@ -27,9 +34,15 @@ export function Discover() {
   const requests = useStoreValue(requestsStore);
   // Re-render as songs arrive, so Play Discover counts them.
   useStoreValue(libraryStore);
+  const mood = useStoreValue(moodStore);
+  const moodPicksState = useStoreValue(moodDiscoverStore);
   useEffect(() => {
     if (hub.client && discoverStore.get().status === 'idle') void loadDiscover();
   }, [hub.client]);
+  // The mood row follows the session: asked again when its seed songs change.
+  useEffect(() => {
+    if (hub.client) void loadMoodDiscover();
+  }, [hub.client, mood.session]);
 
   if (!hub.client) {
     return (
@@ -39,11 +52,19 @@ export function Discover() {
     );
   }
   const fresh = (s: CatalogueSong) => !findLibraryTrack(s.title, s.artist);
-  const picks = (data?.songs ?? []).filter((p) => fresh(p.song));
+  const moodIds = new Set(moodPicksState.picks.map((p) => p.song.id));
+  const moodPicks = moodPicksState.picks.filter((p) => fresh(p.song)).slice(0, 12);
+  // A song in the mood row is not shown again below it.
+  const picks = (data?.songs ?? []).filter((p) => fresh(p.song) && !moodIds.has(p.song.id));
   const releases = (data?.releases ?? []).filter((r) => fresh(r.song));
   const chart = (data?.chart ?? []).filter(fresh);
   // Every song on the page in order: a sample's next and previous move through all of them.
-  const all = [...picks.map((p) => p.song), ...releases.map((r) => r.song), ...chart];
+  const all = [
+    ...moodPicks.map((p) => p.song),
+    ...picks.map((p) => p.song),
+    ...releases.map((r) => r.song),
+    ...chart,
+  ];
   const seeds = data?.seeds ?? [];
   // The songs already on the server (fetched in the background or added): Play Discover plays them
   // in full, in page order.
@@ -117,6 +138,16 @@ export function Discover() {
         </div>
       ) : null}
       {status === 'failed' && !data ? <EmptyState title={t('discover.failed')} /> : null}
+      {moodPicks.length ? (
+        <Section title={t('discover.forMood')}>
+          <p className="text-caption text-muted-foreground">{t('discover.forMoodIntro')}</p>
+          <List>
+            {moodPicks.map((pick, i) => (
+              <PickRow key={pick.song.id} pick={pick} position={i} list={all} />
+            ))}
+          </List>
+        </Section>
+      ) : null}
       {data ? (
         <>
           {picks.length ? (
