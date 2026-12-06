@@ -1,55 +1,60 @@
 /**
- * Discover (F88): music the profile does not have yet, from Deezer alone (no key, no account).
+ * Discover (F88): songs the profile does not have yet, from Deezer alone (no key, no account),
+ * picked song by song (Sahil, 2026-12-06: "not by artists, just by song").
  *
- * - Similar artists: each seed (the artists the app says the profile plays or keeps most) is found
- *   on Deezer, its related artists are read, and every artist is scored by how many seeds point at
- *   it and how high. Artists the library has and artists the profile turned down are left out;
- *   each pick carries its top songs with previews and the seeds that led to it.
- * - New releases: the seeds' releases from the last 90 days, newest first, each shown as its most
- *   played song.
+ * - Songs like yours: each seed song (the songs the app says the profile plays or keeps most, one
+ *   per artist) is found on Deezer, and Deezer's song mix for it is read (`artist/{id}/radio`: the
+ *   public API has no song-to-song call). Every song in the mixes is scored by how many seeds lead
+ *   to it and how high; songs the library has, songs turned down and the seeds themselves are left
+ *   out, at most two songs by any one artist. Each pick says which seed songs it is like.
+ * - New releases: from the seed songs' artists in the last 90 days, each shown as its most played
+ *   song.
  * - Chart: Deezer's most played songs right now, so the tab says something on day one.
  *
- * The answer is cached per profile and seed list for six hours; Refresh asks again.
+ * The answer is cached per profile and input for six hours; Refresh asks again.
  */
 import { createHash } from 'node:crypto';
 
+import { primaryArtist, songKey } from '@renaissance/core';
 import type {
   CatalogueSong,
   Discover,
-  DiscoverArtist,
   DiscoverInput,
+  DiscoverPick,
   DiscoverRelease,
+  DiscoverSeed,
 } from '@renaissance/core';
 
 import type { DeezerArtist, DeezerClient, DeezerTrack } from '../catalogue/deezer.js';
 import { songFromDeezer } from '../catalogue/service.js';
 import type { CacheStore } from '../db/cache.js';
 import { normalize } from '../text.js';
-import type { HiddenArtists } from './hidden.js';
+import type { HiddenItems } from './hidden.js';
+
+export { primaryArtist };
 
 export const DISCOVER_TTL_MS = 6 * 60 * 60_000;
-/** Deezer's artist ids barely change: a name is looked up once a month. */
-export const ARTIST_ID_TTL_MS = 30 * 24 * 60 * 60_000;
-export const SEEDS_MAX = 8;
-export const SIMILAR_MAX = 12;
-export const SONGS_PER_ARTIST = 3;
+/** A song's Deezer id barely changes: a seed is looked up once a month. */
+export const SEED_TTL_MS = 30 * 24 * 60 * 60_000;
+/** Deezer's mix for an artist shifts a little each call; one a day keeps the picks steady. */
+export const RADIO_TTL_MS = 24 * 60 * 60_000;
+export const SEEDS_MAX = 12;
+export const RADIO_SIZE = 40;
+export const PICKS_MAX = 30;
+export const PER_ARTIST_MAX = 2;
 export const RELEASE_DAYS = 90;
 export const RELEASES_MAX = 10;
 export const CHART_MAX = 20;
 
-/** "Lil Tjay feat. 6LACK", "Drake & Future": the first named artist is the one that counts. */
-export function primaryArtist(name: string): string {
-  return (
-    name.split(/\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s*/i)[0] ?? name
-  ).trim();
+interface Seed {
+  song: DiscoverSeed;
+  track: DeezerTrack;
 }
-
-const key = (name: string): string => normalize(primaryArtist(name));
 
 export function discoverService(deps: {
   deezer: DeezerClient;
   cache: CacheStore;
-  hidden: HiddenArtists;
+  hidden: HiddenItems;
   now?: () => number;
   /** Called with each answer built fresh (not from the cache): Discover's prefetch. */
   onFresh?: (profile: string, answer: Discover) => void;
@@ -58,83 +63,89 @@ export function discoverService(deps: {
   const quiet = <T>(call: Promise<T | undefined>): Promise<T | undefined> =>
     call.catch(() => undefined);
 
-  /** The Deezer artist for a name: the first hit whose name is the same words, cached. */
-  async function artistFor(name: string): Promise<DeezerArtist | undefined> {
-    const cacheKey = `discover:artist:${key(name)}`;
-    const cached = deps.cache.get<DeezerArtist | null>(cacheKey);
+  /** The seed song on Deezer: a hit by the same artist, cached. */
+  async function trackFor(seed: DiscoverSeed): Promise<DeezerTrack | undefined> {
+    const cacheKey = `discover:seed:${songKey(seed.title, seed.artist)}`;
+    const cached = deps.cache.get<DeezerTrack | null>(cacheKey);
     if (cached !== undefined) return cached ?? undefined;
-    const hits = await quiet(deps.deezer.searchArtists(primaryArtist(name), 5));
+    const hits = await quiet(deps.deezer.searchTrack(primaryArtist(seed.artist), seed.title, 5));
     if (!hits) return undefined; // Deezer did not answer: ask again next time
-    const hit = hits.find((a) => normalize(a.name) === key(name));
-    deps.cache.set(cacheKey, hit ?? null, ARTIST_ID_TTL_MS);
+    const who = normalize(primaryArtist(seed.artist));
+    const hit = hits.find((t) => normalize(primaryArtist(t.artist.name)) === who);
+    deps.cache.set(cacheKey, hit ?? null, SEED_TTL_MS);
     return hit;
   }
 
-  async function similar(
-    seeds: { name: string; artist: DeezerArtist }[],
+  async function radioFor(artistId: number): Promise<DeezerTrack[] | undefined> {
+    const cacheKey = `discover:radio:${artistId}`;
+    const cached = deps.cache.get<DeezerTrack[]>(cacheKey);
+    if (cached) return cached;
+    const list = await quiet(deps.deezer.radio(artistId, RADIO_SIZE));
+    if (list?.length) deps.cache.set(cacheKey, list, RADIO_TTL_MS);
+    return list;
+  }
+
+  async function picks(
+    seeds: Seed[],
     have: Set<string>,
-    hiddenIds: Set<string>,
-  ): Promise<DiscoverArtist[]> {
-    const related = await Promise.all(
-      seeds.map((s) => quiet(deps.deezer.related(s.artist.id, 20))),
-    );
-    const scored = new Map<number, { artist: DeezerArtist; score: number; because: string[] }>();
-    related.forEach((list, seedIndex) => {
+    hidden: Set<string>,
+  ): Promise<DiscoverPick[]> {
+    const mixes = await Promise.all(seeds.map((s) => radioFor(s.track.artist.id)));
+    const scored = new Map<string, { track: DeezerTrack; score: number; because: string[] }>();
+    mixes.forEach((list, seedIndex) => {
       const seed = seeds[seedIndex]!;
-      // A seed played more counts more: the first seed weighs 1.5, the last about 1.
+      // A seed played more counts more: the first weighs 1.5, the last about 1.
       const seedWeight = 1 + 0.5 * (1 - seedIndex / Math.max(1, seeds.length - 1));
-      (list ?? []).forEach((artist, position) => {
-        if (have.has(normalize(artist.name)) || hiddenIds.has(`dz:artist:${artist.id}`)) return;
-        const entry = scored.get(artist.id) ?? { artist, score: 0, because: [] };
-        entry.score += seedWeight * (1 + (20 - Math.min(position, 19)) / 20);
-        if (!entry.because.includes(seed.name)) entry.because.push(seed.name);
-        scored.set(artist.id, entry);
+      (list ?? []).forEach((track, position) => {
+        const key = songKey(track.title, track.artist.name);
+        if (
+          have.has(key) ||
+          hidden.has(`dz:track:${track.id}`) ||
+          hidden.has(`dz:artist:${track.artist.id}`)
+        )
+          return;
+        const entry = scored.get(key) ?? { track, score: 0, because: [] };
+        entry.score +=
+          seedWeight * (1 + (RADIO_SIZE - Math.min(position, RADIO_SIZE - 1)) / RADIO_SIZE);
+        if (!entry.because.includes(seed.song.title)) entry.because.push(seed.song.title);
+        scored.set(key, entry);
       });
     });
-    const picks = [...scored.values()]
-      .sort((a, b) => b.score - a.score || a.artist.name.localeCompare(b.artist.name))
-      .slice(0, SIMILAR_MAX);
-    const tops = await Promise.all(
-      picks.map((p) => quiet(deps.deezer.top(p.artist.id, SONGS_PER_ARTIST))),
-    );
-    const out: DiscoverArtist[] = [];
-    picks.forEach((p, i) => {
-      const songs = (tops[i] ?? []).map(songFromDeezer);
-      if (songs.length === 0) return;
-      const item: DiscoverArtist = {
-        id: `dz:artist:${p.artist.id}`,
-        name: p.artist.name,
-        because: p.because.slice(0, 3),
-        songs,
-      };
-      if (p.artist.picture_medium) item.art = p.artist.picture_medium;
-      out.push(item);
-    });
+    const perArtist = new Map<string, number>();
+    const out: DiscoverPick[] = [];
+    for (const entry of [...scored.values()].sort(
+      (a, b) => b.score - a.score || a.track.title.localeCompare(b.track.title),
+    )) {
+      const who = normalize(primaryArtist(entry.track.artist.name));
+      const count = perArtist.get(who) ?? 0;
+      if (count >= PER_ARTIST_MAX) continue;
+      perArtist.set(who, count + 1);
+      out.push({ song: songFromDeezer(entry.track), because: entry.because.slice(0, 3) });
+      if (out.length >= PICKS_MAX) break;
+    }
     return out;
   }
 
-  async function releases(
-    seeds: { name: string; artist: DeezerArtist }[],
-  ): Promise<DiscoverRelease[]> {
+  async function releases(artists: DeezerArtist[]): Promise<DiscoverRelease[]> {
     const since = new Date(now() - RELEASE_DAYS * 24 * 60 * 60_000).toISOString().slice(0, 10);
-    const lists = await Promise.all(seeds.map((s) => quiet(deps.deezer.albums(s.artist.id, 10))));
+    const lists = await Promise.all(artists.map((a) => quiet(deps.deezer.albums(a.id, 10))));
     const fresh = lists
       .flatMap((list, i) =>
         (list ?? [])
           .filter((a) => (a.release_date ?? '') >= since)
-          .map((a) => ({ album: a, seed: seeds[i]! })),
+          .map((a) => ({ album: a, artist: artists[i]! })),
       )
       .sort((a, b) => (b.album.release_date ?? '').localeCompare(a.album.release_date ?? ''))
       .slice(0, RELEASES_MAX);
     const tracks = await Promise.all(fresh.map((f) => quiet(deps.deezer.albumTracks(f.album.id))));
     const out: DiscoverRelease[] = [];
-    fresh.forEach(({ album, seed }, i) => {
+    fresh.forEach(({ album, artist }, i) => {
       const list = tracks[i] ?? [];
       const best = [...list].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0))[0];
       if (!best) return;
       const track: DeezerTrack = {
         ...best,
-        artist: best.artist ?? { id: seed.artist.id, name: seed.artist.name },
+        artist: best.artist ?? { id: artist.id, name: artist.name },
         album: {
           id: album.id,
           title: album.title,
@@ -163,44 +174,57 @@ export function discoverService(deps: {
 
   return {
     async build(profile: string, input: DiscoverInput): Promise<Discover> {
-      const hiddenIds = new Set(deps.hidden.list(profile).map((h) => h.artistId));
-      const seedNames = [...new Set(input.seeds.map(primaryArtist))].slice(0, SEEDS_MAX);
+      const hidden = new Set(deps.hidden.list(profile).map((h) => h.id));
+      // One seed per artist: two songs by one artist would read the same mix twice.
+      const byArtist = new Map<string, DiscoverSeed>();
+      for (const s of input.songs) {
+        const who = normalize(primaryArtist(s.artist));
+        if (!byArtist.has(who)) byArtist.set(who, s);
+      }
+      const seedSongs = [...byArtist.values()].slice(0, SEEDS_MAX);
       const hash = createHash('sha256')
-        .update(JSON.stringify([seedNames, [...input.have].sort(), [...hiddenIds].sort()]))
+        .update(
+          JSON.stringify([
+            seedSongs.map((s) => songKey(s.title, s.artist)),
+            [...input.have].sort(),
+            [...hidden].sort(),
+          ]),
+        )
         .digest('hex')
         .slice(0, 16);
       const cacheKey = `discover:${profile}:${hash}`;
       if (!input.refresh) {
         const cached = deps.cache.get<Discover>(cacheKey);
-        if (cached) return cached;
+        if (cached?.songs) return cached;
       }
-      const have = new Set([...input.have, ...input.seeds].map((n) => normalize(n)));
-      for (const n of [...input.have, ...input.seeds]) have.add(key(n));
-      const found = await Promise.all(seedNames.map((name) => artistFor(name)));
-      const seeds = seedNames
-        .map((name, i) => ({ name, artist: found[i] }))
-        .filter((s): s is { name: string; artist: DeezerArtist } => !!s.artist);
-      const [similarRows, releaseRows, chartRows] = await Promise.all([
-        similar(seeds, have, hiddenIds),
-        releases(seeds),
+      const have = new Set(input.have);
+      for (const s of input.songs) have.add(songKey(s.title, s.artist));
+      const found = await Promise.all(seedSongs.map((s) => trackFor(s)));
+      const seeds = seedSongs
+        .map((song, i) => ({ song, track: found[i] }))
+        .filter((s): s is Seed => !!s.track);
+      const artists = seeds.map((s) => ({ id: s.track.artist.id, name: s.track.artist.name }));
+      const [songRows, releaseRows, chartRows] = await Promise.all([
+        picks(seeds, have, hidden),
+        releases(artists),
         chart(),
       ]);
       const answer: Discover = {
-        similar: similarRows,
-        releases: releaseRows,
+        songs: songRows,
+        releases: releaseRows.filter((r) => !have.has(songKey(r.song.title, r.song.artist))),
         chart: chartRows,
-        seeds: seeds.map((s) => s.name),
+        seeds: seeds.map((s) => s.song.title),
         generatedAt: new Date(now()).toISOString(),
       };
       // An answer Deezer could not fill is not kept: the next open asks again.
-      if (similarRows.length || releaseRows.length || chartRows.length) {
+      if (songRows.length || releaseRows.length || chartRows.length) {
         deps.cache.set(cacheKey, answer, DISCOVER_TTL_MS);
         deps.onFresh?.(profile, answer);
       }
       return answer;
     },
-    hide(profile: string, artistId: string, name: string): void {
-      deps.hidden.add(profile, artistId, name);
+    hide(profile: string, id: string, name: string): void {
+      deps.hidden.add(profile, id, name);
     },
   };
 }

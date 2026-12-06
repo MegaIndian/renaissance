@@ -114,6 +114,9 @@ export function deezerClient(
     /** Artists Deezer's listeners pair with this one (Discover, F88). */
     related: (artistId: number, limit = 20, who: Omit<ScheduleOptions, 'key'> = {}) =>
       listAt<DeezerArtist>(`artist/${artistId}/related`, { limit: String(limit) }, who),
+    /** Deezer's song mix for an artist: songs its listeners play alongside (Discover, F88). */
+    radio: (artistId: number, limit = 40, who: Omit<ScheduleOptions, 'key'> = {}) =>
+      listAt<DeezerTrack>(`artist/${artistId}/radio`, { limit: String(limit) }, who),
     /** The artist's most played songs. */
     top: (artistId: number, limit = 3, who: Omit<ScheduleOptions, 'key'> = {}) =>
       listAt<DeezerTrack>(`artist/${artistId}/top`, { limit: String(limit) }, who),

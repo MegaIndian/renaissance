@@ -1,3 +1,4 @@
+import { songKey } from '@renaissance/core';
 import type { Discover as DiscoverData, HubClient } from '@renaissance/core';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -18,20 +19,20 @@ afterEach(() => {
 });
 
 const answer: DiscoverData = {
-  seeds: ['Lil Tjay', 'A Boogie Wit da Hoodie'],
-  similar: [
+  seeds: ['Calling My Phone', 'Drowning'],
+  songs: [
     {
-      id: 'dz:artist:10',
-      name: 'Polo G',
-      because: ['Lil Tjay', 'A Boogie Wit da Hoodie'],
-      songs: [
-        {
-          id: 'dz:track:1',
-          title: 'RAPSTAR',
-          artist: 'Polo G',
-          preview: 'https://cdn.test/rapstar.mp3',
-        },
-      ],
+      song: {
+        id: 'dz:track:1',
+        title: 'RAPSTAR',
+        artist: 'Polo G',
+        preview: 'https://cdn.test/rapstar.mp3',
+      },
+      because: ['Calling My Phone', 'Drowning'],
+    },
+    {
+      song: { id: 'dz:track:4', title: 'Ransom', artist: 'Lil Tecca' },
+      because: ['Drowning'],
     },
   ],
   releases: [
@@ -48,64 +49,67 @@ const answer: DiscoverData = {
 };
 
 describe('discoverSeeds', () => {
-  it('ranks artists by plays, favourites, songs and asks, and lists every artist named', () => {
+  it('ranks songs by plays, favourites, newness and asks, one per artist, and lists every song', () => {
     const now = Date.parse('2026-12-05T12:00:00Z');
-    const { seeds, have } = discoverSeeds(
+    const { songs, have } = discoverSeeds(
       [
-        track('a', { artistName: 'Taylor Swift', playCount: 10 }),
-        track('b', { artistName: 'Lil Tjay feat. 6LACK', albumArtistName: 'Lil Tjay' }),
-        track('c', { artistName: 'The Weeknd', isFavorite: true }),
-        track('d', { artistName: 'Beyoncé' }),
+        track('a', { title: 'Love Story', artistName: 'Taylor Swift', playCount: 10 }),
+        track('a2', { title: 'Shake It Off', artistName: 'Taylor Swift', playCount: 4 }),
+        track('b', { title: 'Calling My Phone', artistName: 'Lil Tjay feat. 6LACK' }),
+        track('c', { title: 'Blinding Lights', artistName: 'The Weeknd', isFavorite: true }),
+        track('d', { title: 'Halo', artistName: 'Beyoncé' }),
       ],
       [
-        request({ artist: 'A Boogie Wit da Hoodie' }),
-        request({ artist: 'Gone', status: 'cancelled' }),
+        request({ title: 'Drowning', artist: 'A Boogie Wit da Hoodie' }),
+        request({ title: 'Gone', artist: 'Gone', status: 'cancelled' }),
+        request({ title: 'Fetched', artist: 'Nobody Asked', origin: 'discover' }),
       ],
       now,
     );
-    expect(seeds).toEqual([
-      'Taylor Swift',
-      'The Weeknd',
-      'A Boogie Wit da Hoodie',
-      'Beyoncé',
-      'Lil Tjay',
+    expect(songs).toEqual([
+      { title: 'Love Story', artist: 'Taylor Swift' },
+      { title: 'Blinding Lights', artist: 'The Weeknd' },
+      { title: 'Drowning', artist: 'A Boogie Wit da Hoodie' },
+      { title: 'Calling My Phone', artist: 'Lil Tjay feat. 6LACK' },
+      { title: 'Halo', artist: 'Beyoncé' },
     ]);
     expect(have).toEqual(
       expect.arrayContaining([
-        'Taylor Swift',
-        'Lil Tjay',
-        '6LACK',
-        'The Weeknd',
-        'Beyoncé',
-        'A Boogie Wit da Hoodie',
+        songKey('Shake It Off', 'Taylor Swift'),
+        songKey('Calling My Phone', 'Lil Tjay'),
+        songKey('Drowning', 'A Boogie Wit da Hoodie'),
+        songKey('Fetched', 'Nobody Asked'),
       ]),
     );
-    expect(have).not.toContain('Gone');
+    expect(have).not.toContain(songKey('Gone', 'Gone'));
   });
 });
 
 describe('Discover tab (F88)', () => {
-  it('shows artists like yours with why, new releases and the chart; Not for me hides an artist', async () => {
+  it('lists songs, not artists, each saying which of yours it is like; Not for me hides a song', async () => {
     setLanguage('en');
     const discover = vi.fn().mockResolvedValue(answer);
-    const hideArtist = vi.fn().mockResolvedValue(undefined);
-    setHubForTests({ discover, hideArtist } as unknown as HubClient);
+    const hideSong = vi.fn().mockResolvedValue(undefined);
+    setHubForTests({ discover, hideSong } as unknown as HubClient);
     renderWithI18n(<Discover />);
-    const card = await screen.findByRole('article', { name: 'Polo G' });
+    const list = await screen.findByRole('region', { name: 'Songs like yours' });
+    expect(screen.queryByRole('article')).toBeNull();
+    expect(within(list).getByText('RAPSTAR')).toBeInTheDocument();
     expect(
-      within(card).getByText('Because you have Lil Tjay and A Boogie Wit da Hoodie'),
+      within(list).getByText('Like Calling My Phone and Drowning · Polo G'),
     ).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: 'Preview RAPSTAR' })).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: /Add RAPSTAR/ })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: 'Preview RAPSTAR' })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: /Add RAPSTAR/ })).toBeInTheDocument();
     expect(screen.getByText(/New single · Nov 28 · Lil Tjay/)).toBeInTheDocument();
     expect(screen.getByText('Chart Song')).toBeInTheDocument();
-    expect(screen.getByText(/picked from Lil Tjay and A Boogie Wit da Hoodie/)).toBeInTheDocument();
+    expect(screen.getByText(/like Calling My Phone and Drowning\./)).toBeInTheDocument();
     expect(discover).toHaveBeenCalledTimes(1);
 
     const user = userEvent.setup();
-    await user.click(within(card).getByRole('button', { name: 'Hide Polo G from Discover' }));
-    expect(screen.queryByRole('article', { name: 'Polo G' })).toBeNull();
-    expect(hideArtist).toHaveBeenCalledWith({ artistId: 'dz:artist:10', name: 'Polo G' });
+    await user.click(within(list).getByRole('button', { name: 'Hide RAPSTAR from Discover' }));
+    expect(screen.queryByText('RAPSTAR')).toBeNull();
+    expect(screen.getByText('Ransom')).toBeInTheDocument();
+    expect(hideSong).toHaveBeenCalledWith({ id: 'dz:track:1', name: 'RAPSTAR · Polo G' });
 
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
@@ -141,7 +145,7 @@ describe('Discover tab (F88)', () => {
       ]),
     );
     renderWithI18n(<Discover />);
-    await screen.findByRole('article', { name: 'Polo G' });
+    await screen.findByText('RAPSTAR');
     expect(screen.getByText('1 more on its way')).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Play samples' }));
     expect(play).toHaveBeenCalled();
