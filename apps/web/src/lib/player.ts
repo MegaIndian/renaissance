@@ -217,21 +217,22 @@ const POSITION_KEY = 'renaissance.position';
 const VOLUME_KEY = 'renaissance.volume';
 
 /**
- * Below this a saved volume is not brought back: phones and narrow windows show no volume slider, so
+ * A saved volume comes back at least this loud: phones and narrow windows show no volume slider, so
  * a muted level carried into one would leave songs silent with no way to raise them in the app.
  */
 const MIN_RESTORED_VOLUME = 0.05;
 
 /**
- * The volume last set on this browser, 0.05 to 1; `null` when none was saved, it does not parse, or
- * it is too low to bring back.
+ * The volume last set on this browser, raised to 0.05 when lower; `null` when none was saved or it
+ * is not a number from 0 to 1.
  */
 export function loadVolume(): number | null {
   try {
     const raw = localStorage.getItem(VOLUME_KEY);
     if (raw === null || raw.trim() === '') return null;
     const volume = Number(raw);
-    return Number.isFinite(volume) && volume >= MIN_RESTORED_VOLUME && volume <= 1 ? volume : null;
+    if (!Number.isFinite(volume) || volume < 0 || volume > 1) return null;
+    return Math.max(volume, MIN_RESTORED_VOLUME);
   } catch {
     return null;
   }

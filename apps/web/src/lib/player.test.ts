@@ -109,32 +109,34 @@ describe('DomAudioPort', () => {
 });
 
 describe('volume persistence', () => {
-  it('keeps the volume across a restart and ignores a bad or too-low saved value', () => {
+  it('keeps the volume across a restart, ignores a bad saved value and raises a muted one', () => {
     localStorage.removeItem('renaissance.volume');
     resetPlayerForTests();
+    const spy = vi.spyOn(Storage.prototype, 'setItem');
     try {
       expect(getPlayer().snapshot.volume).toBe(1);
       getPlayer().setVolume(0.35);
       expect(localStorage.getItem('renaissance.volume')).toBe('0.35');
       resetPlayerForTests(); // the page is opened again
       expect(getPlayer().snapshot.volume).toBe(0.35);
-      for (const bad of ['loud', ' ', '1.5', '-0.1', '0', '0.01']) {
+      for (const bad of ['loud', ' ', '1.5', '-0.1']) {
         localStorage.setItem('renaissance.volume', bad);
         expect(loadVolume()).toBeNull();
       }
-      // Muted, then reopened: back at full, since a phone has no slider to raise it.
+      // Muted, then reopened: back quiet but audible, since a phone has no slider to raise it.
+      localStorage.setItem('renaissance.volume', '0');
       resetPlayerForTests();
-      expect(getPlayer().snapshot.volume).toBe(1);
-      localStorage.setItem('renaissance.volume', '0.05');
+      expect(getPlayer().snapshot.volume).toBe(0.05);
+      localStorage.setItem('renaissance.volume', '0.01');
       expect(loadVolume()).toBe(0.05);
       // A browser that refuses the write still changes the volume.
-      const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      spy.mockImplementation(() => {
         throw new Error('full');
       });
       expect(() => getPlayer().setVolume(0.5)).not.toThrow();
       expect(getPlayer().snapshot.volume).toBe(0.5);
-      spy.mockRestore();
     } finally {
+      spy.mockRestore();
       resetPlayerForTests();
       localStorage.removeItem('renaissance.volume');
     }
