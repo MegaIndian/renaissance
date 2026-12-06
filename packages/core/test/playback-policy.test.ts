@@ -17,6 +17,14 @@ const flac: Track = {
 };
 
 describe('decidePlayback', () => {
+  it('without a bitrate (song lists carry none), a lossless file is over the cap and a lossy one within it', () => {
+    const { bitrate: _b, ...noRate } = flac;
+    expect(decidePlayback(noRate, 'cellular').method).toBe('transcode');
+    expect(decidePlayback(noRate, 'unknown').method).toBe('transcode');
+    expect(decidePlayback(noRate, 'wifi').method).toBe('direct');
+    expect(decidePlayback({ ...noRate, codec: 'mp3' }, 'cellular').method).toBe('direct');
+  });
+
   it('direct plays a supported codec on Wi-Fi', () => {
     expect(decidePlayback(flac, 'wifi')).toEqual({ method: 'direct', quality: 'original' });
   });

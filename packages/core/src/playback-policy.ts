@@ -32,6 +32,8 @@ export interface PlaybackDecision {
   quality: StreamQuality;
 }
 
+const LOSSLESS = new Set(['flac', 'alac', 'wav', 'aiff', 'ape', 'wv']);
+
 export function decidePlayback(
   track: Track,
   network: NetworkClass,
@@ -41,7 +43,10 @@ export function decidePlayback(
   const cap = metered ? settings.cellularMaxBitrate : settings.wifiMaxBitrate;
   const codec = track.codec?.toLowerCase();
   const codecOk = codec !== undefined && settings.directPlayCodecs.includes(codec);
-  const bitrateOk = cap === 0 || track.bitrate === undefined || track.bitrate <= cap;
+  // Song lists carry no bitrate (Jellyfin's per-song streams are slow to read): a lossless file is
+  // over any cap, a lossy one of unknown rate is taken to be within it.
+  const bitrateOk =
+    cap === 0 || (track.bitrate === undefined ? !LOSSLESS.has(codec ?? '') : track.bitrate <= cap);
   if (codecOk && bitrateOk) return { method: 'direct', quality: 'original' };
   return { method: 'transcode', quality: cap === 0 ? 'original' : { maxBitrate: cap } };
 }
