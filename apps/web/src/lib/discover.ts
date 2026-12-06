@@ -109,6 +109,8 @@ export function discoverSeeds(
   return { songs, have: [...have].slice(0, 20_000) };
 }
 
+/** Songs turned down in this tab: an answer already on its way when one was hidden leaves it out. */
+const hiddenHere = new Set<string>();
 /** The newest ask for each vibe: an older one that settles later changes nothing. */
 const latest = new Map<string, Promise<void>>();
 
@@ -135,7 +137,8 @@ export function loadDiscover(refresh = false): Promise<void> {
       ...(refresh ? { refresh: true } : {}),
       ...(vibe ? { vibe } : {}),
     })
-    .then((data) => {
+    .then((answer) => {
+      const data = { ...answer, songs: answer.songs.filter((p) => !hiddenHere.has(p.song.id)) };
       // Only a whole answer is kept for switching back; a part-filled one is asked again.
       const whole =
         (!songs.length || data.songs.length > 0) &&
@@ -182,6 +185,7 @@ export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promis
   const { client } = hubStore.get();
   if (!client) return;
   const { song } = pick;
+  hiddenHere.add(song.id);
   discoverStore.set((s) =>
     s.data
       ? { ...s, data: { ...s.data, songs: s.data.songs.filter((p) => p.song.id !== song.id) } }
@@ -263,6 +267,7 @@ export function loadMoodDiscover(): Promise<void> {
  */
 export function resetDiscover(): void {
   latest.clear();
+  hiddenHere.clear();
   answers.clear();
   try {
     sessionStorage.removeItem(VIBE_KEY);

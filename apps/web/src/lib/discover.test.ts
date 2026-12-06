@@ -1,7 +1,13 @@
 import type { Discover, HubClient } from '@renaissance/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { discoverStore, loadDiscover, resetDiscover, setDiscoverVibe } from './discover';
+import {
+  discoverStore,
+  hideDiscoverSong,
+  loadDiscover,
+  resetDiscover,
+  setDiscoverVibe,
+} from './discover';
 import { setHubForTests } from './hub';
 
 const whole: Discover = {
@@ -67,5 +73,17 @@ describe('Discover answers kept in the tab', () => {
     expect(discoverStore.get()).toMatchObject({ status: 'idle', data: null, vibe: null });
     await setDiscoverVibe(null);
     expect(discover).toHaveBeenCalledTimes(2);
+  });
+
+  it('a song turned down while an answer is on its way stays out of that answer', async () => {
+    let answer!: (d: Discover) => void;
+    const discover = vi.fn().mockReturnValue(new Promise<Discover>((r) => (answer = r)));
+    const hideSong = vi.fn().mockResolvedValue(undefined);
+    setHubForTests({ discover, hideSong } as unknown as HubClient);
+    const pending = loadDiscover();
+    await hideDiscoverSong(whole.songs[0]!, ((k: string) => k) as never);
+    answer(whole);
+    await pending;
+    expect(discoverStore.get().data?.songs).toEqual([]);
   });
 });
