@@ -139,7 +139,13 @@ export class Player {
     if (!session) return null;
     const decision = this.decide(track);
     return {
-      url: this.deps.adapter.streamUrl(session, track, decision.quality, playSessionId),
+      url: this.deps.adapter.streamUrl(
+        session,
+        track,
+        decision.quality,
+        playSessionId,
+        decision.method === 'direct',
+      ),
       method: decision.method,
       quality: decision.quality,
     };
