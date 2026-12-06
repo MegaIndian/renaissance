@@ -264,6 +264,48 @@ describe('the busy-MusicBrainz seam (functionality X, Y; design AM)', () => {
     await fineApp.close();
   });
 
+  it('`marks=0`: the caller marks library rows itself, so Jellyfin is not asked (speed pass)', async () => {
+    let lookups = 0;
+    const catalogue = fakeCatalogue();
+    catalogue.search = async (q: string) => ({
+      query: q,
+      songs: [{ id: 'dz:track:2', title: 'Hotel California', artist: 'Eagles' }],
+      albums: [],
+      artists: [],
+      cached: true,
+    });
+    const app = await buildApp({
+      config: loadConfig({ RENAISSANCE_HUB_DB: ':memory:', JELLYFIN_URL: 'http://jf.test' }),
+      stores: memoryStores(),
+      authenticator: staticAuthenticator({ 'tok-sahil': sahil }),
+      library: {
+        configured: true,
+        find: async () => undefined,
+        search: async () => {
+          lookups += 1;
+          return { tracks: [], albums: [], artists: [] };
+        },
+        tracksByArtists: async () => {
+          lookups += 1;
+          return [];
+        },
+        refresh: async () => true,
+      } as unknown as JellyfinLibrary,
+      catalogue,
+      startRunner: false,
+    });
+    await app.ready();
+    const res = await app.inject({
+      url: '/catalogue/search?q=hotel%20california&marks=0',
+      headers: routeAuth,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(lookups).toBe(0);
+    await app.inject({ url: '/catalogue/search?q=hotel%20california', headers: routeAuth });
+    expect(lookups).toBeGreaterThan(0);
+    await app.close();
+  });
+
   it('Enter answers from the typeahead rows at once when they hold the song typed; the full search runs on behind it (speed pass)', async () => {
     let fullStarted = 0;
     let releaseFull: () => void = () => {};

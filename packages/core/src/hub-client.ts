@@ -100,11 +100,19 @@ export function createHubClient(options: HubClientOptions) {
   return {
     url: base,
     /** Typeahead (F61): abortable, so the app drops the answer to letters already replaced. */
-    catalogueSearch: (q: string, signal?: AbortSignal, options: { full?: boolean } = {}) =>
+    /**
+     * `marks: false`: the caller marks the rows already in the library itself (the web app holds
+     * the whole library), so the hub skips its Jellyfin lookups and answers sooner.
+     */
+    catalogueSearch: (
+      q: string,
+      signal?: AbortSignal,
+      options: { full?: boolean; marks?: boolean } = {},
+    ) =>
       call(
         CatalogueSearch,
         'GET',
-        `/catalogue/search?q=${encodeURIComponent(q)}${options.full ? '&full=1' : ''}`,
+        `/catalogue/search?q=${encodeURIComponent(q)}${options.full ? '&full=1' : ''}${options.marks === false ? '&marks=0' : ''}`,
         undefined,
         signal,
       ),
