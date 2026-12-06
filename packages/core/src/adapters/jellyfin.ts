@@ -285,16 +285,17 @@ export function toPlaylist(item: JfItem): Playlist {
   });
 }
 
+const TRACK_FIELDS = 'DateCreated,DateLastSaved,Genres,MediaStreams,ParentId';
 /**
- * Song lists leave out MediaStreams: Jellyfin reads them from its database per song, which made the
- * library's song list take 1.8 s instead of 0.18 s for 300 songs (and 850 kB instead of 520 kB);
- * the codec comes from `Container` (speed pass, 2026-12-05). One song's details keep them.
+ * The whole-library song list (`library.tracks` without `details`) leaves out MediaStreams: Jellyfin
+ * reads them per song, which made 300 songs take 1.8 s instead of 0.18 s and 850 kB instead of 520 kB;
+ * the codec comes from `Container` (speed pass, 2026-12-05, ADR 0014). Every other list is small and
+ * keeps them.
  */
-const TRACK_FIELDS = 'DateCreated,DateLastSaved,Genres,ParentId';
-const TRACK_DETAIL_FIELDS = 'DateCreated,DateLastSaved,Genres,MediaStreams,ParentId';
+const LIBRARY_TRACK_FIELDS = 'DateCreated,DateLastSaved,Genres,ParentId';
 const ALBUM_FIELDS = 'DateCreated,DateLastSaved,Genres,ChildCount';
 /** A song's and an album's fields together, for a fetch by id whose kinds are not known. */
-const MUSIC_FIELDS = 'DateCreated,DateLastSaved,Genres,ParentId,ChildCount';
+const MUSIC_FIELDS = 'DateCreated,DateLastSaved,Genres,MediaStreams,ParentId,ChildCount';
 const ARTIST_FIELDS = 'DateCreated,Overview';
 const PLAYLIST_FIELDS = 'DateCreated,ChildCount';
 
@@ -480,7 +481,6 @@ export class JellyfinAdapter implements ServerAdapter {
       Years: query.year,
       StartIndex: page.start,
       Limit: page.limit,
-      ...(query.details ? { Fields: TRACK_DETAIL_FIELDS } : {}),
     };
   }
 
@@ -565,8 +565,15 @@ export class JellyfinAdapter implements ServerAdapter {
             SortOrder: 'Ascending',
           })
         ).items,
-      tracks: (page = {}, query = {}) => tracksWhere(this.queryParams(query, page), page),
-      track: async (id) => toTrack(await one(id, TRACK_DETAIL_FIELDS)),
+      tracks: (page = {}, query = {}) =>
+        tracksWhere(
+          {
+            ...this.queryParams(query, page),
+            ...(query.details ? {} : { Fields: LIBRARY_TRACK_FIELDS }),
+          },
+          page,
+        ),
+      track: async (id) => toTrack(await one(id, TRACK_FIELDS)),
       genres: async () => {
         const result = await this.request('GET', '/MusicGenres', JfItemsResult, {
           token,
@@ -751,7 +758,7 @@ export class JellyfinAdapter implements ServerAdapter {
             {
               Ids: wanted.slice(start, start + chunk).join(','),
               IncludeItemTypes: kind === 'track' ? 'Audio' : 'MusicAlbum',
-              Fields: kind === 'track' ? TRACK_DETAIL_FIELDS : ALBUM_FIELDS,
+              Fields: kind === 'track' ? TRACK_FIELDS : ALBUM_FIELDS,
             },
             options.signal,
           );

@@ -15,21 +15,24 @@ cached answer), though the web app holds the whole library.
 
 1. **App shell cache.** A service worker (`apps/web/public/sw.js`, registered by `src/lib/sw.ts` in
    built copies only) answers navigations with the cached page and fetches it again in the background;
-   hashed `/assets/` files are cache-first and kept only when their content type matches the name.
-   Assets neither the shown page nor the new one names are pruned when the page changes. A page from an
-   older build that misses a chunk reloads, at most once a minute. The hub, the FLAC proxy and the media
-   server never go through the worker.
-2. **Light song lists.** Whole-library song lists (the full sync, recently played, favourites) leave out
-   `MediaStreams`; the codec comes from `Container`. `ItemQuery.details` asks for the streams, and the
-   delta's new songs, `byIds` and one song's details use it. After a full sync the web app fills in codec,
-   bitrate and sample rate in the background, a page at a time. A delta keeps the cached details of a
-   song it updates without them. Until a song has its bitrate, the playback policy treats a lossless
+   hashed `/assets/` files are cache-first and kept only when their content type matches the name. A
+   redirected or failed page is never kept. When the page changes, assets neither page names are pruned
+   once a week old (lazy chunks are never named, and a page still open from the build before needs its
+   own). A page from an older build that misses a chunk reloads, at most once a minute. The hub, the
+   FLAC proxy and the media server never go through the worker. Taking it out needs a `sw.js` that
+   unregisters itself.
+2. **Light song lists.** The whole-library song list (`library.tracks`) leaves out `MediaStreams`; the
+   codec comes from `Container`. `ItemQuery.details` asks for them, and the delta's new songs use it;
+   every other list (recently played, favourites, playlists, search, by id) and one song keep them. The
+   web app fills in codec, bitrate and sample rate in the background after any sync that leaves songs
+   without them, saving each page as it arrives, so a pass cut short resumes. A delta keeps the cached
+   details of a song it updates without them, unless its container changed. Until a song has its bitrate, the playback policy treats a lossless
    codec, or a container that can hold one (m4a, mp4, caf), as over any cap, and a lossy one as within a
    cap of 320 kbps or more and over a lower one.
 3. **Library marks in the web app.** `GET /catalogue/search` takes `marks=0`: the hub skips its Jellyfin
    lookups and the caller marks the rows. The web app sends it once its library has finished a sync, and
-   marks rows from its index (same title, the artists' first telling word in common), again whenever the
-   library changes. Other clients keep the hub's marks.
+   marks rows from its index (same title, same main artist, featured credits and a leading "the"
+   aside), again whenever the library changes. Other clients keep the hub's marks.
 
 ## Consequences
 

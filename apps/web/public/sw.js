@@ -1,10 +1,13 @@
-// Renaissance app shell, from this device (speed pass, 2026-12-05). A returning visit opens the page
-// and its scripts from the cache, with no round trip before the first paint; the page is fetched
-// again in the background, so a new build shows on the visit after it lands. Only this player's own
-// page and hashed /assets/ files are kept: the hub, the FLAC proxy and the media server are never
-// touched. Remove the registration (src/lib/sw.ts) to go back to the network every time.
+// Renaissance app shell, from this device (speed pass, 2026-12-05, ADR 0014). A returning visit opens
+// the page and its scripts from the cache, with no round trip before the first paint; the page is
+// fetched again in the background, so a new build shows on the visit after it lands. Only this
+// player's own page and hashed /assets/ files are kept: the hub, the FLAC proxy and the media server
+// are never touched. To take it out, ship a sw.js that unregisters itself (removing the register
+// call alone leaves installed copies running).
 const CACHE = 'renaissance-shell-v1';
 const PAGE = '/';
+/** Files of earlier builds stay this long after the page that named them was replaced. */
+const KEEP_OLD_MS = 7 * 24 * 60 * 60 * 1000;
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
@@ -24,22 +27,26 @@ self.addEventListener('fetch', (event) => {
 async function shell(event) {
   const cache = await caches.open(CACHE);
   const cached = await cache.match(PAGE);
-  const fresh = fetch(PAGE, { cache: 'no-cache' }).then(async (response) => {
-    if (response.ok && isType(response, 'text/html')) {
-      const html = await response.clone().text();
-      const before = cached ? await cached.clone().text() : '';
-      await cache.put(PAGE, response.clone());
-      // Scripts neither the page shown now nor the new one names go; the page still loading
-      // from the old copy keeps everything it names.
-      if (before && before !== html) await prune(cache, [before, html]);
-    }
+  if (!cached) {
+    // First visit: the browser's own request (it follows any redirect itself); every route of
+    // the app is the same page, so it is kept as the page.
+    const response = await fetch(event.request);
+    if (response.ok && !response.redirected && isType(response, 'text/html'))
+      event.waitUntil(cache.put(PAGE, response.clone()));
     return response;
-  });
-  if (cached) {
-    event.waitUntil(fresh.catch(() => undefined));
-    return cached;
   }
-  return fresh;
+  // Read the copy shown now before it is handed to the page: its body can be read only once.
+  const before = await cached.clone().text();
+  const fresh = fetch(PAGE, { cache: 'no-cache' }).then(async (response) => {
+    // A redirect (a sign-in page in front of the player) or an error is never kept as the page.
+    if (!response.ok || response.redirected || !isType(response, 'text/html')) return;
+    const html = await response.text();
+    if (html === before) return;
+    await cache.put(PAGE, new Response(html, { headers: response.headers }));
+    await prune(cache, [before, html]);
+  });
+  event.waitUntil(fresh.catch(() => undefined));
+  return cached;
 }
 
 /** A hashed file never changes: from the cache when held, else fetched and kept if it is what it says. */
@@ -54,21 +61,29 @@ async function cacheFirst(request, url) {
       ? 'javascript'
       : '';
   // Never keep a page under a script's name (a server that answers a missing file with the page).
-  if (response.ok && (!wanted || isType(response, wanted)))
+  if (response.ok && !response.redirected && (!wanted || isType(response, wanted)))
     await cache.put(request, response.clone());
   return response;
 }
 
 function isType(response, part) {
-  return (response.headers.get('content-type') || '').includes(part);
+  return (response.headers.get('content-type') || '').toLowerCase().includes(part);
 }
 
+/**
+ * Files no current page names (lazily loaded chunks are never named) go only once they are a week
+ * old, so a page still open from the build before keeps the chunks it loads later.
+ */
 async function prune(cache, pages) {
   const named = new Set(
     pages.flatMap((html) => [...html.matchAll(/\/assets\/[^"'\s)]+/g)].map((m) => m[0])),
   );
+  const now = Date.now();
   for (const request of await cache.keys()) {
     const path = new URL(request.url).pathname;
-    if (path.startsWith('/assets/') && !named.has(path)) await cache.delete(request);
+    if (!path.startsWith('/assets/') || named.has(path)) continue;
+    const response = await cache.match(request);
+    const date = Date.parse(response?.headers.get('date') || '');
+    if (!Number.isFinite(date) || now - date > KEEP_OLD_MS) await cache.delete(request);
   }
 }

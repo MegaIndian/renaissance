@@ -308,5 +308,36 @@ describe('keepDetails', () => {
     });
     expect(keepDetails(cached, { ...bare, bitrate: 320_000 }).bitrate).toBe(320_000);
     expect(keepDetails(undefined, bare)).toBe(bare);
+    // Another file format under the same id: the old details do not carry over.
+    const replaced = { ...bare, container: 'mp3', codec: 'mp3' };
+    expect(keepDetails({ ...cached, container: 'flac' }, replaced).bitrate).toBeUndefined();
+  });
+});
+
+describe('stream details through a delta (speed pass)', () => {
+  it('a new song also in the edited page keeps the details its own listing brought', async () => {
+    const old = { ...t('old', 1), dateAdded: '2026-01-01T00:00:00.000Z' };
+    const { lib } = fakeLibrary({ tracks: [old], albums: [], artists: [], playlists: [] });
+    const store = new MemoryLibraryStore();
+    await syncLibrary(lib, store);
+    const fresh = {
+      ...t('new', 2),
+      dateAdded: '2099-01-01T00:00:00.000Z',
+      codec: 'flac',
+      bitrate: 900_000,
+    };
+    const { bitrate: _b, ...bare } = fresh;
+    lib.tracks = (p, q) =>
+      Promise.resolve(
+        q?.sort === 'lastSaved'
+          ? { items: [bare], total: 2 }
+          : {
+              items: [fresh, old].slice(p?.start ?? 0, (p?.start ?? 0) + (p?.limit ?? 2)),
+              total: 2,
+            },
+      );
+    const result = await syncLibrary(lib, store);
+    expect(result.mode).toBe('delta');
+    expect(result.snapshot.tracks.find((x) => x.id === 'new')?.bitrate).toBe(900_000);
   });
 });
