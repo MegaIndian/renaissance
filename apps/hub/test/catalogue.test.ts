@@ -98,19 +98,22 @@ describe('rate limiter', () => {
     vi.useRealTimers();
   });
 
-  it('never refuses a patient call, and runs it after the calls already waiting', async () => {
+  it('runs patient calls only when nobody else waits, in a lane with its own cap', async () => {
     vi.useFakeTimers();
-    const limiter = createRateLimiter(1000, { maxQueue: 1 });
+    const limiter = createRateLimiter(1000, { maxQueue: 1, maxBackground: 2 });
     const order: string[] = [];
     const first = limiter.schedule(async () => order.push('running'));
-    const waiting = limiter.schedule(async () => order.push('waiting'));
-    await expect(limiter.schedule(async () => order.push('typed'))).rejects.toMatchObject({
-      code: 'busy',
-    });
-    const patient = limiter.schedule(async () => order.push('patient'), { patient: true });
-    await vi.advanceTimersByTimeAsync(3000);
-    await Promise.all([first, waiting, patient]);
-    expect(order).toEqual(['running', 'waiting', 'patient']);
+    const p1 = limiter.schedule(async () => order.push('patient 1'), { patient: true });
+    const p2 = limiter.schedule(async () => order.push('patient 2'), { patient: true });
+    // The patient lane is full: a third is refused, the typing is not.
+    await expect(
+      limiter.schedule(async () => order.push('patient 3'), { patient: true }),
+    ).rejects.toMatchObject({ code: 'busy' });
+    const typed = limiter.schedule(async () => order.push('typed'));
+    await vi.advanceTimersByTimeAsync(4000);
+    await Promise.all([first, p1, p2, typed]);
+    // Typed after the patient calls, yet it goes first.
+    expect(order).toEqual(['running', 'typed', 'patient 1', 'patient 2']);
     vi.useRealTimers();
   });
 });

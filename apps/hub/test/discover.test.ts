@@ -287,10 +287,42 @@ describe('Discover (F88)', () => {
     expect(whole.songs.length).toBeGreaterThan(0);
   });
 
+  it('keeps a chart-only answer for a profile with no seed songs (an empty library)', async () => {
+    const stores = memoryStores();
+    const { client } = fakeDeezer();
+    let charts = 0;
+    const realChart = client.chart;
+    client.chart = ((...args: Parameters<DeezerClient['chart']>) => {
+      charts += 1;
+      return realChart(...args);
+    }) as DeezerClient['chart'];
+    const discover = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      now: () => NOW,
+    });
+    const first = await discover.build(sahil.id, { songs: [], have: [] });
+    expect(first.songs).toEqual([]);
+    expect(first.chart.length).toBeGreaterThan(0);
+    const again = await discover.build(sahil.id, { songs: [], have: [] });
+    expect(again).toEqual(first);
+    expect(charts).toBe(1);
+  });
+
   it('asks Deezer as a patient caller, so a busy queue never empties the page', async () => {
     const seen: unknown[] = [];
-    const { client } = fakeDeezer();
-    for (const name of ['searchTrack', 'radio', 'albums', 'albumTracks', 'chart'] as const) {
+    const { client } = fakeDeezer({
+      station: async () => [track(900, 'Station Song', artist(90, 'Station Artist'))],
+    });
+    for (const name of [
+      'searchTrack',
+      'radio',
+      'station',
+      'albums',
+      'albumTracks',
+      'chart',
+    ] as const) {
       const real = client[name] as (...a: unknown[]) => unknown;
       (client as Record<string, unknown>)[name] = (...a: unknown[]) => {
         seen.push(a.at(-1));
@@ -298,12 +330,14 @@ describe('Discover (F88)', () => {
       };
     }
     const stores = memoryStores();
-    await discoverService({
+    const service = discoverService({
       deezer: client,
       cache: stores.cache,
       hidden: stores.hidden,
       now: () => NOW,
-    }).build(sahil.id, { songs: seeds, have });
+    });
+    await service.build(sahil.id, { songs: seeds, have });
+    await service.build(sahil.id, { songs: seeds, have, vibe: 'edm' });
     expect(seen.length).toBeGreaterThan(0);
     for (const who of seen) expect(who).toEqual({ patient: true });
   });

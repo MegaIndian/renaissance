@@ -47,10 +47,11 @@ export function Discover() {
   useEffect(() => {
     if (hub.client && discoverStore.get().status === 'idle') void loadDiscover();
   }, [hub.client]);
-  // The mood row follows the session: asked again when its seed songs change.
+  // The mood row follows the session: asked again when its seed songs change. It is hidden while a
+  // vibe is on, so it is not asked for then.
   useEffect(() => {
-    if (hub.client) void loadMoodDiscover();
-  }, [hub.client, mood.session, libraryLoaded]);
+    if (hub.client && !vibe) void loadMoodDiscover();
+  }, [hub.client, mood.session, libraryLoaded, vibe]);
 
   if (!hub.client) {
     return (
@@ -121,15 +122,15 @@ export function Discover() {
         aria-label={t('discover.vibe.label')}
         className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
       >
-        <Chip on={!vibe} onClick={() => void setDiscoverVibe(null)}>
+        <Chip nowrap on={!vibe} onClick={() => void setDiscoverVibe(null)}>
           {t('discover.vibe.yours')}
         </Chip>
-        <Chip on={false} onClick={() => void surpriseVibe()}>
+        <Chip nowrap on={false} onClick={() => void surpriseVibe()}>
           <Icon name="shuffle" className="mr-1 size-3" />
           {t('discover.vibe.surprise')}
         </Chip>
         {DISCOVER_VIBES.map((v) => (
-          <Chip key={v.id} on={vibe === v.id} onClick={() => void setDiscoverVibe(v.id)}>
+          <Chip nowrap key={v.id} on={vibe === v.id} onClick={() => void setDiscoverVibe(v.id)}>
             {t(`discover.vibe.${v.id}`)}
           </Chip>
         ))}

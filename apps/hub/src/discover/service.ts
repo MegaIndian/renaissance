@@ -46,21 +46,6 @@ export const SEEDS_MAX = 12;
 export const RADIO_SIZE = 40;
 export const PICKS_MAX = 30;
 
-/**
- * One Discover answer is about forty Deezer calls at once (a mix per seed, each seed's albums, the
- * chart); with the mood row or a vibe beside it that passed the limiter's queue cap, the overflow
- * was refused as `busy`, and a page with no songs and no chart was kept for six hours (Sahil,
- * 2026-12-06: "the Not for me and the Discover tab is gone"). Discover's calls wait their turn.
- */
-const PATIENT = { patient: true } as const;
-
-/**
- * Whether an answer has every part it was asked for: songs, and for the profile's own mix the
- * chart. Only a whole answer is kept; a part Deezer did not fill is asked again on the next open.
- */
-export function discoverComplete(answer: Pick<Discover, 'songs' | 'chart' | 'vibe'>): boolean {
-  return answer.songs.length > 0 && (!!answer.vibe || answer.chart.length > 0);
-}
 export const PER_ARTIST_MAX = 2;
 export const RELEASE_DAYS = 90;
 export const RELEASES_MAX = 10;
@@ -74,6 +59,27 @@ export const VIBE_NEAR_BONUS = 1.5;
 interface Seed {
   song: DiscoverSeed;
   track: DeezerTrack;
+}
+
+/**
+ * One Discover answer is about forty Deezer calls at once (a mix per seed, each seed's albums, the
+ * chart); with the mood row or a vibe beside it that passed the limiter's queue cap, the overflow
+ * was refused as `busy`, and a page with no songs and no chart was kept for six hours (Sahil,
+ * 2026-12-06: "the Not for me and the Discover tab is gone"). Discover's calls wait in the
+ * limiter's background lane instead.
+ */
+const PATIENT = { patient: true } as const;
+
+/**
+ * Whether an answer has every part it was asked for: songs when Deezer knew any seed song, and for
+ * the profile's own mix the chart. Only a whole answer is kept; a part Deezer did not fill is asked
+ * again on the next open. A profile with no seeds (an empty library) is whole with the chart alone.
+ */
+export function discoverComplete(
+  answer: Pick<Discover, 'songs' | 'chart' | 'seeds' | 'vibe'>,
+): boolean {
+  if (answer.seeds.length && !answer.songs.length) return false;
+  return answer.vibe ? answer.songs.length > 0 : answer.chart.length > 0;
 }
 
 export function discoverService(deps: {

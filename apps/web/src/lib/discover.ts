@@ -110,6 +110,8 @@ export function discoverSeeds(
 }
 
 let inFlight: { vibe: DiscoverVibeId | null; run: Promise<void> } | null = null;
+/** The newest ask for each vibe: an older one that settles later changes nothing. */
+const latest = new Map<string, Promise<void>>();
 
 /**
  * Loads Discover for the chosen vibe once per session (or again with `refresh`); concurrent calls
@@ -134,17 +136,24 @@ export function loadDiscover(refresh = false): Promise<void> {
     })
     .then((data) => {
       // Only a whole answer is kept for switching back; a part-filled one is asked again.
-      if (data.songs.length && (vibe || data.chart.length)) answers.set(vibe ?? '', data);
+      const whole =
+        (!data.seeds.length || data.songs.length > 0) &&
+        (vibe ? data.songs.length > 0 : data.chart.length > 0);
+      if (latest.get(vibe ?? '') !== run) return;
+      if (whole) answers.set(vibe ?? '', data);
       else answers.delete(vibe ?? '');
       if (discoverStore.get().vibe === vibe) discoverStore.set({ status: 'ready', data, vibe });
     })
     .catch(() => {
+      if (latest.get(vibe ?? '') !== run) return;
       if (discoverStore.get().vibe === vibe) discoverStore.set((s) => ({ ...s, status: 'failed' }));
     })
     .finally(() => {
       if (inFlight?.run === run) inFlight = null;
+      if (latest.get(vibe ?? '') === run) latest.delete(vibe ?? '');
     });
   inFlight = { vibe, run };
+  latest.set(vibe ?? '', run);
   return run;
 }
 
@@ -249,9 +258,13 @@ export function loadMoodDiscover(): Promise<void> {
     });
 }
 
-/** Tests: back to nothing loaded. */
-export function resetDiscoverForTests(): void {
+/**
+ * Back to nothing loaded: on a sign-out, so the next person in this tab never sees the last one's
+ * answers (built from their library), and in tests.
+ */
+export function resetDiscover(): void {
   inFlight = null;
+  latest.clear();
   answers.clear();
   try {
     sessionStorage.removeItem(VIBE_KEY);
@@ -261,3 +274,5 @@ export function resetDiscoverForTests(): void {
   discoverStore.set({ status: 'idle', data: null, vibe: null });
   moodDiscoverStore.set({ status: 'idle', seedKey: '', picks: [] });
 }
+
+export const resetDiscoverForTests = resetDiscover;

@@ -49,6 +49,8 @@ export function startApp(queryClient: QueryClient): void {
       stopLibrary();
       getPlayer().clear();
       queryClient.clear();
+      // Discover's answers in this tab were built from this person's library.
+      void import('./discover').then((m) => m.resetDiscover());
       if (lastSession && state.reason !== 'expired') {
         rememberServer(null);
         void deleteLibrary(lastSession);

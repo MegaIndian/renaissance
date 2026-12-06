@@ -253,10 +253,13 @@ function playingKey(userId: string): string {
   return `${PLAYING_KEY}.${userId}`;
 }
 
-/** Whether this user's song was playing when the page was last left (refresh, closed tab). */
+/**
+ * Whether this user's song was playing when the page was last left. Kept for the browser tab only
+ * (sessionStorage): a refresh carries on, a tab or app opened later comes back paused.
+ */
 export function loadWasPlaying(userId: string): boolean {
   try {
-    return localStorage.getItem(playingKey(userId)) === '1';
+    return sessionStorage.getItem(playingKey(userId)) === '1';
   } catch {
     return false;
   }
@@ -265,7 +268,7 @@ export function loadWasPlaying(userId: string): boolean {
 /** Keep whether the song is playing, so a refresh carries on the same way. */
 export function saveWasPlaying(userId: string, playing: boolean): void {
   try {
-    localStorage.setItem(playingKey(userId), playing ? '1' : '0');
+    sessionStorage.setItem(playingKey(userId), playing ? '1' : '0');
   } catch (error) {
     debug('play state save failed', error);
   }
@@ -355,6 +358,7 @@ export function forgetQueue(userId: string): void {
   try {
     localStorage.removeItem(queueKey(userId));
     localStorage.removeItem(positionKey(userId));
+    sessionStorage.removeItem(playingKey(userId));
     localStorage.removeItem(playingKey(userId));
   } catch {
     /* nothing to forget */
@@ -651,20 +655,82 @@ const INTERACTIVE = 'button, a, input, select, textarea, label, [role="button"],
 
 /**
  * The song was playing before the refresh: play it again from where it was, now if the browser
- * allows sound, otherwise on the first tap or key anywhere on the page. A tap that itself starts
- * or toggles playback (Play, a song row) is left to do that.
+ * allows sound, otherwise on the first tap or key on a plain part of the page. A tap on a control
+ * (Play, a song row, a sample, a link) is the user choosing something else: it ends the wait.
  */
 function resumeAfterReload(p: Player): void {
   resumePending = true;
-  const stop = (): void => {
-    resumePending = false;
+  const gestureCleanups: Array<() => void> = [];
+  const unlisten = (): void => {
     while (gestureCleanups.length) gestureCleanups.pop()?.();
   };
-  const gestureCleanups: Array<() => void> = [];
+  // Watching one try to see whether the browser let it play.
+  let watch: (() => void) | null = null;
+  const stop = (): void => {
+    resumePending = false;
+    unlisten();
+    watch?.();
+    watch = null;
+  };
+  // Where the last touch began: a touch that moved was a scroll, which a browser does not take as
+  // leave to play.
+  let touchStart: { x: number; y: number } | null = null;
+  // True once the browser refused a try: the player then sits in 'error' until the next one.
+  let refused = false;
+  const arm = (): void => {
+    const onGesture = (event: Event): void => {
+      if (!resumePending) {
+        stop();
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest(INTERACTIVE)) {
+        // A key or touch on a control is followed by its click, which ends the wait.
+        if (event.type === 'click') stop();
+        return;
+      }
+      if (event.type === 'keyup' && (event as KeyboardEvent).key === 'Escape') return;
+      if (event.type === 'touchend') {
+        const touch = (event as TouchEvent).changedTouches?.[0];
+        if (
+          touch &&
+          touchStart &&
+          Math.hypot(touch.clientX - touchStart.x, touch.clientY - touchStart.y) > 10
+        )
+          return;
+      }
+      playIfStillPaused();
+    };
+    gestureCleanups.push(
+      listen(document, 'touchstart', (event: Event) => {
+        const touch = (event as TouchEvent).touches?.[0];
+        touchStart = touch ? { x: touch.clientX, y: touch.clientY } : null;
+      }),
+    );
+    for (const type of ['click', 'keyup', 'touchend'])
+      gestureCleanups.push(listen(document, type, onGesture));
+  };
   const playIfStillPaused = (): void => {
     const wanted = resumePending;
-    stop();
-    if (wanted && p.snapshot.status === 'paused') void p.play();
+    unlisten();
+    const status = p.snapshot.status;
+    if (!wanted || !(status === 'paused' || (refused && status === 'error'))) {
+      stop();
+      return;
+    }
+    // The browser may still say no (a gesture it does not count): then wait for the next one.
+    watch?.();
+    watch = p.subscribe((snapshot) => {
+      if (snapshot.status === 'loading') return;
+      watch?.();
+      watch = null;
+      if (snapshot.status === 'error') {
+        refused = true;
+        resumePending = true;
+        arm();
+      }
+    });
+    void p.play();
   };
   void canAutoplay().then((allowed) => {
     if (!resumePending) return; // the user already played or chose something
@@ -672,20 +738,7 @@ function resumeAfterReload(p: Player): void {
       playIfStillPaused();
       return;
     }
-    // A click is seen after the button's own handler, so Play is not pressed twice; a touch on a
-    // plain part of the page is enough on an iPhone, which sends no click there.
-    const onGesture = (event: Event): void => {
-      if (!resumePending) {
-        stop();
-        return;
-      }
-      const target = event.target instanceof Element ? event.target : null;
-      // A key or touch on a control is followed by its click, which decides.
-      if (event.type !== 'click' && target?.closest(INTERACTIVE)) return;
-      playIfStillPaused();
-    };
-    for (const type of ['click', 'keyup', 'touchend'])
-      gestureCleanups.push(listen(document, type, onGesture));
+    arm();
     pageCleanups.push(stop);
   });
 }

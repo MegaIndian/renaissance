@@ -10,8 +10,8 @@
  *   pipeline's, the model's context) is never dropped;
  * - the queue is capped: past `maxQueue` a call fails at once with `busy`, so the apps can retry
  *   instead of waiting behind everyone else; a `vital` call (the pipeline resolving a request) is
- *   never refused and goes to the front of the queue; a `patient` call is never refused either but
- *   waits at the back.
+ *   never refused and goes to the front of the queue; a `patient` call waits in a background lane
+ *   with a larger cap of its own, taken only when the main queue is empty.
  */
 export class LimiterBusyError extends Error {
   readonly code: 'busy' | 'superseded';
@@ -39,8 +39,9 @@ export interface ScheduleOptions {
    */
   vital?: boolean;
   /**
-   * A background batch (Discover's mixes, releases and chart): never refused as `busy`, but waits
-   * at the back of the queue, so it neither fails nor holds up the typing.
+   * A background batch (Discover's mixes, releases and chart): waits in a lane of its own that runs
+   * only when nobody else is waiting, so it never holds up the typing nor counts against its cap.
+   * That lane has a larger cap of its own (`maxBackground`).
    */
   patient?: boolean;
 }
@@ -67,12 +68,16 @@ export const DEFAULT_MAX_QUEUE = 16;
 
 export function createRateLimiter(
   intervalMs: number,
-  options: { now?: () => number; maxQueue?: number } = {},
+  options: { now?: () => number; maxQueue?: number; maxBackground?: number } = {},
 ) {
   const now = options.now ?? Date.now;
   const maxQueue = options.maxQueue ?? DEFAULT_MAX_QUEUE;
   let nextAt = 0;
+  const maxBackground = options.maxBackground ?? maxQueue * 4;
   const queue: Entry[] = [];
+  /** Patient calls: run only when `queue` is empty. */
+  const background: Entry[] = [];
+  const next = (): Entry | undefined => queue.shift() ?? background.shift();
   const inFlight = new Map<string, Entry>();
   let pumping = false;
 
@@ -89,10 +94,14 @@ export function createRateLimiter(
     if (pumping) return;
     pumping = true;
     try {
-      for (let entry = queue.shift(); entry !== undefined; entry = queue.shift()) {
-        entry.started = true;
+      while (queue.length || background.length) {
+        // The next call is chosen once its slot comes, so a call typed during the wait still goes
+        // ahead of the background lane.
         const wait = nextAt - now();
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        const entry = next();
+        if (entry === undefined) break;
+        entry.started = true;
         nextAt = now() + intervalMs;
         try {
           settle(entry, { value: await entry.fn() });
@@ -145,7 +154,9 @@ export function createRateLimiter(
         const shared = inFlight.get(opts.key);
         if (shared) return join<T>(shared, opts);
       }
-      if (!opts.vital && !opts.patient && queue.length >= maxQueue)
+      if (opts.patient && !opts.vital) {
+        if (background.length >= maxBackground) return Promise.reject(new LimiterBusyError('busy'));
+      } else if (!opts.vital && queue.length >= maxQueue)
         return Promise.reject(new LimiterBusyError('busy'));
       const entry: Entry = {
         key: opts.key,
@@ -156,6 +167,7 @@ export function createRateLimiter(
       };
       const promise = join<T>(entry, opts);
       if (opts.vital) queue.unshift(entry);
+      else if (opts.patient) background.push(entry);
       else queue.push(entry);
       if (opts.key !== undefined) inFlight.set(opts.key, entry);
       void pump();
@@ -163,7 +175,7 @@ export function createRateLimiter(
     },
     /** Calls waiting for their turn (not the one running). */
     queued(): number {
-      return queue.length;
+      return queue.length + background.length;
     },
   };
 }

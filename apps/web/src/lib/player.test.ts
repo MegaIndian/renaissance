@@ -149,6 +149,7 @@ describe('volume persistence', () => {
   it("restoring the volume at start leaves a signed-in user's saved queue alone", () => {
     resetPlayerForTests();
     localStorage.clear();
+    sessionStorage.clear();
     const before = sessionStore.get();
     sessionStore.set({
       status: 'signedIn',
@@ -185,6 +186,7 @@ describe('volume persistence', () => {
       resetPlayerForTests();
       sessionStore.set(before);
       localStorage.clear();
+      sessionStorage.clear();
     }
   });
 });
@@ -248,6 +250,7 @@ describe('queue persistence', () => {
     vi.useFakeTimers();
     resetPlayerForTests();
     localStorage.clear();
+    sessionStorage.clear();
     sessionStore.set({
       status: 'signedIn',
       session,
@@ -285,6 +288,7 @@ describe('queue persistence', () => {
       vi.useRealTimers();
       resetPlayerForTests();
       localStorage.clear();
+      sessionStorage.clear();
     }
   });
 
@@ -292,6 +296,7 @@ describe('queue persistence', () => {
     vi.useFakeTimers();
     resetPlayerForTests();
     localStorage.clear();
+    sessionStorage.clear();
     const signedIn = {
       status: 'signedIn' as const,
       session,
@@ -330,6 +335,7 @@ describe('queue persistence', () => {
       vi.useRealTimers();
       resetPlayerForTests();
       localStorage.clear();
+      sessionStorage.clear();
     }
   });
 
@@ -405,6 +411,7 @@ describe('carrying on after a refresh', () => {
   it('a song that was playing plays on from the saved position when the browser allows sound', async () => {
     resetPlayerForTests();
     localStorage.clear();
+    sessionStorage.clear();
     const signOut = signIn();
     const media = stubMedia(true);
     try {
@@ -422,12 +429,14 @@ describe('carrying on after a refresh', () => {
       resetPlayerForTests();
       signOut();
       localStorage.clear();
+      sessionStorage.clear();
     }
   });
 
   it('a song that was paused comes back paused at its position', async () => {
     resetPlayerForTests();
     localStorage.clear();
+    sessionStorage.clear();
     const signOut = signIn();
     const media = stubMedia(true);
     try {
@@ -444,12 +453,14 @@ describe('carrying on after a refresh', () => {
       resetPlayerForTests();
       signOut();
       localStorage.clear();
+      sessionStorage.clear();
     }
   });
 
   it('when the browser wants a tap first, the first tap anywhere plays on, and the wait keeps "was playing"', async () => {
     resetPlayerForTests();
     localStorage.clear();
+    sessionStorage.clear();
     const signOut = signIn();
     const media = stubMedia(false);
     try {
@@ -469,12 +480,94 @@ describe('carrying on after a refresh', () => {
       resetPlayerForTests();
       signOut();
       localStorage.clear();
+      sessionStorage.clear();
     }
+  });
+
+  it('a scroll does not count as the tap, a refused try waits for the next tap, and a tap on a control ends the wait', async () => {
+    resetPlayerForTests();
+    localStorage.clear();
+    sessionStorage.clear();
+    const signOut = signIn();
+    const media = stubMedia(false);
+    const touch = (type: string, y: number) => {
+      const event = new Event(type, { bubbles: true });
+      const point = [{ clientX: 0, clientY: y }];
+      Object.defineProperty(event, type === 'touchstart' ? 'touches' : 'changedTouches', {
+        value: point,
+      });
+      document.body.dispatchEvent(event);
+    };
+    try {
+      saveQueue(session.userId, replace(emptyQueue, tracks, 0), 30);
+      saveWasPlaying(session.userId, true);
+      restoreQueue(session.userId);
+      await flush();
+      const player = getPlayer();
+      expect(player.snapshot.status).toBe('paused');
+      // A scroll: the touch moved.
+      touch('touchstart', 0);
+      touch('touchend', 80);
+      expect(player.snapshot.status).toBe('paused');
+      // A tap the browser still refuses: the song waits again for the next tap.
+      media.play.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
+      touch('touchstart', 0);
+      touch('touchend', 2);
+      await flush();
+      expect(player.snapshot.status).toBe('error');
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(player.snapshot.status).toBe('loading');
+      expect(player.snapshot.position).toBe(30);
+    } finally {
+      media.restore();
+      resetPlayerForTests();
+      signOut();
+      localStorage.clear();
+      sessionStorage.clear();
+    }
+  });
+
+  it('a first tap on a control (a sample, a link) ends the wait instead of starting the old song', async () => {
+    resetPlayerForTests();
+    localStorage.clear();
+    sessionStorage.clear();
+    const signOut = signIn();
+    const media = stubMedia(false);
+    const button = document.createElement('button');
+    document.body.append(button);
+    try {
+      saveQueue(session.userId, replace(emptyQueue, tracks, 0), 30);
+      saveWasPlaying(session.userId, true);
+      restoreQueue(session.userId);
+      await flush();
+      const player = getPlayer();
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(player.snapshot.status).toBe('paused');
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(player.snapshot.status).toBe('paused');
+    } finally {
+      button.remove();
+      media.restore();
+      resetPlayerForTests();
+      signOut();
+      localStorage.clear();
+      sessionStorage.clear();
+    }
+  });
+
+  it('"was playing" lasts for the browser tab only, so a later visit comes back paused', () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    saveWasPlaying(session.userId, true);
+    expect(loadWasPlaying(session.userId)).toBe(true);
+    sessionStorage.clear();
+    expect(loadWasPlaying(session.userId)).toBe(false);
   });
 
   it('pausing and playing are kept, and leaving the page keeps the exact position, not a pause', async () => {
     resetPlayerForTests();
     localStorage.clear();
+    sessionStorage.clear();
     const signOut = signIn();
     const media = stubMedia(true);
     try {
@@ -498,6 +591,7 @@ describe('carrying on after a refresh', () => {
       resetPlayerForTests();
       signOut();
       localStorage.clear();
+      sessionStorage.clear();
     }
   });
 });
