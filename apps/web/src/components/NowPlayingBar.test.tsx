@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -93,5 +93,23 @@ describe('NowPlayingBar with a catalogue sample', () => {
 
     await user.click(within(last).getByRole('button', { name: 'Stop the sample' }));
     expect(screen.queryByRole('contentinfo', { name: /Sample of/ })).toBeNull();
+  });
+
+  it('keeps the volume slider on a wide screen while a sample plays, and it sets the sample volume', async () => {
+    setLanguage('en');
+    setViewport(1280);
+    const { player } = signInFake();
+    renderWithI18n(<NowPlayingBar />);
+    await act(async () => {
+      await playSample(songs[0]!, songs);
+    });
+    const bar = screen.getByRole('contentinfo', { name: 'Sample of Song A' });
+    const slider = within(bar).getByRole('slider', { name: 'Volume' });
+    act(() => {
+      fireEvent.change(slider, { target: { value: '30' } });
+    });
+    // The player's setVolume passes it on to the sample (player.ts → setPreviewVolume).
+    expect(player.snapshot.volume).toBeCloseTo(0.3);
+    expect(within(bar).getByRole('slider', { name: 'Volume' })).toHaveValue('30');
   });
 });
