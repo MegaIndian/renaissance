@@ -117,6 +117,25 @@ describe('Discover prefetch (F88)', () => {
     expect(await t.jobs.prefetch(sahil, answer)).toBe(0);
   });
 
+  it('fetches at most 30 songs a week however often the answer changes', async () => {
+    const t = setup();
+    const batch = (n: number): Discover => ({
+      ...answer,
+      releases: [],
+      similar: Array.from({ length: 15 }, (_, i) => ({
+        id: `dz:artist:${n}-${i}`,
+        name: `Artist ${n}-${i}`,
+        because: ['Lil Tjay'],
+        songs: [song(`Song ${n}-${i}`, `Artist ${n}-${i}`)],
+      })),
+    });
+    expect(await t.jobs.prefetch(sahil, batch(1))).toBe(15);
+    expect(await t.jobs.prefetch(sahil, batch(2))).toBe(15);
+    expect(await t.jobs.prefetch(sahil, batch(3))).toBe(0);
+    t.advance(8 * DAY);
+    expect(await t.jobs.prefetch(sahil, batch(4))).toBe(15);
+  });
+
   it('makes a background song a person’s own ask when they add it, ahead of the rest', async () => {
     const t = setup();
     await t.jobs.prefetch(sahil, answer);

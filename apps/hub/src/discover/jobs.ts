@@ -32,6 +32,12 @@ import { primaryArtist } from './service.js';
 import type { DiscoverService } from './service.js';
 
 export const PREFETCH_MAX = 15;
+/**
+ * At most this many background songs per profile in any 7 days. Each song fetched changes the
+ * library, so the next Discover answer is built fresh and would fetch again: without a budget the
+ * library would grow with every open of the tab (seen live 2026-12-05, a second 15 within minutes).
+ */
+export const WEEKLY_BUDGET = 30;
 export const KEEP_DAYS = 14;
 export const REFRESH_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
@@ -75,8 +81,15 @@ export function discoverJobs(deps: {
 
   async function prefetch(profile: Profile, answer: Discover): Promise<number> {
     const asked = stores.requests.listMine(profile.id, 1000);
+    const weekAgo = now() - REFRESH_DAYS * DAY_MS;
+    const spent = asked.filter(
+      (r) => r.origin && r.requestedBy === profile.id && Date.parse(r.createdAt) >= weekAgo,
+    ).length;
+    const budget = Math.max(0, WEEKLY_BUDGET - spent);
+    if (budget === 0) return 0;
     let created = 0;
     for (const song of prefetchPicks(answer)) {
+      if (created >= budget) break;
       // Anything asked before (by a person, or by Discover and then removed) is not fetched again.
       if (asked.some((r) => same(song, r))) continue;
       const input: Parameters<RequestService['create']>[1] = {
