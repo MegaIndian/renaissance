@@ -8,6 +8,7 @@
 import {
   LibraryIndex,
   MemoryLibraryStore,
+  buildSnapshot,
   createStore,
   emptySnapshot,
   loadSnapshot,
@@ -265,6 +266,9 @@ export function refreshLibrary(options: { full?: boolean } = {}): Promise<void> 
       setSnapshot(snapshot);
       patchSync({ status: 'idle', progress: null, mode: result.mode });
       void fetchMissed(current);
+      // Songs still without stream details (after a full sync, or a pass cut short): fill them in.
+      if (snapshot.tracks.some((t) => t.bitrate === undefined && !detailsChecked.has(t.id)))
+        void fetchDetails(current);
     })
     .catch((error: unknown) => {
       if (active !== current) return;
@@ -288,6 +292,69 @@ export function refreshLibrary(options: { full?: boolean } = {}): Promise<void> 
   syncing = mine;
   syncingFull = options.full === true;
   return mine;
+}
+
+/** Songs asked for with stream details per request while the details are filled in. */
+const DETAILS_PAGE = 200;
+/** The session whose details are being filled in, so a second sync does not start a second pass. */
+let fillingDetailsFor: object | null = null;
+/** Songs a pass looked at this session: one Jellyfin lists no bitrate for is not asked again and again. */
+const detailsChecked = new Set<string>();
+
+/**
+ * The whole-library song list comes without stream details (codec, bitrate, sample rate), which
+ * Jellyfin reads per song (speed pass, 2026-12-05, ADR 0014): they are filled in afterwards in the
+ * background, each page saved as it arrives, so a pass cut short resumes after the next sync. The
+ * playback policy treats a song without them carefully meanwhile.
+ */
+async function fetchDetails(current: NonNullable<typeof active>): Promise<void> {
+  if (fillingDetailsFor === current) return;
+  fillingDetailsFor = current;
+  try {
+    const library = current.adapter.library(current.session);
+    for (let start = 0; ; start += DETAILS_PAGE) {
+      if (active !== current) return;
+      const page = await library.tracks(
+        { start, limit: DETAILS_PAGE, signal: current.abort.signal },
+        { sort: 'dateAdded', order: 'desc', details: true },
+      );
+      const details = new Map<string, Pick<Track, 'codec' | 'bitrate' | 'sampleRate'>>();
+      for (const t of page.items) {
+        detailsChecked.add(t.id);
+        if (t.bitrate !== undefined)
+          details.set(t.id, {
+            bitrate: t.bitrate,
+            ...(t.codec !== undefined ? { codec: t.codec } : {}),
+            ...(t.sampleRate !== undefined ? { sampleRate: t.sampleRate } : {}),
+          });
+      }
+      if (active !== current) return;
+      if (details.size) {
+        patchItems(
+          'track',
+          (item) => {
+            const d = details.get(item.id);
+            return d && (item as Track).bitrate === undefined
+              ? ({ ...item, ...d } as CacheItem)
+              : item;
+          },
+          { broadcast: false },
+        );
+      }
+      // Nothing left without details: done before the end of the list.
+      if (
+        !libraryStore
+          .get()
+          .snapshot.tracks.some((t) => t.bitrate === undefined && !detailsChecked.has(t.id))
+      )
+        break;
+      if (page.items.length < DETAILS_PAGE || start + page.items.length >= page.total) break;
+    }
+  } catch (error) {
+    debug('stream details fetch failed; the next sync resumes it', error);
+  } finally {
+    if (fillingDetailsFor === current) fillingDetailsFor = null;
+  }
 }
 
 /** Fetch what earlier pushes named and could not get; a failure keeps the ids for the next time. */
@@ -375,7 +442,33 @@ export async function startLibrary(adapter: ServerAdapter, session: Session): Pr
   } catch {
     /* an unreadable cache is rebuilt by the sync below */
   }
-  await refreshLibrary();
+  // Nothing on disk at all (a cut-off first sync may have left songs without a sync time: those
+  // stay on screen while the sync runs).
+  const loaded = libraryStore.get().snapshot;
+  const firstEver = !loaded.syncedAt && loaded.tracks.length === 0;
+  const sync = refreshLibrary();
+  if (firstEver && active) void seedHome(active);
+  await sync;
+}
+
+/**
+ * A first visit has nothing cached and the whole library to sync: Home's songs (recently played and
+ * favourites, two small requests) are shown while it runs, instead of after it (speed pass,
+ * 2026-12-05). Never saved; the sync's result replaces it.
+ */
+async function seedHome(current: NonNullable<typeof active>): Promise<void> {
+  try {
+    const library = current.adapter.library(current.session);
+    const [recent, favorites] = await Promise.all([
+      library.recentlyPlayed(12),
+      library.favorites({ start: 0, limit: 50 }),
+    ]);
+    if (active !== current || libraryStore.get().snapshot.syncedAt) return;
+    const byId = new Map([...recent, ...favorites.items].map((t) => [t.id, t]));
+    setSnapshot(buildSnapshot([...byId.values()], [], [], [], null));
+  } catch (error) {
+    debug('home seed failed; the sync brings everything', error);
+  }
 }
 
 export function stopLibrary(): void {

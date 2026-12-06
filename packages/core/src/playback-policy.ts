@@ -32,6 +32,8 @@ export interface PlaybackDecision {
   quality: StreamQuality;
 }
 
+const MAYBE_LOSSLESS = new Set(['flac', 'alac', 'wav', 'aiff', 'ape', 'wv', 'm4a', 'mp4', 'caf']);
+
 export function decidePlayback(
   track: Track,
   network: NetworkClass,
@@ -41,7 +43,15 @@ export function decidePlayback(
   const cap = metered ? settings.cellularMaxBitrate : settings.wifiMaxBitrate;
   const codec = track.codec?.toLowerCase();
   const codecOk = codec !== undefined && settings.directPlayCodecs.includes(codec);
-  const bitrateOk = cap === 0 || track.bitrate === undefined || track.bitrate <= cap;
+  // A song from a whole-library list may carry no bitrate until its details are fetched: a lossless
+  // codec, or a container that can hold one (ALAC in m4a), is over any cap; a lossy one is within a
+  // cap of 320 kbps or more (the most an MP3 is made at; Vorbis, Opus and AAC can go a little
+  // higher, a small overshoot until the details arrive) and over a lower one.
+  const bitrateOk =
+    cap === 0 ||
+    (track.bitrate === undefined
+      ? !MAYBE_LOSSLESS.has(codec ?? '') && cap >= 320_000
+      : track.bitrate <= cap);
   if (codecOk && bitrateOk) return { method: 'direct', quality: 'original' };
   return { method: 'transcode', quality: cap === 0 ? 'original' : { maxBitrate: cap } };
 }

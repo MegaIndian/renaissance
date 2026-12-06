@@ -21,6 +21,8 @@ const Query = z.object({
   q: z.string().trim().min(2).max(200),
   /** `1`: wait for MusicBrainz (the full search); anything else is the typeahead. */
   full: z.enum(['0', '1']).optional(),
+  /** `0`: the caller marks library rows itself (it holds the library); no Jellyfin lookups. */
+  marks: z.enum(['0', '1']).optional(),
 });
 
 /**
@@ -95,8 +97,9 @@ export async function catalogueRoutes(
       const who = { owner: request.profile!.id };
       const full = parsed.data.full === '1';
       // The library lookup for the words does not depend on the catalogue: start it now.
+      const wantMarks = parsed.data.marks !== '0';
       const libraryHits =
-        deps.library.configured && request.callerToken
+        wantMarks && deps.library.configured && request.callerToken
           ? deps.library.search(request.callerToken, parsed.data.q, 10)
           : undefined;
       libraryHits?.catch(() => undefined);
@@ -119,7 +122,7 @@ export async function catalogueRoutes(
       // Library hits first (F61): songs already on the server carry their Jellyfin id. The words
       // are searched as a name, and the rows' artists are looked up too, so an artist query
       // ("kevin macleod") still marks the songs the server has.
-      if (deps.library.configured && request.callerToken) {
+      if (wantMarks && deps.library.configured && request.callerToken) {
         const token = request.callerToken;
         const artists = [...new Set(result.songs.map((s) => s.artist))].slice(0, 4);
         // Jellyfin down, restarting or refusing the token must not take the catalogue rows with
