@@ -1,9 +1,9 @@
 /**
  * The network class for the playback policy (F27). Chrome exposes `navigator.connection`; where it
- * is absent (Safari, the iPhone included) the browser is treated as Wi-Fi, so songs play as they
- * are stored instead of through a transcode that takes half a second or more to start (speed pass,
- * 2026-12-05; before it a phone was `unknown` and capped like cellular). Settings can pin either
- * class: Cellular brings the 320 kbps cap back.
+ * is absent a desktop browser is treated as Wi-Fi and a phone browser as unknown (the policy caps
+ * unknown like cellular). Settings can pin either class. (Kept on the 2026-12-05 speed pass: some
+ * library FLACs carry 3 MB of cover art before the first frame and hi-res ones run to 85 MB, so on
+ * a phone's connection the 320 kbps stream starts sooner than the file itself.)
  */
 import type { NetworkClass, Settings } from '@renaissance/core';
 
@@ -30,8 +30,7 @@ export function detectNetwork(
     if (conn.type === 'none') return 'offline';
   }
   if (conn?.effectiveType && conn.effectiveType !== '4g') return 'cellular';
-  void coarsePointer;
-  return 'wifi';
+  return coarsePointer ? 'unknown' : 'wifi';
 }
 
 export function networkFor(settings: Pick<Settings, 'network'>): NetworkClass {

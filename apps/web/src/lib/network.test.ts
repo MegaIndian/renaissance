@@ -6,7 +6,7 @@ import { relativeTime } from './time';
 import { i18n } from './i18n';
 
 describe('detectNetwork', () => {
-  it('reads the connection API, falls back to Wi-Fi, and honours offline', () => {
+  it('reads the connection API, falls back by pointer type, and honours offline', () => {
     expect(detectNetwork({ type: 'wifi' }, true, true)).toBe('wifi');
     expect(detectNetwork({ type: 'ethernet' }, true, true)).toBe('wifi');
     expect(detectNetwork({ type: 'cellular' }, false, true)).toBe('cellular');
@@ -14,8 +14,7 @@ describe('detectNetwork', () => {
     expect(detectNetwork({ effectiveType: '3g' }, false, true)).toBe('cellular');
     expect(detectNetwork({ effectiveType: '4g' }, false, true)).toBe('wifi');
     expect(detectNetwork(undefined, false, true)).toBe('wifi');
-    // A phone browser without the connection API plays as stored (speed pass); Settings can pin cellular.
-    expect(detectNetwork(undefined, true, true)).toBe('wifi');
+    expect(detectNetwork(undefined, true, true)).toBe('unknown');
     expect(detectNetwork({ type: 'wifi' }, false, false)).toBe('offline');
   });
 
