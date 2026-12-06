@@ -116,6 +116,23 @@ describe('rate limiter', () => {
     expect(order).toEqual(['running', 'typed', 'patient 1', 'patient 2']);
     vi.useRealTimers();
   });
+
+  it('a typed call that shares a waiting background call moves it up to the main queue', async () => {
+    vi.useFakeTimers();
+    const limiter = createRateLimiter(1000);
+    const order: string[] = [];
+    const first = limiter.schedule(async () => order.push('running'));
+    const p1 = limiter.schedule(async () => order.push('patient 1'), { patient: true });
+    const shared = limiter.schedule(async () => order.push('shared'), {
+      patient: true,
+      key: 'k',
+    });
+    const typed = limiter.schedule(async () => order.push('typed copy'), { key: 'k' });
+    await vi.advanceTimersByTimeAsync(4000);
+    await Promise.all([first, p1, shared, typed]);
+    expect(order).toEqual(['running', 'shared', 'patient 1']);
+    vi.useRealTimers();
+  });
 });
 
 describe('musicBrainzClient', () => {

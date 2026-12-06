@@ -368,6 +368,13 @@ describe('queue persistence', () => {
   });
 });
 
+/** The browser's refusal to make sound before a tap (Chrome's wording). */
+const notAllowed = () =>
+  Object.assign(
+    new Error("play() failed because the user didn't interact with the document first."),
+    { name: 'NotAllowedError' },
+  );
+
 describe('carrying on after a refresh', () => {
   function signIn(): () => void {
     const before = sessionStore.get();
@@ -392,7 +399,7 @@ describe('carrying on after a refresh', () => {
 
   function stubMedia(probeAllowed: boolean) {
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play');
-    if (!probeAllowed) play.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
+    if (!probeAllowed) play.mockRejectedValueOnce(notAllowed());
     play.mockResolvedValue(undefined);
     const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
     const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
@@ -510,7 +517,7 @@ describe('carrying on after a refresh', () => {
       touch('touchend', 80);
       expect(player.snapshot.status).toBe('paused');
       // A tap the browser still refuses: the song waits again for the next tap.
-      media.play.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
+      media.play.mockRejectedValueOnce(notAllowed());
       touch('touchstart', 0);
       touch('touchend', 2);
       await flush();
@@ -518,6 +525,35 @@ describe('carrying on after a refresh', () => {
       document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       expect(player.snapshot.status).toBe('loading');
       expect(player.snapshot.position).toBe(30);
+    } finally {
+      media.restore();
+      resetPlayerForTests();
+      signOut();
+      localStorage.clear();
+      sessionStorage.clear();
+    }
+  });
+
+  it('a song that will not play for another reason is not tried again on every tap', async () => {
+    resetPlayerForTests();
+    localStorage.clear();
+    sessionStorage.clear();
+    const signOut = signIn();
+    const media = stubMedia(false);
+    try {
+      saveQueue(session.userId, replace(emptyQueue, tracks, 0), 30);
+      saveWasPlaying(session.userId, true);
+      restoreQueue(session.userId);
+      await flush();
+      const player = getPlayer();
+      media.play.mockRejectedValueOnce(new Error('network'));
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+      expect(player.snapshot.status).toBe('error');
+      const tries = media.play.mock.calls.length;
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await flush();
+      expect(media.play.mock.calls.length).toBe(tries);
     } finally {
       media.restore();
       resetPlayerForTests();

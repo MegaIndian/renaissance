@@ -287,6 +287,27 @@ describe('Discover (F88)', () => {
     expect(whole.songs.length).toBeGreaterThan(0);
   });
 
+  it('keeps nothing when Deezer did not answer the seed lookups, even with the chart in', async () => {
+    const stores = memoryStores();
+    let down = true;
+    const { client } = fakeDeezer();
+    const realSearch = client.searchTrack;
+    client.searchTrack = (async (...args: Parameters<DeezerClient['searchTrack']>) =>
+      down ? undefined : realSearch(...args)) as DeezerClient['searchTrack'];
+    const discover = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      now: () => NOW,
+    });
+    const first = await discover.build(sahil.id, { songs: seeds, have });
+    expect(first.songs).toEqual([]);
+    expect(first.chart.length).toBeGreaterThan(0);
+    down = false;
+    const again = await discover.build(sahil.id, { songs: seeds, have });
+    expect(again.songs.length).toBeGreaterThan(0);
+  });
+
   it('keeps a chart-only answer for a profile with no seed songs (an empty library)', async () => {
     const stores = memoryStores();
     const { client } = fakeDeezer();

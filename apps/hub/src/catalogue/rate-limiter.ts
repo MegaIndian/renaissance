@@ -133,18 +133,19 @@ export function createRateLimiter(
 
   /** The owner typed on: its waiters on older batches leave; an entry nobody waits on leaves too. */
   function supersede(owner: string, batch: string | undefined): void {
-    for (let i = queue.length - 1; i >= 0; i--) {
-      const entry = queue[i]!;
-      const leaving = entry.waiters.filter((w) => w.owner === owner && w.batch !== batch);
-      if (leaving.length === 0) continue;
-      entry.waiters = entry.waiters.filter((w) => !leaving.includes(w));
-      for (const w of leaving) w.reject(new LimiterBusyError('superseded'));
-      if (entry.waiters.length === 0 && !entry.anonymous) {
-        queue.splice(i, 1);
-        if (entry.key !== undefined && inFlight.get(entry.key) === entry)
-          inFlight.delete(entry.key);
+    for (const lane of [queue, background])
+      for (let i = lane.length - 1; i >= 0; i--) {
+        const entry = lane[i]!;
+        const leaving = entry.waiters.filter((w) => w.owner === owner && w.batch !== batch);
+        if (leaving.length === 0) continue;
+        entry.waiters = entry.waiters.filter((w) => !leaving.includes(w));
+        for (const w of leaving) w.reject(new LimiterBusyError('superseded'));
+        if (entry.waiters.length === 0 && !entry.anonymous) {
+          lane.splice(i, 1);
+          if (entry.key !== undefined && inFlight.get(entry.key) === entry)
+            inFlight.delete(entry.key);
+        }
       }
-    }
   }
 
   return {
@@ -152,7 +153,16 @@ export function createRateLimiter(
       if (opts.owner !== undefined) supersede(opts.owner, opts.batch);
       if (opts.key !== undefined) {
         const shared = inFlight.get(opts.key);
-        if (shared) return join<T>(shared, opts);
+        if (shared) {
+          // Someone who is waiting now shares a background call: it moves up to the main queue.
+          const at = opts.patient ? -1 : background.indexOf(shared);
+          if (at >= 0) {
+            background.splice(at, 1);
+            if (opts.vital) queue.unshift(shared);
+            else queue.push(shared);
+          }
+          return join<T>(shared, opts);
+        }
       }
       if (opts.patient && !opts.vital) {
         if (background.length >= maxBackground) return Promise.reject(new LimiterBusyError('busy'));

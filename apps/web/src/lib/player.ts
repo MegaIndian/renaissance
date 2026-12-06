@@ -659,6 +659,7 @@ const INTERACTIVE = 'button, a, input, select, textarea, label, [role="button"],
  * (Play, a song row, a sample, a link) is the user choosing something else: it ends the wait.
  */
 function resumeAfterReload(p: Player): void {
+  cancelResume();
   resumePending = true;
   const gestureCleanups: Array<() => void> = [];
   const unlisten = (): void => {
@@ -675,8 +676,8 @@ function resumeAfterReload(p: Player): void {
   // Where the last touch began: a touch that moved was a scroll, which a browser does not take as
   // leave to play.
   let touchStart: { x: number; y: number } | null = null;
-  // True once the browser refused a try: the player then sits in 'error' until the next one.
-  let refused = false;
+  // Tries the browser refused: the player then sits in 'error' until the next one.
+  let refused = 0;
   const arm = (): void => {
     const onGesture = (event: Event): void => {
       if (!resumePending) {
@@ -714,7 +715,7 @@ function resumeAfterReload(p: Player): void {
     const wanted = resumePending;
     unlisten();
     const status = p.snapshot.status;
-    if (!wanted || !(status === 'paused' || (refused && status === 'error'))) {
+    if (!wanted || !(status === 'paused' || (refused > 0 && status === 'error'))) {
       stop();
       return;
     }
@@ -724,23 +725,36 @@ function resumeAfterReload(p: Player): void {
       if (snapshot.status === 'loading') return;
       watch?.();
       watch = null;
-      if (snapshot.status === 'error') {
-        refused = true;
+      // Only the browser asking for a gesture is worth another tap; a broken song is not, and three
+      // refusals are enough.
+      if (snapshot.status === 'error' && wantsGesture(snapshot.error) && refused < 3) {
+        refused += 1;
         resumePending = true;
         arm();
-      }
+      } else stop();
     });
     void p.play();
   };
+  activeResume = stop;
+  pageCleanups.push(stop);
   void canAutoplay().then((allowed) => {
     if (!resumePending) return; // the user already played or chose something
-    if (allowed) {
-      playIfStillPaused();
-      return;
-    }
-    arm();
-    pageCleanups.push(stop);
+    if (allowed) playIfStillPaused();
+    else arm();
   });
+}
+
+/** The resume waiting for a tap, if any; ended on a sign-out so it never plays the next person's. */
+let activeResume: (() => void) | null = null;
+
+export function cancelResume(): void {
+  activeResume?.();
+  activeResume = null;
+}
+
+/** The browser's "play only after a tap" refusal (Chrome, Safari, Firefox wording), not a broken song. */
+function wantsGesture(error: string | null | undefined): boolean {
+  return /not allowed|interact|gesture/i.test(error ?? '');
 }
 
 /**

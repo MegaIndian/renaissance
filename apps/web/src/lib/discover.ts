@@ -109,7 +109,6 @@ export function discoverSeeds(
   return { songs, have: [...have].slice(0, 20_000) };
 }
 
-let inFlight: { vibe: DiscoverVibeId | null; run: Promise<void> } | null = null;
 /** The newest ask for each vibe: an older one that settles later changes nothing. */
 const latest = new Map<string, Promise<void>>();
 
@@ -121,7 +120,9 @@ export function loadDiscover(refresh = false): Promise<void> {
   const { client } = hubStore.get();
   if (!client) return Promise.resolve();
   const { vibe } = discoverStore.get();
-  if (inFlight && inFlight.vibe === vibe && !refresh) return inFlight.run;
+  // An ask for this vibe still out (even if the tab went to another vibe and back) is shared.
+  const pending = latest.get(vibe ?? '');
+  if (pending && !refresh) return pending;
   const { songs, have } = discoverSeeds(
     libraryStore.get().snapshot.tracks,
     requestsStore.get().values(),
@@ -137,7 +138,7 @@ export function loadDiscover(refresh = false): Promise<void> {
     .then((data) => {
       // Only a whole answer is kept for switching back; a part-filled one is asked again.
       const whole =
-        (!data.seeds.length || data.songs.length > 0) &&
+        (!songs.length || data.songs.length > 0) &&
         (vibe ? data.songs.length > 0 : data.chart.length > 0);
       if (latest.get(vibe ?? '') !== run) return;
       if (whole) answers.set(vibe ?? '', data);
@@ -149,10 +150,8 @@ export function loadDiscover(refresh = false): Promise<void> {
       if (discoverStore.get().vibe === vibe) discoverStore.set((s) => ({ ...s, status: 'failed' }));
     })
     .finally(() => {
-      if (inFlight?.run === run) inFlight = null;
       if (latest.get(vibe ?? '') === run) latest.delete(vibe ?? '');
     });
-  inFlight = { vibe, run };
   latest.set(vibe ?? '', run);
   return run;
 }
@@ -263,7 +262,6 @@ export function loadMoodDiscover(): Promise<void> {
  * answers (built from their library), and in tests.
  */
 export function resetDiscover(): void {
-  inFlight = null;
   latest.clear();
   answers.clear();
   try {

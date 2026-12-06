@@ -73,7 +73,9 @@ const PATIENT = { patient: true } as const;
 /**
  * Whether an answer has every part it was asked for: songs when Deezer knew any seed song, and for
  * the profile's own mix the chart. Only a whole answer is kept; a part Deezer did not fill is asked
- * again on the next open. A profile with no seeds (an empty library) is whole with the chart alone.
+ * again on the next open. A profile with no seeds (an empty library, or songs Deezer does not
+ * know) is whole with the chart alone; a seed lookup Deezer did not answer makes it part-filled
+ * (checked where the answer is built).
  */
 export function discoverComplete(
   answer: Pick<Discover, 'songs' | 'chart' | 'seeds' | 'vibe'>,
@@ -97,15 +99,18 @@ export function discoverService(deps: {
   const quiet = <T>(call: Promise<T | undefined>): Promise<T | undefined> =>
     call.catch(() => undefined);
 
-  /** The seed song on Deezer: a hit by the same artist, cached. */
-  async function trackFor(seed: DiscoverSeed): Promise<DeezerTrack | undefined> {
+  /**
+   * The seed song on Deezer: a hit by the same artist, cached. `failed` when Deezer did not answer
+   * (as opposed to answering that it has no such song).
+   */
+  async function trackFor(seed: DiscoverSeed): Promise<DeezerTrack | undefined | 'failed'> {
     const cacheKey = `discover:seed:${songKey(seed.title, seed.artist)}`;
     const cached = deps.cache.get<DeezerTrack | null>(cacheKey);
     if (cached !== undefined) return cached ?? undefined;
     const hits = await quiet(
       deps.deezer.searchTrack(primaryArtist(seed.artist), seed.title, 5, PATIENT),
     );
-    if (!hits) return undefined; // Deezer did not answer: ask again next time
+    if (!hits) return 'failed'; // Deezer did not answer: ask again next time
     const who = normalize(primaryArtist(seed.artist));
     const hit = hits.find((t) => normalize(primaryArtist(t.artist.name)) === who);
     deps.cache.set(cacheKey, hit ?? null, SEED_TTL_MS);
@@ -324,7 +329,9 @@ export function discoverService(deps: {
       }
       const have = new Set(input.have);
       for (const s of input.songs) have.add(songKey(s.title, s.artist));
-      const found = await Promise.all(seedSongs.map((s) => trackFor(s)));
+      const looked = await Promise.all(seedSongs.map((s) => trackFor(s)));
+      const seedLookupFailed = looked.includes('failed');
+      const found = looked.map((t) => (t === 'failed' ? undefined : t));
       const seeds = seedSongs
         .map((song, i) => ({ song, track: found[i] }))
         .filter((s): s is Seed => !!s.track);
@@ -354,7 +361,7 @@ export function discoverService(deps: {
         generatedAt: new Date(now()).toISOString(),
       };
       // An answer Deezer did not fill all of is not kept: the next open asks again.
-      if (discoverComplete(answer)) {
+      if (!seedLookupFailed && discoverComplete(answer)) {
         deps.cache.set(cacheKey, answer, DISCOVER_TTL_MS);
         if (!input.transient && !input.vibe) deps.onFresh?.(profile, answer);
       }

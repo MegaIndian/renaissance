@@ -12,6 +12,7 @@ const whole: Discover = {
   generatedAt: '2026-12-06T00:00:00.000Z',
 };
 const noSongs: Discover = { ...whole, songs: [] };
+const noChart: Discover = { ...whole, chart: [] };
 
 afterEach(() => {
   setHubForTests(null);
@@ -20,21 +21,21 @@ afterEach(() => {
 
 describe('Discover answers kept in the tab', () => {
   it('keeps a whole answer for switching back, and asks again after a part-filled one', async () => {
-    const discover = vi.fn().mockResolvedValueOnce(noSongs).mockResolvedValue(whole);
+    const discover = vi.fn().mockResolvedValueOnce(noChart).mockResolvedValue(whole);
     setHubForTests({ discover } as unknown as HubClient);
     await loadDiscover();
-    expect(discoverStore.get().data?.songs).toEqual([]);
+    expect(discoverStore.get().data?.chart).toEqual([]);
     await setDiscoverVibe('edm');
     await setDiscoverVibe(null);
     // The part-filled own mix was not kept: asked again.
     expect(discover).toHaveBeenCalledTimes(3);
-    expect(discoverStore.get().data?.songs).toHaveLength(1);
+    expect(discoverStore.get().data?.chart).toHaveLength(1);
     await setDiscoverVibe('edm');
     await setDiscoverVibe(null);
     expect(discover).toHaveBeenCalledTimes(3);
   });
 
-  it('a profile with no seeds is whole with the chart alone', async () => {
+  it('a profile with no seed songs is whole with the chart alone', async () => {
     const discover = vi.fn().mockResolvedValue({ ...noSongs, seeds: [] });
     setHubForTests({ discover } as unknown as HubClient);
     await loadDiscover();
