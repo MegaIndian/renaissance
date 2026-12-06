@@ -125,6 +125,7 @@ export function tagService(deps: {
     // A pass MusicBrainz refused is not remembered as "nothing": the next pass asks again.
     if (complete) deps.cache.set(key(song.Id), tags, found ? TAGS_TTL_MS : TAGS_MISS_TTL_MS);
     if (found) known.set(song.Id, tags);
+    else known.delete(song.Id);
     return tags;
   }
 

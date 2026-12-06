@@ -1,3 +1,4 @@
+import { HubClientError } from '@renaissance/core';
 import type { ErrorLogRow } from '@renaissance/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,7 +18,7 @@ export function ErrorLog() {
   const hub = useStoreValue(hubStore);
   const local = useStoreValue(localErrorsStore);
   const [rows, setRows] = useState<ErrorLogRow[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<false | 'away' | 'admins'>(false);
   const [busy, setBusy] = useState(false);
 
   async function load(): Promise<void> {
@@ -26,8 +27,9 @@ export function ErrorLog() {
       if (!hub.client) throw new Error('no hub');
       setRows(await hub.client.errorLog(200));
       setFailed(false);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      // Only admins read the whole house's log; anyone else sees this browser's own.
+      setFailed(error instanceof HubClientError && error.status === 403 ? 'admins' : 'away');
       setRows(
         local.map((e, i) => ({
           id: -i,
@@ -83,7 +85,9 @@ export function ErrorLog() {
         ) : null}
       </div>
       {failed ? (
-        <p className="text-caption text-muted-foreground">{t('settings.errorLogFailed')}</p>
+        <p className="text-caption text-muted-foreground">
+          {t(failed === 'admins' ? 'settings.errorLogOwn' : 'settings.errorLogFailed')}
+        </p>
       ) : null}
       {rows && !rows.length ? (
         <p className="text-caption text-muted-foreground">{t('settings.errorLogEmpty')}</p>

@@ -27,6 +27,7 @@ import type {
   MoodSession,
   MoodSummary,
   PlayerSnapshot,
+  QueueState,
   SongTags,
   Track,
 } from '@renaissance/core';
@@ -49,12 +50,19 @@ export interface MoodState {
   keepGoing: boolean;
   /** Queue keys of the songs the mood added, so they can be swapped and nothing else is touched. */
   autoKeys: number[];
+  /**
+   * The song each of those keys held when the mood queued it. After a reload a key is the mood's
+   * only while it still holds that song, so a rebuilt queue never loses the user's own songs and the
+   * mood's earlier songs still count as its own (no second batch on every reload).
+   */
+  autoIds: Record<string, string>;
 }
 
 export const moodStore = createStore<MoodState>({
   session: emptyMoodSession(Date.now()),
   keepGoing: false,
   autoKeys: [],
+  autoIds: {},
 });
 
 let now = (): number => Date.now();
@@ -105,9 +113,12 @@ function load(): void {
   moodStore.set({
     session,
     keepGoing: !fresh && valid?.keepGoing === true,
-    // Queue keys are not trusted across a page load (the queue may have been rebuilt): the mood
-    // never removes a song it cannot prove it added. Songs it queued before stay as ordinary songs.
-    autoKeys: [],
+    // Kept with the song each key held; `owned` checks them against the restored queue.
+    autoKeys:
+      !fresh && Array.isArray(valid?.autoKeys)
+        ? valid.autoKeys.filter((k) => Number.isInteger(k))
+        : [],
+    autoIds: !fresh && valid?.autoIds && typeof valid.autoIds === 'object' ? valid.autoIds : {},
   });
 }
 
@@ -115,7 +126,8 @@ function update(change: (state: MoodState) => MoodState): void {
   const before = moodStore.get();
   const session = liveMoodSession(before.session, now());
   // A session over 45 idle minutes old starts fresh, switch off, like a reload would.
-  const base = session === before.session ? before : { session, keepGoing: false, autoKeys: [] };
+  const base =
+    session === before.session ? before : { session, keepGoing: false, autoKeys: [], autoIds: {} };
   const after = change(base);
   moodStore.set(after);
   save(after);
@@ -217,7 +229,7 @@ export function setKeepGoing(on: boolean): void {
 /** Start over: forget this session's likes, skips and chips, and the songs it queued. */
 export function resetMood(): void {
   dropAuto();
-  update(() => ({ session: emptyMoodSession(now()), keepGoing: false, autoKeys: [] }));
+  update(() => ({ session: emptyMoodSession(now()), keepGoing: false, autoKeys: [], autoIds: {} }));
 }
 
 /**
@@ -256,16 +268,32 @@ export function playMood(): boolean {
   } finally {
     refilling = false;
   }
-  const keys = player.snapshot.queue.keys.slice(1);
-  update((s) => ({ ...s, keepGoing: true, autoKeys: keys }));
+  const { queue } = player.snapshot;
+  const keys = queue.keys.slice(1);
+  const ids = Object.fromEntries(keys.map((k, i) => [String(k), queue.items[i + 1]!.id]));
+  update((s) => ({ ...s, keepGoing: true, autoKeys: keys, autoIds: ids }));
   return true;
+}
+
+/** The mood's keys that still hold the song the mood put there. */
+function owned(queue: QueueState): Set<number> {
+  const { autoKeys, autoIds } = moodStore.get();
+  const out = new Set<number>();
+  for (const key of autoKeys) {
+    const at = queue.keys.indexOf(key);
+    if (at >= 0 && queue.items[at]?.id === autoIds[String(key)]) out.add(key);
+  }
+  return out;
 }
 
 /** Take the mood's own upcoming songs out of the queue; the user's own songs stay. */
 function dropAuto(): void {
   const player = getPlayer();
-  const { autoKeys } = moodStore.get();
-  if (!autoKeys.length) return;
+  const autoKeys = [...owned(player.snapshot.queue)];
+  if (!autoKeys.length) {
+    if (moodStore.get().autoKeys.length) update((s) => ({ ...s, autoKeys: [], autoIds: {} }));
+    return;
+  }
   // Each removal looks its key up in the queue as it is now, never at an index read before:
   // a removal tells the player's listeners at once, and the queue may have moved meanwhile.
   for (const key of autoKeys) {
@@ -273,7 +301,7 @@ function dropAuto(): void {
     const at = queue.keys.indexOf(key);
     if (at > queue.index) player.removeAt(at); // never the song playing
   }
-  update((s) => ({ ...s, autoKeys: [] }));
+  update((s) => ({ ...s, autoKeys: [], autoIds: {} }));
 }
 
 /**
@@ -299,7 +327,7 @@ function refillNow(swap: boolean): void {
   if (!player.snapshot.queue.items.length) return;
   if (swap) dropAuto();
   const { queue } = player.snapshot;
-  const auto = new Set(moodStore.get().autoKeys);
+  const auto = owned(queue);
   const upcomingAuto = queue.keys.slice(queue.index + 1).filter((k) => auto.has(k)).length;
   const need = MOOD_AHEAD - upcomingAuto;
   if (need <= 0) return;
@@ -318,9 +346,14 @@ function refillNow(swap: boolean): void {
   for (let j = 0; j < waiting; j++) player.move(start + picks.length + j, start + j);
   const after = player.snapshot.queue;
   const added = after.keys.slice(start + waiting, start + waiting + picks.length);
-  // Keys of songs no longer in the queue are forgotten.
-  const live = new Set(player.snapshot.queue.keys);
-  update((s) => ({ ...s, autoKeys: [...s.autoKeys.filter((k) => live.has(k)), ...added] }));
+  // Keys no longer holding the mood's song are forgotten.
+  const kept = [...owned(after)];
+  const ids: Record<string, string> = {};
+  for (const k of [...kept, ...added]) {
+    const at = after.keys.indexOf(k);
+    if (at >= 0) ids[String(k)] = after.items[at]!.id;
+  }
+  update((s) => ({ ...s, autoKeys: [...kept, ...added], autoIds: ids }));
 }
 
 /** How many mood songs sit right behind the current one, with nothing of the user's between. */
@@ -416,5 +449,5 @@ export function resetMoodForTests(clock?: () => number): void {
   detach?.();
   detach = null;
   now = clock ?? (() => Date.now());
-  moodStore.set({ session: emptyMoodSession(now()), keepGoing: false, autoKeys: [] });
+  moodStore.set({ session: emptyMoodSession(now()), keepGoing: false, autoKeys: [], autoIds: {} });
 }

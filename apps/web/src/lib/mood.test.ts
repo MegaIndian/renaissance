@@ -187,4 +187,24 @@ describe('session mood', () => {
     expect(seeds.every((t) => t.genres.includes('Pop'))).toBe(true);
     expect(new Set(seeds.map((t) => t.artistName)).size).toBe(seeds.length);
   });
+
+  it('a reload with the switch on keeps the mood songs as its own and adds no second batch', () => {
+    const { player } = setup();
+    player.playTracks([pop[0]!, pop[5]!], 0);
+    moodFromSong(rap[0]!);
+    const queue = player.snapshot.queue;
+    const before = upcoming(player);
+    expect(before).toHaveLength(MOOD_AHEAD + 1);
+    // the page reloads: a new player restores the saved queue, the mood reads its saved state
+    const fresh = signInFake().player;
+    libraryStore.set((st) => ({ ...st, snapshot: { ...st.snapshot, tracks: library } }));
+    resetMoodForTests(() => clock); // keeps localStorage, like a reload
+    startMood();
+    fresh.restore(queue, 0);
+    expect(upcoming(fresh)).toEqual(before);
+    expect(moodStore.get().keepGoing).toBe(true);
+    // and the user's own song is still left alone when the mood is switched off
+    setKeepGoing(false);
+    expect(upcoming(fresh)).toEqual(['pop5']);
+  });
 });

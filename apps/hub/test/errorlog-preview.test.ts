@@ -16,7 +16,7 @@ const fresh = (id: number, expSeconds: number): DeezerTrack => ({
   album: { id: 2, title: 'Album' },
 });
 
-async function app(track: (id: number) => Promise<DeezerTrack | undefined>) {
+async function app(track: (id: number) => Promise<DeezerTrack | null | undefined>) {
   const stores = memoryStores();
   const calls: number[] = [];
   const deezer = {
@@ -63,7 +63,7 @@ describe('GET /preview/:id (Deezer links expire after 15 minutes)', () => {
     let asked = 0;
     const { app: hub, stores } = await app(async () => {
       asked += 1;
-      return undefined;
+      return null; // Deezer answered: no such song
     });
     expect((await hub.inject({ method: 'GET', url: '/preview/7' })).statusCode).toBe(404);
     expect((await hub.inject({ method: 'GET', url: '/preview/7' })).statusCode).toBe(404);
@@ -107,5 +107,18 @@ describe('/log (the error log)', () => {
       message: 'a sample would not play',
       detail: { song: 'RAPSTAR — Polo G', page: '/discover', build: 'abc123' },
     });
+  });
+});
+
+describe('GET /preview/:id when Deezer fails', () => {
+  it('a failed call is not remembered as "no preview"', async () => {
+    let asked = 0;
+    const { app: hub } = await app(async () => {
+      asked += 1;
+      return undefined; // timeout or 5xx
+    });
+    expect((await hub.inject({ method: 'GET', url: '/preview/8' })).statusCode).toBe(502);
+    expect((await hub.inject({ method: 'GET', url: '/preview/8' })).statusCode).toBe(502);
+    expect(asked).toBe(2);
   });
 });

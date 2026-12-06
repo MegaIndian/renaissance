@@ -33,7 +33,10 @@ export function Discover() {
   const { status, data } = useStoreValue(discoverStore);
   const requests = useStoreValue(requestsStore);
   // Re-render as songs arrive, so Play Discover counts them.
-  const songCount = useStoreValue(libraryStore).snapshot.tracks.length;
+  const library = useStoreValue(libraryStore);
+  // The mood row asks once the library is in, not once per page of the first sync.
+  const libraryLoaded =
+    library.ready && library.sync.status !== 'loading' && library.sync.status !== 'syncing';
   const mood = useStoreValue(moodStore);
   const moodPicksState = useStoreValue(moodDiscoverStore);
   useEffect(() => {
@@ -42,7 +45,7 @@ export function Discover() {
   // The mood row follows the session: asked again when its seed songs change.
   useEffect(() => {
     if (hub.client) void loadMoodDiscover();
-  }, [hub.client, mood.session, songCount]);
+  }, [hub.client, mood.session, libraryLoaded]);
 
   if (!hub.client) {
     return (

@@ -189,6 +189,9 @@ export function discoverService(deps: {
             seedSongs.map((s) => songKey(s.title, s.artist)),
             [...input.have].sort(),
             [...hidden].sort(),
+            // A one-off answer is kept apart, so it never stands in for a regular ask whose
+            // songs are fetched in the background.
+            input.transient === true,
           ]),
         )
         .digest('hex')

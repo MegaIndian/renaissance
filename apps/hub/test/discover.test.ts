@@ -93,6 +93,23 @@ const seeds = [
 const have = [songKey('F.N', 'Lil Tjay'), songKey('Drowning', 'A Boogie Wit da Hoodie')];
 
 describe('Discover (F88)', () => {
+  it('a one-off (transient) answer never stands in for a regular ask, whose songs are fetched', async () => {
+    const stores = memoryStores();
+    const { client } = fakeDeezer();
+    const fresh: string[] = [];
+    const discover = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      now: () => NOW,
+      onFresh: (profile) => fresh.push(profile),
+    });
+    await discover.build(sahil.id, { songs: seeds, have, transient: true });
+    expect(fresh).toEqual([]);
+    await discover.build(sahil.id, { songs: seeds, have });
+    expect(fresh).toEqual([sahil.id]);
+  });
+
   it('picks songs, not artists: scored across the seed songs, two per artist, never what the library has', async () => {
     const stores = memoryStores();
     const { client, calls } = fakeDeezer();

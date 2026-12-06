@@ -39,7 +39,14 @@ export async function previewRoutes(
     const missedAt = missing.get(id);
     if (missedAt !== undefined && now() - missedAt < 10 * 60_000)
       return reply.code(404).send({ error: 'no_preview' });
-    const track = await deps.deezer.track(id).catch(() => undefined);
+    let track: Awaited<ReturnType<DeezerClient['track']>>;
+    try {
+      track = await deps.deezer.track(id);
+    } catch {
+      // The limiter is full (a Discover build): ask again in a moment, nothing remembered.
+      return reply.code(503).send({ error: 'busy' });
+    }
+    if (track === undefined) return reply.code(502).send({ error: 'deezer_unreachable' });
     if (!track?.preview) {
       // Info, not warn: anyone can ask for any id, and warnings land in the error log's table.
       deps.log.info({ kind: 'sample', deezerId: id }, 'no fresh preview from Deezer');
@@ -47,11 +54,9 @@ export async function previewRoutes(
       missing.set(id, now());
       return reply.code(404).send({ error: 'no_preview' });
     }
+    const url = track.preview;
     if (fresh.size >= KEEP) fresh.delete(fresh.keys().next().value as number);
-    fresh.set(id, {
-      url: track.preview,
-      until: previewExpiry(track.preview) ?? now() + 10 * 60_000,
-    });
-    return reply.header('cache-control', 'no-store').redirect(track.preview, 302);
+    fresh.set(id, { url, until: previewExpiry(url) ?? now() + 10 * 60_000 });
+    return reply.header('cache-control', 'no-store').redirect(url, 302);
   });
 }

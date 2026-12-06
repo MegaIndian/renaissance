@@ -91,8 +91,11 @@ export function deezerClient(
   const field = (name: string, value: string): string =>
     `${name}:"${value.replace(/"/g, '').trim()}"`;
 
-  /** One track, or undefined when Deezer failed or does not know it. */
-  async function track(id: number): Promise<DeezerTrack | undefined> {
+  /**
+   * One track; `null` when Deezer answered that it does not know it, undefined when the call failed
+   * (timeout, 5xx), so a caller caches only a real "no such song".
+   */
+  async function track(id: number): Promise<DeezerTrack | null | undefined> {
     const url = `${base}/track/${id}`;
     try {
       const res = await limiter.schedule(
@@ -100,7 +103,8 @@ export function deezerClient(
           httpJson<DeezerTrack & { error?: unknown }>('deezer', url, { timeoutMs: 6_000 }, doFetch),
         { key: url },
       );
-      if (!res.body || res.body.error || typeof res.body.id !== 'number') return undefined;
+      if (!res.body) return undefined;
+      if (res.body.error || typeof res.body.id !== 'number') return null;
       return res.body;
     } catch (error) {
       if (error instanceof LimiterBusyError) throw error;

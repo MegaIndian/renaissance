@@ -373,7 +373,8 @@
     "errorLogEmpty": "કોઈ તકલીફ નોંધાઈ નથી.",
     "errorLogFailed": "વિનંતી સેવા સુધી પહોંચાયું નહીં; આ બ્રાઉઝરની પોતાની બતાવી છે.",
     "errorLogFromHub": "સેવા",
-    "errorLogFromWeb": "પ્લેયર"
+    "errorLogFromWeb": "પ્લેયર",
+    "errorLogOwn": "આખા ઘરનો લોગ ફક્ત એડમિન પ્રોફાઇલ જુએ છે; આ બ્રાઉઝરનો પોતાનો બતાવીએ છીએ."
   },
   "language": {
     "en": "English",
