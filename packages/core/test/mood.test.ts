@@ -12,6 +12,7 @@ import {
   moodProfile,
   moodSeeds,
   noteMood,
+  genreRarity,
   pickForMood,
   setMoodChips,
 } from '../src/mood';
@@ -140,5 +141,30 @@ describe('describe, chips, seeds', () => {
     s = noteMood(s, pop1, 'skip', T0);
     expect(moodSeeds(s, library).map((t) => t.id)).toEqual(['r1', 'r2']);
     expect([...moodAvoidArtists(s)]).toEqual(['adele']);
+  });
+});
+
+describe('genreRarity', () => {
+  it('a genre on most songs counts for little, a rare one for a lot', () => {
+    const lib = [
+      ...Array.from({ length: 12 }, (_, i) => track(`p${i}`, { genres: ['Pop'] })),
+      track('f1', { genres: ['Pop', 'Indie Folk'] }),
+    ];
+    const r = genreRarity(lib);
+    expect(r.get('pop')).toBe(0.2);
+    expect(r.get('indie folk')).toBe(1.5);
+  });
+
+  it('a liked indie-folk pop song brings indie folk before plain pop', () => {
+    const lib = [
+      ...Array.from({ length: 10 }, (_, i) =>
+        track(`p${i}`, { artistName: `Pop ${i}`, genres: ['Pop'] }),
+      ),
+      track('f1', { artistName: 'Folk A', genres: ['Pop', 'Indie Folk'] }),
+      track('f2', { artistName: 'Folk B', genres: ['Pop', 'Indie Folk'] }),
+    ];
+    const s = noteMood(emptyMoodSession(T0), lib[10]!, 'like', T0);
+    const ids = pickForMood(moodProfile(s, T0), lib, { count: 1, random: fixed }).map((t) => t.id);
+    expect(ids).toEqual(['f2']);
   });
 });

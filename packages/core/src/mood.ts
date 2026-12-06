@@ -199,12 +199,32 @@ export function moodProfile(session: MoodSession, now: number): MoodProfile {
   return profile;
 }
 
-export function scoreForMood(profile: MoodProfile, track: Track): number {
+/**
+ * How much each genre says about a song: a genre on most of the library ("Pop" on 60% of Sahil's
+ * songs, 2026-12-05) says little, a rare one ("Indie Folk") a lot. log2(songs / songs with it) / 2,
+ * kept between 0.2 and 1.5.
+ */
+export function genreRarity(library: readonly Track[]): Map<string, number> {
+  const df = new Map<string, number>();
+  for (const t of library) for (const g of new Set(t.genres.map(genreKey))) bump(df, g, 1);
+  const n = Math.max(1, library.length);
+  const out = new Map<string, number>();
+  for (const [g, count] of df) out.set(g, Math.min(1.5, Math.max(0.2, Math.log2(n / count) / 2)));
+  return out;
+}
+
+export function scoreForMood(
+  profile: MoodProfile,
+  track: Track,
+  rarity?: ReadonlyMap<string, number>,
+): number {
   let score = 0;
   const artist = moodArtistKey(track);
   if (artist) score += profile.artists.get(artist) ?? 0;
   const genres = track.genres.map(genreKey);
-  for (const g of genres) score += (profile.genres.get(g) ?? 0) / Math.max(1, genres.length / 2);
+  for (const g of genres)
+    score +=
+      ((profile.genres.get(g) ?? 0) * (rarity?.get(g) ?? 1)) / Math.max(1, genres.length / 2);
   const decade = decadeOf(track.year);
   if (decade !== undefined) score += profile.decades.get(decade) ?? 0;
   if (track.albumId) score += profile.albums.get(track.albumId) ?? 0;
@@ -235,9 +255,10 @@ export function pickForMood(
 ): Track[] {
   if (!profile.active || count <= 0) return [];
   const scored: { track: Track; score: number }[] = [];
+  const rarity = genreRarity(library);
   for (const track of library) {
     if (exclude.has(track.id) || profile.heard.has(track.id)) continue;
-    const score = scoreForMood(profile, track);
+    const score = scoreForMood(profile, track, rarity);
     if (score > 0.6) scored.push({ track, score: score * (0.85 + 0.3 * random()) });
   }
   scored.sort((a, b) => b.score - a.score);
