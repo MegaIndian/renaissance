@@ -35,7 +35,7 @@ import { useStoreValue } from '../lib/useStore';
 export function Discover() {
   const { t, i18n } = useTranslation();
   const hub = useStoreValue(hubStore);
-  const { status, data, vibe } = useStoreValue(discoverStore);
+  const { status, data, vibe, retry } = useStoreValue(discoverStore);
   const requests = useStoreValue(requestsStore);
   // Re-render as songs arrive, so Play Discover counts them.
   const library = useStoreValue(libraryStore);
@@ -44,8 +44,11 @@ export function Discover() {
     library.ready && library.sync.status !== 'loading' && library.sync.status !== 'syncing';
   const mood = useStoreValue(moodStore);
   const moodPicksState = useStoreValue(moodDiscoverStore);
+  // Asked once per session, and again on coming back to a part-filled answer.
   useEffect(() => {
-    if (hub.client && discoverStore.get().status === 'idle') void loadDiscover();
+    const shown = discoverStore.get();
+    if (hub.client && (shown.status === 'idle' || (shown.status !== 'loading' && shown.retry)))
+      void loadDiscover();
   }, [hub.client]);
   // The mood row follows the session: asked again when its seed songs change. It is hidden while a
   // vibe is on, so it is not asked for then.
@@ -180,6 +183,17 @@ export function Discover() {
       ) : null}
       {data ? (
         <>
+          {!picks.length && retry && (vibe || seeds.length) ? (
+            <Section
+              title={
+                vibe
+                  ? t('discover.vibe.songs', { vibe: t(`discover.vibe.${vibe}`) })
+                  : t('discover.songs')
+              }
+            >
+              <Finding retry={retry} what={vibe ? 'Vibe' : 'Songs'} />
+            </Section>
+          ) : null}
           {picks.length ? (
             <Section
               title={
@@ -219,12 +233,33 @@ export function Discover() {
               </List>
             </Section>
           ) : null}
-          {!picks.length && !releases.length && !chart.length ? (
+          {!chart.length && !vibe && retry ? (
+            <Section title={t('discover.chart')}>
+              <Finding retry={retry} what="Chart" />
+            </Section>
+          ) : null}
+          {!picks.length && !releases.length && !chart.length && !retry ? (
             <EmptyState title={t('discover.nothing')} />
           ) : null}
         </>
       ) : null}
     </Page>
+  );
+}
+
+/** Where a part still missing goes: asked again by itself, then a line saying it could not load. */
+function Finding({
+  retry,
+  what,
+}: {
+  retry: 'asking' | 'gaveUp';
+  what: 'Songs' | 'Vibe' | 'Chart';
+}) {
+  const { t } = useTranslation();
+  return (
+    <p role="status" className="text-caption text-muted-foreground">
+      {retry === 'asking' ? t(`discover.finding${what}`) : t(`discover.findFailed${what}`)}
+    </p>
   );
 }
 

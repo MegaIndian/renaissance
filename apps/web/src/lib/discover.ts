@@ -34,6 +34,11 @@ export interface DiscoverState {
    * 2026-12-06: "I don't want it to get stuck on one genre"). Kept for the browser tab's session.
    */
   vibe: DiscoverVibeId | null;
+  /**
+   * The answer on screen is not whole (no songs like yours, or no chart on the own mix): 'asking'
+   * while it is asked again by itself, 'gaveUp' after the last try. Null for a whole answer.
+   */
+  retry: 'asking' | 'gaveUp' | null;
 }
 
 const VIBE_KEY = 'renaissance.discoverVibe';
@@ -51,6 +56,7 @@ export const discoverStore = createStore<DiscoverState>({
   status: 'idle',
   data: null,
   vibe: savedVibe(),
+  retry: null,
 });
 
 /** Answers already had this session, per vibe ('' = own mix): switching back is instant. */
@@ -109,6 +115,49 @@ export function discoverSeeds(
   return { songs, have: [...have].slice(0, 20_000) };
 }
 
+/**
+ * A part-filled answer (Deezer busy, seed lookups or song mixes failing) is asked again by itself
+ * after these waits, then the page says it could not load (Sahil, 2026-12-07: "Why do I not see
+ * Songs like yours?").
+ */
+export const DISCOVER_RETRY_MS = [4_000, 12_000, 30_000] as const;
+/** Tries already made for each vibe's part-filled answer, and the next one waiting. */
+const tries = new Map<string, number>();
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function stopRetry(key: string): void {
+  const timer = timers.get(key);
+  if (timer !== undefined) clearTimeout(timer);
+  timers.delete(key);
+}
+
+/** Whether an answer has every part the page shows for it. */
+function isWhole(data: Discover, seeded: boolean, vibe: DiscoverVibeId | null): boolean {
+  return (
+    (!seeded || data.songs.length > 0) && (vibe ? data.songs.length > 0 : data.chart.length > 0)
+  );
+}
+
+/** The next try for a part-filled answer, or 'gaveUp' after the last. */
+function retryLater(vibe: DiscoverVibeId | null): 'asking' | 'gaveUp' {
+  const key = vibe ?? '';
+  stopRetry(key);
+  const done = tries.get(key) ?? 0;
+  const wait = DISCOVER_RETRY_MS[done];
+  if (wait === undefined) return 'gaveUp';
+  timers.set(
+    key,
+    setTimeout(() => {
+      timers.delete(key);
+      // The tab went to another vibe, or signed out: that vibe is asked afresh when it comes back.
+      if (discoverStore.get().vibe !== vibe || !hubStore.get().client) return;
+      tries.set(key, done + 1);
+      void ask(false);
+    }, wait),
+  );
+  return 'asking';
+}
+
 /** Songs turned down in this tab: an answer already on its way when one was hidden leaves it out. */
 const hiddenHere = new Set<string>();
 /** The newest ask for each vibe: an older one that settles later changes nothing. */
@@ -119,6 +168,16 @@ const latest = new Map<string, Promise<void>>();
  * for the same vibe share one, and an answer for a vibe left meanwhile is dropped.
  */
 export function loadDiscover(refresh = false): Promise<void> {
+  // Asked by the page or Refresh: a part-filled answer gets its whole run of tries again.
+  const key = discoverStore.get().vibe ?? '';
+  if (!latest.has(key) || refresh) {
+    stopRetry(key);
+    tries.delete(key);
+  }
+  return ask(refresh);
+}
+
+function ask(refresh: boolean): Promise<void> {
   const { client } = hubStore.get();
   if (!client) return Promise.resolve();
   const { vibe } = discoverStore.get();
@@ -138,23 +197,43 @@ export function loadDiscover(refresh = false): Promise<void> {
       ...(vibe ? { vibe } : {}),
     })
     .then((answer) => {
-      const data = {
+      if (latest.get(vibe ?? '') !== run) return;
+      let data: Discover = {
         ...answer,
         songs: answer.songs.filter((p) => !hiddenHere.has(p.song.id)),
         chart: answer.chart.filter((s) => !hiddenHere.has(s.id)),
       };
+      // A try that fills one part but misses another keeps the parts the last try brought.
+      const shown = discoverStore.get();
+      const before = shown.vibe === vibe && shown.retry ? shown.data : null;
+      if (before) {
+        data = {
+          ...data,
+          songs: data.songs.length ? data.songs : before.songs,
+          releases: data.releases.length ? data.releases : before.releases,
+          chart: data.chart.length ? data.chart : before.chart,
+        };
+      }
       // Only a whole answer is kept for switching back; a part-filled one is asked again.
-      const whole =
-        (!songs.length || data.songs.length > 0) &&
-        (vibe ? data.songs.length > 0 : data.chart.length > 0);
-      if (latest.get(vibe ?? '') !== run) return;
-      if (whole) answers.set(vibe ?? '', data);
-      else answers.delete(vibe ?? '');
-      if (discoverStore.get().vibe === vibe) discoverStore.set({ status: 'ready', data, vibe });
+      const whole = isWhole(data, songs.length > 0, vibe);
+      if (whole) {
+        answers.set(vibe ?? '', data);
+        stopRetry(vibe ?? '');
+        tries.delete(vibe ?? '');
+      } else answers.delete(vibe ?? '');
+      if (discoverStore.get().vibe !== vibe) return;
+      discoverStore.set({ status: 'ready', data, vibe, retry: whole ? null : retryLater(vibe) });
     })
     .catch(() => {
       if (latest.get(vibe ?? '') !== run) return;
-      if (discoverStore.get().vibe === vibe) discoverStore.set((s) => ({ ...s, status: 'failed' }));
+      if (discoverStore.get().vibe !== vibe) return;
+      const shown = discoverStore.get();
+      // A try after a part-filled answer that fails outright keeps that answer and tries on.
+      if (shown.retry && shown.data) {
+        discoverStore.set({ ...shown, status: 'ready', retry: retryLater(vibe) });
+        return;
+      }
+      discoverStore.set((s) => ({ ...s, status: 'failed' }));
     })
     .finally(() => {
       if (latest.get(vibe ?? '') === run) latest.delete(vibe ?? '');
@@ -172,7 +251,7 @@ export function setDiscoverVibe(vibe: DiscoverVibeId | null): Promise<void> {
     // Private mode: the vibe lasts until the page reloads.
   }
   const had = answers.get(vibe ?? '');
-  discoverStore.set({ status: had ? 'ready' : 'loading', data: had ?? null, vibe });
+  discoverStore.set({ status: had ? 'ready' : 'loading', data: had ?? null, vibe, retry: null });
   return had ? Promise.resolve() : loadDiscover();
 }
 
@@ -272,6 +351,8 @@ export function loadMoodDiscover(): Promise<void> {
  */
 export function resetDiscover(): void {
   latest.clear();
+  for (const key of [...timers.keys()]) stopRetry(key);
+  tries.clear();
   hiddenHere.clear();
   answers.clear();
   try {
@@ -279,7 +360,7 @@ export function resetDiscover(): void {
   } catch {
     // nothing kept
   }
-  discoverStore.set({ status: 'idle', data: null, vibe: null });
+  discoverStore.set({ status: 'idle', data: null, vibe: null, retry: null });
   moodDiscoverStore.set({ status: 'idle', seedKey: '', picks: [] });
 }
 
