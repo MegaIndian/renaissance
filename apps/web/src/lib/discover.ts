@@ -138,7 +138,11 @@ export function loadDiscover(refresh = false): Promise<void> {
       ...(vibe ? { vibe } : {}),
     })
     .then((answer) => {
-      const data = { ...answer, songs: answer.songs.filter((p) => !hiddenHere.has(p.song.id)) };
+      const data = {
+        ...answer,
+        songs: answer.songs.filter((p) => !hiddenHere.has(p.song.id)),
+        chart: answer.chart.filter((s) => !hiddenHere.has(s.id)),
+      };
       // Only a whole answer is kept for switching back; a part-filled one is asked again.
       const whole =
         (!songs.length || data.songs.length > 0) &&
@@ -186,13 +190,14 @@ export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promis
   if (!client) return;
   const { song } = pick;
   hiddenHere.add(song.id);
-  discoverStore.set((s) =>
-    s.data
-      ? { ...s, data: { ...s.data, songs: s.data.songs.filter((p) => p.song.id !== song.id) } }
-      : s,
-  );
-  for (const [key, data] of answers)
-    answers.set(key, { ...data, songs: data.songs.filter((p) => p.song.id !== song.id) });
+  // Gone at once from the songs and the chart, here and in the answers kept for other vibes.
+  const without = (data: Discover): Discover => ({
+    ...data,
+    songs: data.songs.filter((p) => p.song.id !== song.id),
+    chart: data.chart.filter((s) => s.id !== song.id),
+  });
+  discoverStore.set((s) => (s.data ? { ...s, data: without(s.data) } : s));
+  for (const [key, data] of answers) answers.set(key, without(data));
   moodDiscoverStore.set((s) => ({ ...s, picks: s.picks.filter((p) => p.song.id !== song.id) }));
   try {
     await client.hideSong({ id: song.id, name: `${song.title} · ${song.artist}` });
