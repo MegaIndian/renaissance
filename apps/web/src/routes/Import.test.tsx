@@ -107,9 +107,10 @@ describe('Spotify import', () => {
     // The answered row moves under Checked, still there to change.
     expect(screen.getByRole('heading', { name: 'Checked 1' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'None of these' })).toBeChecked();
-    await user.click(screen.getByRole('button', { name: 'Use the closest song for each' }));
-    // A row already answered keeps its answer.
-    expect(groups()).toEqual(['Matched 3', 'To check 0', 'Missing 22']);
+    // Nothing is waiting, so the closest-song button is gone.
+    expect(
+      screen.queryByRole('button', { name: 'Use the closest song for each' }),
+    ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Import another file' }));
     expect(await screen.findByTestId('import-drop')).toBeInTheDocument();

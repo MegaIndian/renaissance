@@ -291,7 +291,7 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
         />
       ) : group === 'uncertain' ? (
         <>
-          {toCheck.length ? (
+          {groupRows.uncertain.length ? (
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <p className="min-w-0 flex-1 text-caption text-muted-foreground">
                 {t('import.uncertainBody')}
@@ -442,7 +442,7 @@ function UncertainRow({
         name={name}
         checked={choice === value}
         onChange={() => onChoose(value)}
-        className={`mt-0.5 size-4 shrink-0 accent-primary ${focusRing}`}
+        className={`mt-0.5 size-4 shrink-0 appearance-none rounded-pill border border-input-border bg-background checked:border-4 checked:border-foreground ${focusRing}`}
       />
       <span className="min-w-0 flex-1">{label}</span>
     </label>
