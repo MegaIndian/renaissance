@@ -191,5 +191,12 @@
     "bar": "Sample of {{title}}",
     "label": "Sample",
     "close": "Stop the sample"
+  },
+  "radio": {
+    "moreLikeThis": "Play more like this",
+    "started": "Playing songs like {{name}}",
+    "stopped": "Radio stopped; queued songs stay",
+    "nothing": "No songs like this in your library yet",
+    "exhausted": "The radio has played everything like this"
   }
 }

@@ -206,6 +206,8 @@ export function noteMoodFavorite(track: Track, liked: boolean): void {
 
 /** "More like this": the song becomes the mood, and the queue after it follows. */
 export function moodFromSong(track: Track): void {
+  // The mood and a radio would both add songs: the mood takes over.
+  void import('./radio').then((m) => m.endRadio());
   update((s) => ({
     ...s,
     keepGoing: true,
@@ -222,6 +224,7 @@ export function setMoodChipsNow(chips: MoodChips): void {
 
 export function setKeepGoing(on: boolean): void {
   update((s) => ({ ...s, keepGoing: on }));
+  if (on) void import('./radio').then((m) => m.endRadio());
   if (on) refill(false);
   else dropAuto();
 }

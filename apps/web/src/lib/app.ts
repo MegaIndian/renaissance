@@ -66,6 +66,8 @@ export function startApp(queryClient: QueryClient): void {
   startHub(i18n.t.bind(i18n));
   // The session mood follows the player and reloads per user; its own chunk, off the first paint.
   void import('./mood').then((m) => m.startMood());
+  // Artist and song radio (F43) follow the player to top the queue up; also their own chunk.
+  void import('./radio').then((m) => m.startRadioFollower());
   const language = settingsStore.get().language;
   if (language) void setLanguage(language);
   void restoreSession();

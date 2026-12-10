@@ -10,6 +10,7 @@ export * from './playlist-reorder';
 export * from './search';
 export * from './sort';
 export * from './mood';
+export * from './radio';
 export * from './settings';
 export * from './store';
 export {

@@ -160,7 +160,10 @@ export interface Library {
   mostPlayed(limit?: number): Promise<Track[]>;
   favorites(page?: PageRequest): Promise<Page<Track>>;
   similarArtists(artistId: string, limit?: number): Promise<Artist[]>;
+  /** Songs the server mixes around one song (or any item): Jellyfin `/Items/{id}/InstantMix`. */
   instantMix(itemId: string, limit?: number): Promise<Track[]>;
+  /** Songs the server mixes around an artist: Jellyfin `/Artists/{id}/InstantMix` (F43). */
+  artistMix(artistId: string, limit?: number): Promise<Track[]>;
   /**
    * Items whose per-user data (favourite, play count) changed after `since`, for the delta
    * refresh. Tracks only; albums and artists follow from their tracks.

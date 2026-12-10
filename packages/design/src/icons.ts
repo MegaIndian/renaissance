@@ -51,6 +51,9 @@ export const iconPaths = {
   filter: 'M4 5h16l-6 7v6l-4 2v-8L4 5Z',
   /** Session mood: a sparkle. */
   mood: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8ZM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7Z',
+  /** Artist and song radio (F43): a point with waves either side. */
+  radio:
+    'M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8',
   wifi: 'M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01',
 } as const;
 

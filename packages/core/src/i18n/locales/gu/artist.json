@@ -11,5 +11,8 @@
     "playAll": "બધાં વગાડો",
     "shuffleAll": "શફલ",
     "notFound": "આ કલાકાર હવે સર્વર પર નથી"
+  },
+  "radio": {
+    "artistRadio": "કલાકાર રેડિયો"
   }
 }

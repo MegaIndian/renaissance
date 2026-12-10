@@ -15,5 +15,9 @@
     "dragHandle": "ક્રમ બદલવા ખેંચો",
     "count": "{{count, number}} ગીતો",
     "count_one": "{{count, number}} ગીત"
+  },
+  "radio": {
+    "sourceArtist": "કલાકાર રેડિયો: {{name}}",
+    "sourceSong": "ગીત રેડિયો: {{name}}"
   }
 }

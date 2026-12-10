@@ -7,6 +7,7 @@ import { playNow } from '../lib/actions';
 import { useStrings } from '../lib/i18n';
 import { useMode } from '../lib/mode';
 import { useLibrary, useRecentlyPlayed, useSession } from '../lib/queries';
+import { useCurrentTrack } from '../lib/usePlayer';
 import { Button, LinkButton } from '../components/Button';
 import { AlbumCard, TrackCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
@@ -17,7 +18,9 @@ import { SyncStatus } from '../components/SyncStatus';
 /**
  * Home (F7, F84). Simple mode, the default: greeting and three rows (My songs, Recently played, Made
  * for you), big type from the root scale. Advanced adds Recently added and Most played and names the
- * phase mixes arrive in. Signed out, one EmptyState carries the only primary action: Sign in.
+ * phase mixes arrive in. Under the rows, Shuffle all and "Play more like this" (a song radio, F43,
+ * from the song playing, else the last one played or liked). Signed out, one EmptyState carries the
+ * only primary action: Sign in.
  * Its strings are the `home` namespace.
  */
 export function Home({ now = new Date() }: { now?: Date }) {
@@ -28,6 +31,7 @@ export function Home({ now = new Date() }: { now?: Date }) {
   const mode = useMode();
   const { snapshot, ready } = useLibrary();
   const recent = useRecentlyPlayed(12);
+  const playing = useCurrentTrack();
   const favorites = useMemo(
     () =>
       sortItems(
@@ -115,6 +119,9 @@ export function Home({ now = new Date() }: { now?: Date }) {
     );
   }
 
+  // "Play more like this": a song radio from what is playing, else the last song played or liked.
+  const radioSeed = playing ?? recent[0] ?? favorites[0];
+
   const trackRow = (tracks: Track[]) =>
     tracks.map((track, i) => (
       <RowItem key={track.id}>
@@ -183,7 +190,7 @@ export function Home({ now = new Date() }: { now?: Date }) {
         />
       </section>
       {favorites.length || recent.length ? (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             tone="secondary"
             onClick={() => playNow(sortItems(snapshot.tracks, 'random', 'asc', Date.now()))}
@@ -191,6 +198,18 @@ export function Home({ now = new Date() }: { now?: Date }) {
             <Icon name="shuffle" className="size-4" />
             {t('home.shuffleAll')}
           </Button>
+          {radioSeed ? (
+            <Button
+              tone="secondary"
+              onClick={() =>
+                // Song radio (F43) is its own chunk, loaded at start; the shell only asks for it.
+                void import('../lib/radio').then((m) => m.startSongRadio(radioSeed, t))
+              }
+            >
+              <Icon name="radio" className="size-4" />
+              {t('radio.moreLikeThis')}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </div>

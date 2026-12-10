@@ -9,6 +9,7 @@ import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from '../components/Artwork';
 import { EmptyState } from '../components/EmptyState';
 import { moodStore } from '../lib/mood';
+import { radioStore, startSongRadio, stopRadio } from '../lib/radio';
 import { useStoreValue } from '../lib/useStore';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
@@ -24,7 +25,7 @@ const MoodPanel = lazy(() =>
 
 /**
  * Now playing (F24): lifted art, title, artist, scrubber, transport with shuffle and repeat, the
- * heart and the queue. On a phone it is one column with the art capped so the transport and the
+ * heart, the queue and song radio (F43). On a phone it is one column with the art capped so the transport and the
  * lyrics, queue and cast row sit above the fold at 390 x 844. From the tablet breakpoint the bottom
  * bar is on this screen too and owns the transport, so the page shows none; on a desktop the art
  * (capped near 40 vh) sits beside the text and the scrubber, nothing below the fold at 1280 x 800.
@@ -37,6 +38,7 @@ export function NowPlaying() {
   const track = useCurrentTrack();
   const { status, error } = usePlayer();
   const mood = useStoreValue(moodStore);
+  const radio = useStoreValue(radioStore);
   const [moodOpen, setMoodOpen] = useState(false);
   if (!track) {
     return (
@@ -139,6 +141,24 @@ export function NowPlaying() {
           >
             <Icon name="mood" className="size-5" />
             <span>{mood.keepGoing ? t('mood.on') : t('mood.button')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => (radio ? stopRadio(t) : void startSongRadio(track, t))}
+            aria-pressed={Boolean(radio)}
+            aria-label={
+              radio
+                ? t('radio.stop')
+                : mode === 'simple'
+                  ? t('radio.moreLikeThis')
+                  : t('radio.songRadio')
+            }
+            className={`flex min-h-6 min-w-6 flex-col items-center gap-1 rounded-sm px-2 py-1 text-caption ${
+              radio ? 'text-primary' : 'text-foreground'
+            } ${focusRing}`}
+          >
+            <Icon name="radio" className="size-5" />
+            <span>{t('radio.short')}</span>
           </button>
           <Link
             to="/queue"

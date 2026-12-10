@@ -697,6 +697,15 @@ export class JellyfinAdapter implements ServerAdapter {
         );
         return result.Items.map(toTrack);
       },
+      artistMix: async (artistId, limit = 50) => {
+        const result = await this.request(
+          'GET',
+          `/Artists/${encodeURIComponent(artistId)}/InstantMix`,
+          JfItemsResult,
+          { token, params: { userId, limit, Fields: TRACK_FIELDS } },
+        );
+        return result.Items.map(toTrack);
+      },
       userDataChangedSince: (since, page = {}) =>
         tracksWhere({ MinDateLastSavedForUser: since, SortBy: 'SortName' }, page),
       ids: async (kind, options = {}) => {
