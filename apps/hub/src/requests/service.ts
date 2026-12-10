@@ -5,6 +5,11 @@
  * the "already here" entry through `CollectionSink` (contracts.ts).
  */
 import type { AlreadyHere, MusicRequest, NewRequest, Profile } from '@renaissance/core';
+import type {
+  RequestBatch,
+  RequestBatchResult,
+  RequestSource,
+} from '@renaissance/core/request-batch';
 
 import { ownerAccess, transientCollection } from '../contracts.js';
 import type { CollectionSink, RequestAccess } from '../contracts.js';
@@ -13,6 +18,25 @@ import type { EventBus } from '../events/bus.js';
 import { ACTIVE_STATUSES } from '../fetch/pipeline.js';
 import type { JellyfinLibrary } from '../jellyfin/library.js';
 import { normalize } from '../text.js';
+import type { ImportPlaylists } from './playlists.js';
+
+/** Library lookups a batch runs at once: Jellyfin answers a handful in parallel without strain. */
+export const LOOKUPS_AT_ONCE = 4;
+
+/** `fn` over every item, at most `limit` at a time; answers in the items' order. */
+export async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let i = next++; i < items.length; i = next++) out[i] = await fn(items[i]!);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
 
 export type CreateResult =
   | { kind: 'request'; request: MusicRequest }
@@ -26,6 +50,8 @@ export type CreateResult =
 /** The same recording or release group, or the same title and artist when there are no ids. */
 export function sameItem(a: NewRequest, b: MusicRequest): boolean {
   if (a.kind !== b.kind) return false;
+  // An ISRC names one recording: the same one is the same song whatever the words say.
+  if (a.kind === 'track' && a.isrc && b.isrc && a.isrc === b.isrc) return true;
   if (a.kind === 'track' && a.recordingId && b.recordingId) return a.recordingId === b.recordingId;
   if (a.kind === 'album' && a.releaseGroupId && b.releaseGroupId)
     return a.releaseGroupId === b.releaseGroupId;
@@ -44,6 +70,8 @@ export function createRequestService(deps: {
   promote?: (id: string) => void;
   /** Called when an album request is cancelled, so Lidarr stops looking; returns a detail line. */
   abandon?: (request: MusicRequest) => Promise<string | undefined>;
+  /** Where an import's songs go when they are Ready, and a song already here goes at once (F62). */
+  playlists?: ImportPlaylists;
   /** The clock a new request's createdAt comes from; tests pass the same one as discoverJobs. */
   now?: () => number;
 }) {
@@ -60,79 +88,129 @@ export function createRequestService(deps: {
     return undefined;
   }
 
+  type Found = Awaited<ReturnType<JellyfinLibrary['find']>>;
+
+  /** Is it on the server already? A lookup that fails counts as no. */
+  function lookup(input: NewRequest): Promise<Found> {
+    const findInput: Parameters<JellyfinLibrary['find']>[0] = {
+      kind: input.kind,
+      title: input.title,
+      artist: input.artist,
+    };
+    if (input.recordingId) findInput.recordingId = input.recordingId;
+    if (input.releaseGroupId) findInput.releaseGroupId = input.releaseGroupId;
+    return library.find(findInput).catch(() => undefined);
+  }
+
+  /**
+   * What a create does once the lookup has answered: synchronous from here on, so a batch decides
+   * its songs one after another and a song named twice in it is a duplicate of the first.
+   */
+  function decide(
+    profile: Profile,
+    input: NewRequest,
+    found: Found,
+    options: { origin?: 'discover'; source?: RequestSource },
+  ): CreateResult {
+    const discover = options.origin === 'discover';
+    const source = options.source;
+    if (found && discover) {
+      // Discover never files anything in a collection: the song was not asked for.
+      const item = {
+        id: 0,
+        profile: profile.id,
+        item: found.item.Id,
+        kind: input.kind,
+        title: found.item.Name,
+        artist: found.hit.artist ?? input.artist,
+        addedBy: profile.id,
+        addedAt: new Date().toISOString(),
+        source: 'add' as const,
+      };
+      return { kind: 'already', already: { alreadyHere: true, item } };
+    }
+    if (found) {
+      // A person adding a song Discover fetched keeps it: the 14-day clean-up leaves it alone.
+      for (const r of stores.requests.listByOrigin('discover'))
+        if (sameItem(input, r)) stores.requests.setOrigin(r.id, 'discover-kept');
+      const item = collection.add({
+        profile: profile.id,
+        item: found.item.Id,
+        kind: input.kind,
+        title: found.item.Name,
+        artist: found.hit.artist ?? input.artist,
+        ...(found.hit.album ? { album: found.hit.album } : {}),
+        addedBy: profile.id,
+        source: source ? 'import' : 'add',
+      });
+      if (source?.playlistId && input.kind === 'track')
+        void deps.playlists?.addNow(
+          { profile: profile.id, name: source.name, playlistId: source.playlistId },
+          found.item.Id,
+        );
+      return { kind: 'already', already: { alreadyHere: true, item } };
+    }
+    const link = (id: string): void => {
+      if (source) stores.requests.linkImport(id, profile.id, source, new Date(now()));
+    };
+    const duplicate = activeDuplicate(input);
+    if (duplicate && discover) return { kind: 'duplicate', request: duplicate };
+    if (duplicate?.origin === 'discover') {
+      // A person asks for a song Discover is already fetching: it becomes their ask, ahead of
+      // the other background songs.
+      stores.requests.setOrigin(duplicate.id, null);
+      deps.promote?.(duplicate.id);
+      if (duplicate.requestedBy === profile.id) {
+        link(duplicate.id);
+        const mine = stores.requests.get(duplicate.id) ?? duplicate;
+        bus.publish(profile.id, { type: 'request', request: mine });
+        return { kind: 'duplicate', request: mine };
+      }
+    }
+    if (duplicate) {
+      link(duplicate.id);
+      const watched = stores.requests.watch(duplicate.id, profile.id) ?? duplicate;
+      // The asker hears it too when an import now waits on their request (its "From import" line).
+      if (watched.requestedBy !== profile.id || source)
+        bus.publish(profile.id, { type: 'request', request: watched });
+      return { kind: 'duplicate', request: watched };
+    }
+    const created = stores.requests.create(
+      input,
+      profile.id,
+      new Date(now()),
+      discover ? 'discover' : null,
+    );
+    link(created.id);
+    const request = source ? (stores.requests.get(created.id) ?? created) : created;
+    bus.publish(profile.id, { type: 'request', request });
+    deps.enqueue(request.id, discover ? { background: true } : undefined);
+    return { kind: 'request', request };
+  }
+
   return {
     async create(
       profile: Profile,
       input: NewRequest,
       options: { origin?: 'discover' } = {},
     ): Promise<CreateResult> {
-      const discover = options.origin === 'discover';
-      const findInput: Parameters<JellyfinLibrary['find']>[0] = {
-        kind: input.kind,
-        title: input.title,
-        artist: input.artist,
-      };
-      if (input.recordingId) findInput.recordingId = input.recordingId;
-      if (input.releaseGroupId) findInput.releaseGroupId = input.releaseGroupId;
-      const found = await library.find(findInput).catch(() => undefined);
-      if (found && discover) {
-        // Discover never files anything in a collection: the song was not asked for.
-        const item = {
-          id: 0,
-          profile: profile.id,
-          item: found.item.Id,
-          kind: input.kind,
-          title: found.item.Name,
-          artist: found.hit.artist ?? input.artist,
-          addedBy: profile.id,
-          addedAt: new Date().toISOString(),
-          source: 'add' as const,
-        };
-        return { kind: 'already', already: { alreadyHere: true, item } };
-      }
-      if (found) {
-        // A person adding a song Discover fetched keeps it: the 14-day clean-up leaves it alone.
-        for (const r of stores.requests.listByOrigin('discover'))
-          if (sameItem(input, r)) stores.requests.setOrigin(r.id, 'discover-kept');
-        const item = collection.add({
-          profile: profile.id,
-          item: found.item.Id,
-          kind: input.kind,
-          title: found.item.Name,
-          artist: found.hit.artist ?? input.artist,
-          ...(found.hit.album ? { album: found.hit.album } : {}),
-          addedBy: profile.id,
-          source: 'add',
-        });
-        return { kind: 'already', already: { alreadyHere: true, item } };
-      }
-      const duplicate = activeDuplicate(input);
-      if (duplicate && discover) return { kind: 'duplicate', request: duplicate };
-      if (duplicate?.origin === 'discover') {
-        // A person asks for a song Discover is already fetching: it becomes their ask, ahead of
-        // the other background songs.
-        const mine = stores.requests.setOrigin(duplicate.id, null) ?? duplicate;
-        deps.promote?.(duplicate.id);
-        if (mine.requestedBy === profile.id) {
-          bus.publish(profile.id, { type: 'request', request: mine });
-          return { kind: 'duplicate', request: mine };
-        }
-      }
-      if (duplicate) {
-        const watched = stores.requests.watch(duplicate.id, profile.id) ?? duplicate;
-        if (watched.requestedBy !== profile.id)
-          bus.publish(profile.id, { type: 'request', request: watched });
-        return { kind: 'duplicate', request: watched };
-      }
-      const request = stores.requests.create(
-        input,
-        profile.id,
-        new Date(now()),
-        discover ? 'discover' : null,
-      );
-      bus.publish(profile.id, { type: 'request', request });
-      deps.enqueue(request.id, discover ? { background: true } : undefined);
-      return { kind: 'request', request };
+      return decide(profile, input, await lookup(input), options);
+    },
+
+    /**
+     * An import's missing songs in one call (F62). The server is asked about every song first, a
+     * few at a time; then each is decided in the order sent, so the queue takes them in CSV order
+     * and a song named twice is asked for once. Each request is tagged with the import, and Ready
+     * puts it into the import's playlist.
+     */
+    async createBatch(profile: Profile, batch: RequestBatch): Promise<RequestBatchResult[]> {
+      const found = await mapLimit(batch.items, LOOKUPS_AT_ONCE, lookup);
+      return batch.items.map((input, i): RequestBatchResult => {
+        const result = decide(profile, input, found[i], { source: batch.source });
+        if (result.kind === 'already') return { kind: 'already', item: result.already.item };
+        if (result.kind === 'duplicate') return { kind: 'onItsWay', request: result.request };
+        return { kind: 'requested', request: result.request };
+      });
     },
 
     /** The caller's own requests and the ones they watch, newest first. */

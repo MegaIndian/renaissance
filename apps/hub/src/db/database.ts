@@ -124,6 +124,21 @@ export const migrations: readonly string[] = [
      detail TEXT
    );
    CREATE INDEX error_log_by_at ON error_log (at);`,
+  // Spotify imports (F62): the ISRC a song was asked with, and the import playlists a request goes
+  // into when it is Ready (one row per profile and playlist; `appended_at` once it is in).
+  `ALTER TABLE requests ADD COLUMN isrc TEXT;
+   CREATE TABLE request_playlists (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     request_id TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+     profile TEXT NOT NULL REFERENCES profiles(id),
+     name TEXT NOT NULL,
+     playlist_id TEXT,
+     added_at TEXT NOT NULL,
+     appended_at TEXT
+   );
+   CREATE UNIQUE INDEX request_playlists_once
+     ON request_playlists (request_id, profile, name, IFNULL(playlist_id, ''));
+   CREATE INDEX request_playlists_waiting ON request_playlists (appended_at, request_id);`,
 ];
 
 /** The database file cannot be opened, written or migrated: a read-only volume, a full disk, a bad path. */

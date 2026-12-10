@@ -47,6 +47,9 @@ interface Row {
   requested_at: string | null;
   filed_paths: string | null;
   origin: 'discover' | 'discover-kept' | null;
+  isrc: string | null;
+  /** The imports that asked for it, as a JSON array of {name, profile}. */
+  imports: string;
   /** Watcher profile ids joined with a newline; empty when nobody else asked. */
   watchers: string;
   steps: string;
@@ -56,7 +59,9 @@ interface Row {
 
 const SELECT = `
   SELECT r.*, p.name AS requested_by_name,
-    COALESCE((SELECT GROUP_CONCAT(w.profile, char(10)) FROM request_watchers w WHERE w.request_id = r.id), '') AS watchers
+    COALESCE((SELECT GROUP_CONCAT(w.profile, char(10)) FROM request_watchers w WHERE w.request_id = r.id), '') AS watchers,
+    (SELECT json_group_array(json_object('name', name, 'profile', profile))
+       FROM (SELECT DISTINCT s.name, s.profile FROM request_playlists s WHERE s.request_id = r.id ORDER BY s.name, s.profile)) AS imports
   FROM requests r JOIN profiles p ON p.id = r.requested_by`;
 
 /** The moment the request last entered `requested`: creation, or the latest retry (its own column, not a step the cap could drop). */
@@ -92,6 +97,9 @@ function toRequest(r: Row): MusicRequest {
   }
   if (r.requested_at !== null) out.requestedAt = r.requested_at;
   if (r.origin) out.origin = r.origin;
+  if (r.isrc !== null) out.isrc = r.isrc;
+  const imports = JSON.parse(r.imports || '[]') as { name: string; profile: string }[];
+  if (imports.length > 0) out.imports = imports;
   if (r.watchers) out.watchers = r.watchers.split('\n');
   if (r.progress_done !== null && r.progress_total !== null) {
     out.progress = {
@@ -103,6 +111,31 @@ function toRequest(r: Row): MusicRequest {
   }
   return out;
 }
+
+/** One import playlist a request's song goes into when it is Ready (F62). */
+export interface PlaylistLink {
+  id: number;
+  requestId: string;
+  profile: string;
+  name: string;
+  playlistId: string;
+}
+
+interface LinkRow {
+  id: number;
+  request_id: string;
+  profile: string;
+  name: string;
+  playlist_id: string;
+}
+
+const toLink = (r: LinkRow): PlaylistLink => ({
+  id: r.id,
+  requestId: r.request_id,
+  profile: r.profile,
+  name: r.name,
+  playlistId: r.playlist_id,
+});
 
 /** A parked file's state after it was handed to Lidarr. */
 export type FiledState = 'sent' | 'kept';
@@ -124,8 +157,8 @@ export interface RequestUpdate {
 export function requestStore(db: DatabaseSync) {
   const insert = db.prepare(`
     INSERT INTO requests (id, seq, kind, title, artist, album, recording_id, release_group_id, release_id,
-      artist_id, duration, requested_by, status, steps, created_at, updated_at, origin)
-    VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM requests), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?, ?, ?)
+      artist_id, duration, requested_by, status, steps, created_at, updated_at, origin, isrc)
+    VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM requests), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?, ?, ?, ?)
   `);
   const byId = db.prepare(`${SELECT} WHERE r.id = ?`);
   const mine = db.prepare(`${SELECT}
@@ -160,6 +193,22 @@ export function requestStore(db: DatabaseSync) {
   const byOrigin = db.prepare(`${SELECT} WHERE r.origin = ? ORDER BY r.seq ASC`);
   const readFiled = db.prepare('SELECT filed_paths FROM requests WHERE id = ?');
   const writeFiled = db.prepare('UPDATE requests SET filed_paths = ? WHERE id = ?');
+  const link = db.prepare(`
+    INSERT INTO request_playlists (request_id, profile, name, playlist_id, added_at)
+    VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+  `);
+  const waitingFor = db.prepare(`
+    SELECT id, request_id, profile, name, playlist_id FROM request_playlists
+    WHERE request_id = ? AND appended_at IS NULL AND playlist_id IS NOT NULL ORDER BY id
+  `);
+  const waitingReady = db.prepare(`
+    SELECT s.id, s.request_id, s.profile, s.name, s.playlist_id FROM request_playlists s
+    JOIN requests r ON r.id = s.request_id
+    WHERE s.appended_at IS NULL AND s.playlist_id IS NOT NULL AND r.status = 'ready' ORDER BY s.id
+  `);
+  const appended = db.prepare(
+    'UPDATE request_playlists SET appended_at = ? WHERE id = ? AND appended_at IS NULL',
+  );
 
   return {
     create(
@@ -187,6 +236,7 @@ export function requestStore(db: DatabaseSync) {
         iso,
         iso,
         origin,
+        input.isrc ?? null,
       );
       return toRequest(byId.get(id) as unknown as Row);
     },
@@ -300,6 +350,30 @@ export function requestStore(db: DatabaseSync) {
         id,
       );
       return toRequest(byId.get(id) as unknown as Row);
+    },
+    /**
+     * A Spotify import asked for it (F62): the Requests tab names the import, and Ready puts the
+     * song into the import's playlist. Linking the same import twice is a no-op.
+     */
+    linkImport(
+      id: string,
+      profile: string,
+      source: { name: string; playlistId?: string | undefined },
+      now = new Date(),
+    ): void {
+      link.run(id, profile, source.name, source.playlistId ?? null, now.toISOString());
+    },
+    /** Import playlists still waiting for this request's song, oldest link first. */
+    waitingPlaylists(id: string): PlaylistLink[] {
+      return (waitingFor.all(id) as unknown as LinkRow[]).map(toLink);
+    },
+    /** Every link of a Ready request whose song is not in its playlist yet (a Jellyfin hiccup). */
+    waitingReadyPlaylists(): PlaylistLink[] {
+      return (waitingReady.all() as unknown as LinkRow[]).map(toLink);
+    },
+    /** The song is in the playlist (or the playlist is gone): never tried again. */
+    markAppended(linkId: number, now = new Date()): void {
+      appended.run(now.toISOString(), linkId);
     },
     remove(id: string): boolean {
       return remove.get(id) !== undefined;

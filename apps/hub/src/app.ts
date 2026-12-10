@@ -41,6 +41,8 @@ import { jellyfinLibrary } from './jellyfin/library.js';
 import type { JellyfinLibrary } from './jellyfin/library.js';
 import { teeLogger } from './log.js';
 import type { Logger } from './log.js';
+import { importPlaylists } from './requests/playlists.js';
+import type { ImportPlaylists } from './requests/playlists.js';
 import { createRequestService } from './requests/service.js';
 import { askRoutes } from './routes/ask.js';
 import { catalogueRoutes } from './routes/catalogue.js';
@@ -221,7 +223,10 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
           log,
         })
       : undefined);
+  // An import's songs go into its playlist when they are Ready (F62).
+  const playlists = importPlaylists({ stores, library, log });
   const pipeline = createPipeline({
+    onReady: (request) => void playlists.ready(request),
     stores,
     bus,
     catalogue,
@@ -260,6 +265,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     enqueue: (id, opts) => runner.enqueue(id, opts),
     promote: (id) => runner.promote(id),
     abandon: (req) => pipeline.abandon(req),
+    playlists,
   });
 
   if (config.corsOrigins.length > 0) {
@@ -330,6 +336,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     requests,
     catalogue,
     library,
+    playlists,
   });
   if (options.startRunner ?? true) {
     app.addHook('onReady', async () => runner.start());
@@ -338,7 +345,12 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   let discoverTimer: NodeJS.Timeout | undefined;
   if ((options.startRunner ?? true) && discoverTickMs > 0) {
     app.addHook('onReady', async () => {
-      discoverTimer = setInterval(() => void jobs.tick().catch(() => undefined), discoverTickMs);
+      // Import songs whose playlist write failed earlier (Jellyfin away) are tried again hourly too.
+      void playlists.sweep();
+      discoverTimer = setInterval(() => {
+        void jobs.tick().catch(() => undefined);
+        void playlists.sweep();
+      }, discoverTickMs);
       discoverTimer.unref();
     });
   }
@@ -355,6 +367,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     runner.stop();
     if (discoverTimer) clearInterval(discoverTimer);
     if (tagTimer) clearInterval(tagTimer);
+    await playlists.idle();
     if (!options.stores) stores.close();
   });
   return app;
@@ -370,6 +383,7 @@ declare module 'fastify' {
       requests: ReturnType<typeof createRequestService>;
       catalogue: CatalogueService;
       library: JellyfinLibrary;
+      playlists: ImportPlaylists;
     };
   }
 }

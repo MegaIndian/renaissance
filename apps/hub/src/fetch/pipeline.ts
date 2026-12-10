@@ -84,6 +84,8 @@ export interface PipelineDeps {
   /** Override of `LIBRARY_WAIT_MS` (tests). */
   libraryWaitMs?: number;
   now?: () => number;
+  /** Told once a request turns Ready (F62: an import's song goes into its playlist). Never awaited. */
+  onReady?: (request: MusicRequest) => void;
   downloadTimeoutMs?: number;
   tracksTimeoutMs?: number;
   /** How long an album request waits on Lidarr before it fails with `not_found_in_time`. */
@@ -314,6 +316,7 @@ export function createPipeline(deps: PipelineDeps) {
       bus.publish(who, { type: 'request', request: next });
       if (next.status === 'ready') bus.publish(who, { type: 'ready', request: next });
     }
+    if (next.status === 'ready') deps.onReady?.(next);
     return next;
   }
 

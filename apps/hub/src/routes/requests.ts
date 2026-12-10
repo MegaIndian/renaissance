@@ -1,10 +1,12 @@
 /**
  * /requests (F61): the caller's own; create with the "already on the server" short-circuit and the
- * duplicate guard; cancel while nothing has been downloaded; retry a failed one.
+ * duplicate guard, one song or an import's batch (F62); cancel while nothing has been downloaded;
+ * retry a failed one.
  */
 import type { FastifyInstance } from 'fastify';
 
 import { NewRequest } from '@renaissance/core';
+import { RequestBatch } from '@renaissance/core/request-batch';
 
 import type { Authenticator } from '../auth/authenticator.js';
 import { requireProfile } from '../auth/plugin.js';
@@ -40,6 +42,18 @@ export async function requestRoutes(
     if (result.kind === 'duplicate')
       return reply.code(200).send({ alreadyRequested: true, request: result.request });
     return reply.code(201).send(result.request);
+  });
+
+  /**
+   * An import's missing songs in one call (F62): up to 100, answered row by row in the order sent
+   * (`requested`, `onItsWay` for one already asked for, `already` for one the server has).
+   */
+  app.post('/requests/batch', { preHandler: guard }, async (request, reply) => {
+    const parsed = RequestBatch.safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({ error: 'invalid_request', issues: parsed.error.issues });
+    const results = await deps.requests.createBatch(request.profile!, parsed.data);
+    return reply.code(200).send({ results });
   });
 
   app.post<{ Params: { id: string } }>(
