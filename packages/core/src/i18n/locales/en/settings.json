@@ -57,6 +57,11 @@
     "errorLogFailed": "The request service could not be reached; showing this browser's own.",
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
-    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own."
+    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own.",
+    "history": "Listening history",
+    "listeningLog": "Keep a listening history on this device",
+    "listeningLogHelp": "Each play is kept with the time, the device and whether you skipped it. It stays on this device, after sign-out too, and is not sent to the server.",
+    "clearHistory": "Clear history",
+    "openHistory": "Open history"
   }
 }
