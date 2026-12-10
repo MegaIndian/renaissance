@@ -180,7 +180,7 @@ function RequestRow({
         imageId={track?.imageId}
         label={name.title}
         index={colorIndex(request.id)}
-        size={simple ? 'sm' : 'xs'}
+        size="xs"
       />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">{name.title}</span>
@@ -205,16 +205,6 @@ function RequestRow({
           <span className="flex min-w-0 flex-1 items-center gap-3">{body}</span>
         )}
         <StatusPill status={request.status} />
-        {manage && canRetryRequest(request.status) ? (
-          <button
-            type="button"
-            onClick={() => void retryRequest(request, t, put)}
-            aria-label={`${t('requests.retry')}: ${name.title}`}
-            className="shrink-0 rounded-pill border border-border px-3 py-1 text-caption"
-          >
-            {t('requests.retry')}
-          </button>
-        ) : null}
         {manage && canCancelRequest(request.status) ? (
           <button
             type="button"
@@ -245,10 +235,25 @@ function RequestRow({
           <p className="text-caption text-muted-foreground">{words}</p>
         </div>
       ) : null}
-      {request.status === 'failed' ? (
-        <p className="text-caption text-danger">
-          {t(`requests.failure.${requestFailure(request.reason)}`)}
-        </p>
+      {request.status === 'failed' || (manage && canRetryRequest(request.status)) ? (
+        // Under the title, so a long word for "Try again" never squeezes the song's name.
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 text-caption text-danger">
+            {request.status === 'failed'
+              ? t(`requests.failure.${requestFailure(request.reason)}`)
+              : ''}
+          </p>
+          {manage && canRetryRequest(request.status) ? (
+            <button
+              type="button"
+              onClick={() => void retryRequest(request, t, put)}
+              aria-label={`${t('requests.retry')}: ${name.title}`}
+              className="shrink-0 rounded-pill border border-border px-3 py-1 text-caption"
+            >
+              {t('requests.retry')}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {!simple && (request.status === 'failed' || request.steps.some((s) => s.detail)) ? (
         <WhatHappened request={request} />
