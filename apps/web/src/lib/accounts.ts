@@ -11,8 +11,8 @@
  *   quality and volume back. The song stops; the toast's Undo switches back and plays on.
  * - Each entry's namespace is `accountId`: its library database, its queue, and its prefs here.
  *
- * The strings live in their own i18n namespace (`accounts`), English bundled with this chunk and
- * Gujarati fetched with it when that is the language.
+ * The strings live in the `accounts` i18n namespace, which every screen showing these toasts loads
+ * (Settings and sign-in with their chunk, the switcher with `useStrings`).
  */
 import { createStore } from '@renaissance/core';
 import type { Session } from '@renaissance/core';
