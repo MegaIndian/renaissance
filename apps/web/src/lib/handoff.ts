@@ -230,7 +230,7 @@ export function onEvent(event: NowPlayingEvent): void {
 }
 
 /** After the restore: another device's newer state wins; otherwise this one plays on as it was. */
-function decide(outcome: RestoreOutcome): void {
+export function decide(outcome: RestoreOutcome): void {
   const finish = (): void => {
     state.readyFor = outcome.userId;
   };

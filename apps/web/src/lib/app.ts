@@ -10,11 +10,11 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { Session } from '@renaissance/core';
 
-import { startHandoff } from './handoff';
 import { startHub } from './hub';
 import { i18n, setLanguage } from './i18n';
 import { deleteLibrary, startLibrary, stopLibrary } from './library';
-import { cancelResume, forgetQueue, getPlayer, restoreQueue } from './player';
+import { swallow } from './log';
+import { cancelResume, forgetQueue, getPlayer, restoreQueue, setAfterRestore } from './player';
 import { followOtherTabs, restoreSession, sessionStore } from './session';
 import { settingsStore } from './settings';
 
@@ -34,9 +34,28 @@ function rememberServer(url: string | null): void {
   }
 }
 
+/**
+ * The hand-off to and from other devices (`handoff.ts`) is its own chunk, off the first paint. A
+ * restore that comes before the chunk waits for it, so the hub is still asked first; if the chunk
+ * cannot load, this device plays on as it was.
+ */
+function startHandoffChunk(): void {
+  const handoff = import('./handoff').then((m) => {
+    m.startHandoff();
+    return m;
+  });
+  handoff.catch(swallow('hand-off chunk'));
+  setAfterRestore((outcome) => {
+    handoff.then(
+      (m) => m.decide(outcome),
+      () => outcome.resume?.(),
+    );
+  });
+}
+
 export function startApp(queryClient: QueryClient): void {
   // Before any restore: it decides whether this device plays on or picks up another's song.
-  startHandoff();
+  startHandoffChunk();
   let lastUserKey: string | null = null;
   let lastSession: Session | null = null;
   sessionStore.subscribe((state) => {
