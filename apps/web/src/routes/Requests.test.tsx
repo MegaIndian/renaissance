@@ -94,4 +94,33 @@ describe('Requests tab', () => {
     expect(retryRequest).toHaveBeenCalledWith('33333333-3333-4333-8333-333333333333');
     expect(await screen.findByText(/Beyoncé · On its way · Waiting its turn/)).toBeInTheDocument();
   });
+
+  it("names the import a song was requested from, this profile's own first", () => {
+    setLanguage('en');
+    setHubForTests({} as unknown as HubClient, 'u1');
+    requestsStore.set(
+      new Map(
+        [
+          request({
+            title: 'Fireman',
+            imports: [
+              { name: 'Mom mix', profile: 'u2' },
+              { name: 'Road trip', profile: 'u1' },
+            ],
+          }),
+          request({
+            id: '22222222-2222-4222-8222-222222222222',
+            title: 'Halo',
+            artist: 'Beyoncé',
+            imports: [{ name: 'Mom mix', profile: 'u2' }],
+          }),
+          request({ id: '33333333-3333-4333-8333-333333333333', title: 'Starboy' }),
+        ].map((r) => [r.id, r]),
+      ),
+    );
+    renderWithI18n(<Requests />);
+    expect(screen.getByText('From import: Road trip')).toBeInTheDocument();
+    expect(screen.getByText('From import: Mom mix')).toBeInTheDocument();
+    expect(screen.getAllByText(/From import/)).toHaveLength(2);
+  });
 });
