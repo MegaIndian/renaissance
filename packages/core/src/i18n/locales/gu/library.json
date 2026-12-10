@@ -1,0 +1,43 @@
+{
+  "home": {
+    "playAll": "બધાં વગાડો"
+  },
+  "library": {
+    "title": "લાઇબ્રેરી",
+    "empty": "સાઇન ઇન કર્યા પછી તમારી લાઇબ્રેરી અહીં દેખાશે",
+    "artists": "કલાકારો",
+    "albumArtists": "આલ્બમ કલાકારો",
+    "genres": "પ્રકાર",
+    "years": "વર્ષ",
+    "section": "લાઇબ્રેરીનો વિભાગ",
+    "view": "દેખાવ",
+    "viewGrid": "ગ્રિડ",
+    "viewList": "યાદી",
+    "sort": "ક્રમ",
+    "sortBy": "ક્રમ પ્રમાણે",
+    "sortName": "નામ",
+    "sortDateAdded": "ઉમેર્યાની તારીખ",
+    "sortYear": "વર્ષ",
+    "sortPlayCount": "વગાડ્યાની સંખ્યા",
+    "sortLastPlayed": "છેલ્લે વગાડેલું",
+    "sortRandom": "આડુંઅવળું",
+    "orderAsc": "ચઢતો ક્રમ",
+    "orderDesc": "ઊતરતો ક્રમ",
+    "filter": "ગાળો",
+    "filterFavorites": "ફક્ત મનગમતાં",
+    "filterGenre": "પ્રકાર",
+    "filterYear": "વર્ષ",
+    "filterAll": "બધાં",
+    "clearFilters": "ગાળણ સાફ કરો",
+    "nothingMatches": "આ ગાળણ સાથે કંઈ મળતું નથી",
+    "refreshed": "લાઇબ્રેરી તાજી થઈ",
+    "noAlbum": "સિંગલ",
+    "everythingOnServer": "સર્વર પરનું બધું",
+    "genreTracks": "{{genre}} પ્રકારનાં ગીતો",
+    "yearTracks": "{{year}} નાં ગીતો"
+  },
+  "playlist": {
+    "empty": "હજી કોઈ પ્લેલિસ્ટ નથી",
+    "emptyBody": "કોઈ પણ ગીતના મેનૂમાંથી કે ઉપરના બટનથી એક બનાવો."
+  }
+}

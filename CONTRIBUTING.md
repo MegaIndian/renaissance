@@ -24,8 +24,11 @@ Thank you. This page gets you from clone to a merged pull request.
 - Colours, radii, type sizes and spacing come from `packages/design`; nothing else defines them. Read
   `packages/design/DESIGN.md` before touching a screen.
 - Server-side code lives in `apps/hub`. Keys live in the hub's environment, never in the apps or the repo.
-- User-facing strings go in `packages/core/src/i18n/locales/en.json` and `gu.json`, both, in the same
-  change. Tests fail when the key sets differ.
+- User-facing strings go in `packages/core/src/i18n/locales/en/<namespace>.json` and the matching
+  `gu/<namespace>.json`, both, in the same change. The namespace is the screen that shows the string
+  (`settings`, `library`, `nowPlaying` and so on), not `shell`, which loads with every page and holds only
+  the app frame's own words. Tests fail when the key sets differ or a screen uses a key it does not load;
+  AGENTS.md (Strings) has the details.
 
 ## Picking an issue
 

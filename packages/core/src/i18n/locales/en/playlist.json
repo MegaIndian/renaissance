@@ -1,0 +1,25 @@
+{
+  "playlist": {
+    "title": "Playlists",
+    "create": "Create playlist",
+    "name": "Playlist name",
+    "created": "Created {{name}}",
+    "rename": "Rename",
+    "renamed": "Renamed to {{name}}",
+    "delete": "Delete playlist",
+    "deleted": "Deleted {{name}}",
+    "deleteConfirm": "Delete {{name}}? This cannot be undone.",
+    "added": "Added to {{name}}",
+    "addedCount": "Added {{count, number}} songs to {{name}}",
+    "removeFrom": "Remove from playlist",
+    "removed": "Removed {{title}} from {{name}}",
+    "noTracks": "This playlist is empty",
+    "noTracksBody": "Add songs from their menu: \"Add to playlist\".",
+    "save": "Save",
+    "cancel": "Cancel",
+    "reordered": "Moved {{title}}",
+    "reorderFailed": "The server put {{title}} somewhere else. The list shows the server's order; try the move again.",
+    "notFound": "This playlist is not on the server any more",
+    "synced": "Synced with Jellyfin"
+  }
+}

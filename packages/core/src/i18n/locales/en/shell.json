@@ -1,0 +1,195 @@
+{
+  "app": {
+    "name": "Renaissance"
+  },
+  "ask": {
+    "placeholder": "Ask for anything",
+    "hintSearchOnly": "A song, an album, an artist or a playlist in your library",
+    "noResults": "Nothing in your library matches yet",
+    "signInFirst": "Sign in to search your library",
+    "shortcut": "Ctrl K",
+    "shortcutMac": "⌘K",
+    "results": "Library results",
+    "recent": "Recent searches",
+    "clearRecent": "Clear recent searches",
+    "seeAll": "See all results",
+    "hintCatalogue": "Songs, albums and artists in your library, then the catalogue to add from"
+  },
+  "catalogue": {
+    "heading": "Add from the catalogue",
+    "headingBusy": "The catalogue is busy; these may be other versions",
+    "noMatch": "Nothing in your library or the catalogue matches yet",
+    "hubAwayHint": "Library only: the hub that adds new music is not answering",
+    "hubRefused": "Library only: the hub did not accept this sign-in",
+    "adding": "Adding…",
+    "already": "In your library",
+    "ready": "Ready",
+    "failed": "Not found; tap to try again",
+    "hubAway": "The hub is not answering; tap to try again",
+    "notConfigured": "The hub is not set up to fetch music yet",
+    "onItsWay": "On its way",
+    "step": {
+      "requested": "Waiting its turn",
+      "finding": "Finding it",
+      "downloading": "Downloading",
+      "importing": "Adding to the library"
+    },
+    "downloadingPercent": "Downloading {{percent}}%",
+    "downloadingSongs": "{{done}} of {{total}} songs",
+    "alreadyAsked": "{{name}} asked first",
+    "alreadyAskedMine": "You asked earlier",
+    "add": "Add",
+    "addLabel": "Add {{title}} by {{artist}}",
+    "addAlbumLabel": "Add the album {{title}} by {{artist}}",
+    "preview": "Preview {{title}}",
+    "stopPreview": "Stop the preview",
+    "toastRequested": "{{title}} is on its way",
+    "toastWatching": "{{title}} is already on its way",
+    "toastAlready": "{{title}} is already in your library",
+    "toastFailed": "Could not add {{title}}",
+    "toastReady": "{{title}} is ready",
+    "toastCancelled": "Stopped {{title}}",
+    "toastTooLate": "{{title}} is already downloading and will arrive",
+    "toastUndoFailed": "Could not undo that",
+    "previewFailed": "That sample would not play"
+  },
+  "home": {
+    "shuffleAll": "Shuffle"
+  },
+  "signIn": {
+    "submit": "Sign in",
+    "perPerson": "Each person in the house signs in as their own Jellyfin user, so favourites, playlists and play counts are their own.",
+    "signedInAs": "Signed in as {{name}}"
+  },
+  "nav": {
+    "home": "Home",
+    "search": "Search",
+    "library": "Library",
+    "requests": "Requests",
+    "settings": "Settings",
+    "queue": "Queue",
+    "nowPlaying": "Now playing",
+    "favorites": "Favourites",
+    "primary": "Navigation",
+    "back": "Back",
+    "discover": "Discover"
+  },
+  "player": {
+    "play": "Play",
+    "pause": "Pause",
+    "next": "Next",
+    "previous": "Previous",
+    "nothingPlaying": "Nothing playing",
+    "shuffleOn": "Shuffle on",
+    "shuffleOff": "Shuffle off",
+    "repeatOff": "Repeat off",
+    "repeatAll": "Repeat all",
+    "repeatOne": "Repeat one",
+    "seek": "Position",
+    "volume": "Volume",
+    "openNowPlaying": "Open now playing",
+    "queue": "Queue",
+    "direct": "Direct play",
+    "transcode": "Transcoded by the server",
+    "loading": "Loading…",
+    "error": "This song could not be played. Skipping to the next one is safe.",
+    "signedOut": "Sign in again to keep playing"
+  },
+  "queue": {
+    "addedNext": "{{title}} plays next",
+    "addedToEnd": "Added {{title}} to the queue",
+    "addedCountNext": "{{count, number}} songs play next",
+    "addedCountEnd": "Added {{count, number}} songs to the queue",
+    "startedPlaying": "Playing {{title}}",
+    "startedPlayingCount": "Playing {{count, number}} songs",
+    "startedPlayingCount_one": "Playing {{count, number}} song",
+    "saveFailed": "The queue could not be saved in this browser. It lasts until this tab closes."
+  },
+  "library": {
+    "albums": "Albums",
+    "playlists": "Playlists",
+    "syncing": "Loading your library: {{done, number}} of {{total, number}} {{kind}}",
+    "syncingFirst": "Loading your library for the first time. This takes a moment and happens once.",
+    "syncFailed": "The library could not be refreshed. What you see is from the last time it was.",
+    "firstSyncFailed": "Your library could not be loaded from the server. It will be tried again.",
+    "untitled": "Untitled",
+    "refresh": "Refresh library",
+    "syncedAt": "Last refreshed {{when}}",
+    "tracksCount": "{{count, number}} songs",
+    "tracksCount_one": "{{count, number}} song",
+    "albumsCount": "{{count, number}} albums",
+    "albumsCount_one": "{{count, number}} album",
+    "artistsCount": "{{count, number}} artists",
+    "artistsCount_one": "{{count, number}} artist",
+    "kindTrack": "songs",
+    "kindAlbum": "albums",
+    "kindArtist": "artists",
+    "kindPlaylist": "playlists",
+    "unknownArtist": "Unknown artist"
+  },
+  "favorites": {
+    "add": "Add to favourites",
+    "remove": "Remove from favourites",
+    "added": "Added {{title}} to favourites",
+    "removed": "Removed {{title}} from favourites"
+  },
+  "actions": {
+    "undo": "Undo",
+    "dismiss": "Dismiss",
+    "close": "Close",
+    "play": "Play {{title}}"
+  },
+  "settings": {
+    "language": "Language"
+  },
+  "language": {
+    "en": "English",
+    "gu": "ગુજરાતી"
+  },
+  "search": {
+    "title": "Search",
+    "tracks": "Songs",
+    "albums": "Albums",
+    "artists": "Artists",
+    "playlists": "Playlists",
+    "placeholder": "Search your library",
+    "noResults": "Nothing in your library matches \"{{term}}\"",
+    "resultsFor": "Results for \"{{term}}\"",
+    "recent": "Recent searches",
+    "empty": "Type above to search songs, albums, artists and playlists"
+  },
+  "requests": {
+    "failed": "Couldn't find it",
+    "cancelled": "Cancelled",
+    "offline": "Soulseek wasn't answering; try again in a few minutes"
+  },
+  "notFound": {
+    "title": "There is no page at this address",
+    "body": "The address may be mistyped, or the page moved. Home has everything.",
+    "home": "Go home"
+  },
+  "error": {
+    "title": "Something went wrong on this page",
+    "body": "Nothing was changed. Go home and try again.",
+    "offline": "You seem to be offline. Your library still works from the last refresh; playing needs the server.",
+    "failed": "That did not work. Try again."
+  },
+  "time": {
+    "justNow": "just now",
+    "minutesAgo": "{{count, number}} minutes ago",
+    "minutesAgo_one": "a minute ago",
+    "hoursAgo": "{{count, number}} hours ago",
+    "hoursAgo_one": "an hour ago",
+    "daysAgo": "{{count, number}} days ago",
+    "daysAgo_one": "yesterday"
+  },
+  "discover": {
+    "hidden": "{{name}} won't show up again",
+    "hideFailed": "Couldn't hide {{name}}; it may come back"
+  },
+  "sample": {
+    "bar": "Sample of {{title}}",
+    "label": "Sample",
+    "close": "Stop the sample"
+  }
+}

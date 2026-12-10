@@ -12,13 +12,21 @@ import { Sidebar } from '../components/Sidebar';
 import { TabBar } from '../components/TabBar';
 import { Toast } from '../components/Toast';
 import { focusRing } from '../components/focus';
+import { withStrings } from '../lib/i18n';
 import { useIsDesktop } from '../lib/media';
 import { useMode } from '../lib/mode';
 import { useSession } from '../lib/queries';
 import { routeTitleKey, setTitle } from '../lib/title';
 
-/** Dialogs render nothing until one opens; their code and the playlist actions load then. */
-const Dialogs = lazy(() => import('../components/Dialogs').then((m) => ({ default: m.Dialogs })));
+/**
+ * Dialogs render nothing until one opens; their code, the playlist actions and their strings
+ * (`playlist`, `tracks`) load beside the shell, off the first paint.
+ */
+const Dialogs = lazy(() =>
+  withStrings(() => import('../components/Dialogs'), ['playlist', 'tracks'])().then((m) => ({
+    default: m.Dialogs,
+  })),
+);
 
 /**
  * The shell. Desktop (768 px and up): Sidebar, the Ask bar as a top bar, content, player.

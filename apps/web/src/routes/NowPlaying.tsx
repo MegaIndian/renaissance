@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
+import { withStrings } from '../lib/i18n';
 import { useMode } from '../lib/mode';
 import { titleOf } from '../lib/names';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
@@ -16,7 +17,9 @@ import { TrackMenu } from '../components/TrackMenu';
 import { focusRing } from '../components/focus';
 
 const MoodPanel = lazy(() =>
-  import('../components/MoodPanel').then((m) => ({ default: m.MoodPanel })),
+  withStrings(() => import('../components/MoodPanel'), ['mood'])().then((m) => ({
+    default: m.MoodPanel,
+  })),
 );
 
 /**

@@ -1,0 +1,43 @@
+{
+  "home": {
+    "playAll": "Play all"
+  },
+  "library": {
+    "title": "Library",
+    "empty": "Your library appears here after you sign in",
+    "artists": "Artists",
+    "albumArtists": "Album artists",
+    "genres": "Genres",
+    "years": "Years",
+    "section": "Library section",
+    "view": "View",
+    "viewGrid": "Grid",
+    "viewList": "List",
+    "sort": "Sort",
+    "sortBy": "Sort by",
+    "sortName": "Name",
+    "sortDateAdded": "Date added",
+    "sortYear": "Year",
+    "sortPlayCount": "Play count",
+    "sortLastPlayed": "Last played",
+    "sortRandom": "Random",
+    "orderAsc": "Ascending",
+    "orderDesc": "Descending",
+    "filter": "Filter",
+    "filterFavorites": "Favourites only",
+    "filterGenre": "Genre",
+    "filterYear": "Year",
+    "filterAll": "All",
+    "clearFilters": "Clear filters",
+    "nothingMatches": "Nothing matches these filters",
+    "refreshed": "Library refreshed",
+    "noAlbum": "Single",
+    "everythingOnServer": "Everything on the server",
+    "genreTracks": "Songs in {{genre}}",
+    "yearTracks": "Songs from {{year}}"
+  },
+  "playlist": {
+    "empty": "No playlists yet",
+    "emptyBody": "Make one from any song's menu, or with the button above."
+  }
+}

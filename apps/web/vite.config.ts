@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -46,6 +49,54 @@ function preloadStartupChunks(): Plugin {
   };
 }
 
+/**
+ * The i18n catalogs as plain JSON files, one per language and namespace (packages/core/src/i18n/
+ * locales/<lng>/<ns>.json), fetched by `lib/i18n.ts` when a screen needs them. A build writes them to
+ * `assets/i18n-<hash>/`, the hash taken over every file, so the shell carries one short path instead
+ * of a chunk name per file, and a changed string is a new folder the service worker fetches fresh.
+ * The dev server reads them from the source folder on each request.
+ */
+function i18nCatalogs(): Plugin {
+  const dir = fileURLToPath(new URL('../../packages/core/src/i18n/locales/', import.meta.url));
+  const files = (): string[] =>
+    readdirSync(dir)
+      .flatMap((lng) => readdirSync(join(dir, lng)).map((file) => `${lng}/${file}`))
+      .filter((file) => file.endsWith('.json'))
+      .sort();
+  let base = '/i18n/';
+  return {
+    name: 'renaissance-i18n-catalogs',
+    config(_config, { command }) {
+      if (command === 'build') {
+        const hash = createHash('sha256');
+        for (const file of files()) hash.update(file).update(readFileSync(join(dir, file)));
+        base = `/assets/i18n-${hash.digest('hex').slice(0, 10)}/`;
+      }
+      return { define: { __CATALOG_BASE__: JSON.stringify(base) } };
+    },
+    configureServer(server) {
+      server.middlewares.use('/i18n/', (req, res, next) => {
+        const file = (req.url ?? '').split('?')[0]?.replace(/^\//, '') ?? '';
+        if (!files().includes(file)) {
+          next();
+          return;
+        }
+        res.setHeader('content-type', 'application/json');
+        res.end(readFileSync(join(dir, file)));
+      });
+    },
+    generateBundle() {
+      for (const file of files()) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `${base.slice(1)}${file}`,
+          source: JSON.stringify(JSON.parse(readFileSync(join(dir, file), 'utf8'))),
+        });
+      }
+    },
+  };
+}
+
 const { version } = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
 ) as {
@@ -58,7 +109,7 @@ const { version } = JSON.parse(
  * catalogs each cache on their own.
  */
 export default defineConfig({
-  plugins: [react(), tailwindcss(), preloadStartupChunks()],
+  plugins: [react(), tailwindcss(), preloadStartupChunks(), i18nCatalogs()],
   define: { __APP_VERSION__: JSON.stringify(version) },
   server: { port: 5173 },
   build: {

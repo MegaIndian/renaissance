@@ -1,0 +1,195 @@
+{
+  "app": {
+    "name": "Renaissance"
+  },
+  "ask": {
+    "placeholder": "કંઈ પણ માગો",
+    "hintSearchOnly": "તમારી લાઇબ્રેરીમાંનું ગીત, આલ્બમ, કલાકાર કે પ્લેલિસ્ટ",
+    "noResults": "તમારી લાઇબ્રેરીમાં હજી કંઈ મળ્યું નથી",
+    "signInFirst": "લાઇબ્રેરી શોધવા માટે સાઇન ઇન કરો",
+    "shortcut": "Ctrl K",
+    "shortcutMac": "⌘K",
+    "results": "લાઇબ્રેરીનાં પરિણામો",
+    "recent": "હમણાંની શોધ",
+    "clearRecent": "હમણાંની શોધ સાફ કરો",
+    "seeAll": "બધાં પરિણામો જુઓ",
+    "hintCatalogue": "તમારી લાઇબ્રેરીનાં ગીતો, આલ્બમ અને કલાકારો, પછી ઉમેરવા માટે કેટલોગ"
+  },
+  "catalogue": {
+    "heading": "કેટલોગમાંથી ઉમેરો",
+    "headingBusy": "કેટલોગ અત્યારે વ્યસ્ત છે; આ બીજાં સંસ્કરણો હોઈ શકે",
+    "noMatch": "તમારી લાઇબ્રેરી કે કેટલોગમાં હજી કંઈ મળતું નથી",
+    "hubAwayHint": "ફક્ત લાઇબ્રેરી: નવું સંગીત ઉમેરતું હબ જવાબ નથી આપતું",
+    "hubRefused": "ફક્ત લાઇબ્રેરી: હબે આ સાઇન-ઇન સ્વીકાર્યું નહીં",
+    "adding": "ઉમેરી રહ્યા છીએ…",
+    "already": "તમારી લાઇબ્રેરીમાં છે",
+    "ready": "તૈયાર",
+    "failed": "મળ્યું નહીં; ફરી પ્રયાસ કરવા ટૅપ કરો",
+    "hubAway": "હબ જવાબ નથી આપતું; ફરી પ્રયાસ કરવા ટૅપ કરો",
+    "notConfigured": "હબ હજી સંગીત લાવવા માટે ગોઠવાયેલું નથી",
+    "onItsWay": "આવી રહ્યું છે",
+    "step": {
+      "requested": "વારાની રાહ જુએ છે",
+      "finding": "શોધી રહ્યા છીએ",
+      "downloading": "ડાઉનલોડ થાય છે",
+      "importing": "લાઇબ્રેરીમાં ઉમેરાય છે"
+    },
+    "downloadingPercent": "ડાઉનલોડ {{percent}}%",
+    "downloadingSongs": "{{total}}માંથી {{done}} ગીતો",
+    "alreadyAsked": "{{name}}એ પહેલાં માગ્યું",
+    "alreadyAskedMine": "તમે પહેલાં માગ્યું હતું",
+    "add": "ઉમેરો",
+    "addLabel": "{{artist}}નું {{title}} ઉમેરો",
+    "addAlbumLabel": "{{artist}}નું આલ્બમ {{title}} ઉમેરો",
+    "preview": "{{title}}ની ઝલક સાંભળો",
+    "stopPreview": "ઝલક બંધ કરો",
+    "toastRequested": "{{title}} આવી રહ્યું છે",
+    "toastWatching": "{{title}} પહેલેથી આવી રહ્યું છે",
+    "toastAlready": "{{title}} પહેલેથી તમારી લાઇબ્રેરીમાં છે",
+    "toastFailed": "{{title}} ઉમેરી શકાયું નહીં",
+    "toastReady": "{{title}} તૈયાર છે",
+    "toastCancelled": "{{title}} અટકાવ્યું",
+    "toastTooLate": "{{title}} ડાઉનલોડ થઈ રહ્યું છે અને આવી જશે",
+    "toastUndoFailed": "તે પાછું કરી શકાયું નહીં",
+    "previewFailed": "એ નમૂનો વાગ્યો નહીં"
+  },
+  "home": {
+    "shuffleAll": "શફલ"
+  },
+  "signIn": {
+    "submit": "સાઇન ઇન",
+    "perPerson": "ઘરની દરેક વ્યક્તિ પોતાના Jellyfin વપરાશકર્તાથી સાઇન ઇન કરે છે, એટલે મનગમતાં, પ્લેલિસ્ટ અને વગાડ્યાની ગણતરી દરેકનાં પોતાનાં રહે છે.",
+    "signedInAs": "{{name}} તરીકે સાઇન ઇન"
+  },
+  "nav": {
+    "home": "હોમ",
+    "search": "શોધ",
+    "library": "લાઇબ્રેરી",
+    "requests": "વિનંતીઓ",
+    "settings": "સેટિંગ્સ",
+    "queue": "કતાર",
+    "nowPlaying": "હમણાં વાગે છે",
+    "favorites": "મનગમતાં",
+    "primary": "નેવિગેશન",
+    "back": "પાછળ",
+    "discover": "શોધખોળ"
+  },
+  "player": {
+    "play": "વગાડો",
+    "pause": "થોભાવો",
+    "next": "આગળનું",
+    "previous": "પાછળનું",
+    "nothingPlaying": "કંઈ વાગતું નથી",
+    "shuffleOn": "શફલ ચાલુ",
+    "shuffleOff": "શફલ બંધ",
+    "repeatOff": "ફરી વગાડવું બંધ",
+    "repeatAll": "બધાં ફરી વગાડો",
+    "repeatOne": "એક જ ફરી વગાડો",
+    "seek": "સ્થાન",
+    "volume": "અવાજ",
+    "openNowPlaying": "હમણાં વાગે છે તે ખોલો",
+    "queue": "કતાર",
+    "direct": "સીધું વગાડે છે",
+    "transcode": "સર્વર રૂપાંતર કરીને મોકલે છે",
+    "loading": "લોડ થઈ રહ્યું છે…",
+    "error": "આ ગીત વગાડી શકાયું નહીં. આગળનું વગાડવું સલામત છે.",
+    "signedOut": "વગાડવાનું ચાલુ રાખવા ફરી સાઇન ઇન કરો"
+  },
+  "queue": {
+    "addedNext": "{{title}} હવે પછી વાગશે",
+    "addedToEnd": "{{title}} કતારમાં ઉમેર્યું",
+    "addedCountNext": "{{count, number}} ગીતો હવે પછી વાગશે",
+    "addedCountEnd": "{{count, number}} ગીતો કતારમાં ઉમેર્યાં",
+    "startedPlaying": "{{title}} વાગે છે",
+    "startedPlayingCount": "{{count, number}} ગીતો વાગે છે",
+    "startedPlayingCount_one": "{{count, number}} ગીત વાગે છે",
+    "saveFailed": "કતાર આ બ્રાઉઝરમાં સાચવી શકાઈ નહીં. આ ટૅબ બંધ થાય ત્યાં સુધી રહેશે."
+  },
+  "library": {
+    "albums": "આલ્બમ",
+    "playlists": "પ્લેલિસ્ટ",
+    "syncing": "તમારી લાઇબ્રેરી લોડ થાય છે: {{total, number}} માંથી {{done, number}} {{kind}}",
+    "syncingFirst": "તમારી લાઇબ્રેરી પહેલી વાર લોડ થાય છે. થોડી વાર લાગશે અને એક જ વાર થાય છે.",
+    "syncFailed": "લાઇબ્રેરી તાજી કરી શકાઈ નહીં. જે દેખાય છે તે છેલ્લી વારનું છે.",
+    "firstSyncFailed": "તમારી લાઇબ્રેરી સર્વરથી લોડ થઈ શકી નહીં. ફરી પ્રયત્ન થશે.",
+    "untitled": "શીર્ષક વિના",
+    "refresh": "લાઇબ્રેરી તાજી કરો",
+    "syncedAt": "છેલ્લે તાજી કરેલી {{when}}",
+    "tracksCount": "{{count, number}} ગીતો",
+    "tracksCount_one": "{{count, number}} ગીત",
+    "albumsCount": "{{count, number}} આલ્બમ",
+    "albumsCount_one": "{{count, number}} આલ્બમ",
+    "artistsCount": "{{count, number}} કલાકારો",
+    "artistsCount_one": "{{count, number}} કલાકાર",
+    "kindTrack": "ગીતો",
+    "kindAlbum": "આલ્બમ",
+    "kindArtist": "કલાકારો",
+    "kindPlaylist": "પ્લેલિસ્ટ",
+    "unknownArtist": "અજાણ્યો કલાકાર"
+  },
+  "favorites": {
+    "add": "મનગમતાંમાં ઉમેરો",
+    "remove": "મનગમતાંમાંથી કાઢો",
+    "added": "{{title}} મનગમતાંમાં ઉમેર્યું",
+    "removed": "{{title}} મનગમતાંમાંથી કાઢ્યું"
+  },
+  "actions": {
+    "undo": "પાછું વાળો",
+    "dismiss": "બંધ કરો",
+    "close": "બંધ કરો",
+    "play": "{{title}} વગાડો"
+  },
+  "settings": {
+    "language": "ભાષા"
+  },
+  "language": {
+    "en": "English",
+    "gu": "ગુજરાતી"
+  },
+  "search": {
+    "title": "શોધ",
+    "tracks": "ગીતો",
+    "albums": "આલ્બમ",
+    "artists": "કલાકારો",
+    "playlists": "પ્લેલિસ્ટ",
+    "placeholder": "તમારી લાઇબ્રેરીમાં શોધો",
+    "noResults": "તમારી લાઇબ્રેરીમાં \"{{term}}\" સાથે કંઈ મળતું નથી",
+    "resultsFor": "\"{{term}}\" માટેનાં પરિણામો",
+    "recent": "હમણાંની શોધ",
+    "empty": "ગીતો, આલ્બમ, કલાકારો અને પ્લેલિસ્ટ શોધવા ઉપર લખો"
+  },
+  "requests": {
+    "failed": "મળ્યું નહીં",
+    "cancelled": "રદ કર્યું",
+    "offline": "Soulseek જવાબ નહોતું આપતું; થોડી મિનિટ પછી ફરી પ્રયાસ કરો"
+  },
+  "notFound": {
+    "title": "આ સરનામે કોઈ પેજ નથી",
+    "body": "સરનામું ખોટું લખાયું હોય કે પેજ ખસેડાયું હોય. હોમ પર બધું છે.",
+    "home": "હોમ પર જાઓ"
+  },
+  "error": {
+    "title": "આ પેજ પર કંઈક ખોટું થયું",
+    "body": "કંઈ બદલાયું નથી. હોમ પર જઈને ફરી અજમાવો.",
+    "offline": "લાગે છે કે તમે ઑફલાઇન છો. છેલ્લી તાજી કરેલી લાઇબ્રેરી ચાલે છે; વગાડવા માટે સર્વર જોઈએ.",
+    "failed": "એ થયું નહીં. ફરી અજમાવો."
+  },
+  "time": {
+    "justNow": "હમણાં જ",
+    "minutesAgo": "{{count, number}} મિનિટ પહેલાં",
+    "minutesAgo_one": "એક મિનિટ પહેલાં",
+    "hoursAgo": "{{count, number}} કલાક પહેલાં",
+    "hoursAgo_one": "એક કલાક પહેલાં",
+    "daysAgo": "{{count, number}} દિવસ પહેલાં",
+    "daysAgo_one": "ગઈકાલે"
+  },
+  "discover": {
+    "hidden": "{{name}} ફરી નહીં દેખાય",
+    "hideFailed": "{{name}} છુપાવી શકાયું નહીં; તે પાછું દેખાઈ શકે"
+  },
+  "sample": {
+    "bar": "{{title}} નો નમૂનો",
+    "label": "નમૂનો",
+    "close": "નમૂનો બંધ કરો"
+  }
+}

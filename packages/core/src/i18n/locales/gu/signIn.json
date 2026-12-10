@@ -1,0 +1,23 @@
+{
+  "signIn": {
+    "title": "તમારા સર્વરમાં સાઇન ઇન કરો",
+    "serverUrl": "સર્વરનું સરનામું",
+    "serverUrlHint": "જેમ કે https://music.example.com",
+    "userName": "વપરાશકર્તા નામ",
+    "password": "પાસવર્ડ",
+    "signingIn": "સાઇન ઇન થઈ રહ્યું છે…",
+    "quickConnect": "Quick Connect વાપરો",
+    "quickConnectTitle": "Quick Connect",
+    "quickConnectBody": "જે ઉપકરણ પર તમે Jellyfin માં સાઇન ઇન છો તે ખોલો, તમારી પ્રોફાઇલમાં જાઓ, Quick Connect પસંદ કરો અને આ કોડ લખો.",
+    "quickConnectWaiting": "તમે કોડ મંજૂર કરો તેની રાહ જોવાય છે…",
+    "quickConnectUnavailable": "આ સર્વર પર Quick Connect બંધ છે. એડમિન Jellyfin ડૅશબોર્ડમાંથી ચાલુ કરી શકે છે.",
+    "quickConnectCancel": "પાસવર્ડથી સાઇન ઇન કરો",
+    "errorAddress": "આ વેબ સરનામું નથી. સર્વરનું નામ અથવા IP સરનામું લખો, પોર્ટ હોય તો સાથે, જેમ કે music.example.com અથવા 192.168.1.20:8096.",
+    "errorCredentials": "વપરાશકર્તા નામ કે પાસવર્ડ ખોટો છે.",
+    "errorUnreachable": "Renaissance એ સર્વર સુધી પહોંચી શક્યું નહીં. સરનામું અને સર્વર ચાલુ છે કે નહીં તે તપાસો.",
+    "errorServer": "સર્વરે ભૂલ આપી ({{status}}). થોડી વારમાં ફરી અજમાવો.",
+    "httpNotice": "આ સરનામું https નહીં, http વાપરે છે, એટલે પાસવર્ડ અને સાઇન-ઇન ટોકન નેટવર્ક પર એન્ક્રિપ્શન વગર જાય છે. ઘરના પોતાના Wi-Fi પર ઠીક છે; બીજે ક્યાંય https વાપરો.",
+    "expired": "તમારું સાઇન-ઇન પૂરું થયું અથવા સર્વર પર બંધ કરાયું. ચાલુ રાખવા ફરી સાઇન ઇન કરો.",
+    "switchUser": "વપરાશકર્તા બદલો"
+  }
+}

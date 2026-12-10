@@ -1,0 +1,9 @@
+{
+  "catalogue": {
+    "otherVersions": "None of these is exactly the song typed; they are other versions",
+    "looking": "Looking in the catalogue",
+    "addAlbum": "Add album",
+    "play": "Play",
+    "playLabel": "Play {{title}}"
+  }
+}

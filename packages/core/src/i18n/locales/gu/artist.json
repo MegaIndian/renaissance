@@ -1,0 +1,15 @@
+{
+  "artist": {
+    "albums": "આલ્બમ",
+    "singles": "સિંગલ અને EP",
+    "appearsOn": "આમાં પણ છે",
+    "topTracks": "ગીતો",
+    "similar": "સરખા કલાકારો",
+    "bio": "વિશે",
+    "bioMore": "વધુ વાંચો",
+    "bioLess": "ઓછું વાંચો",
+    "playAll": "બધાં વગાડો",
+    "shuffleAll": "શફલ",
+    "notFound": "આ કલાકાર હવે સર્વર પર નથી"
+  }
+}

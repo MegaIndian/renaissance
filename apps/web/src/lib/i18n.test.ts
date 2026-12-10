@@ -1,12 +1,21 @@
 import { defaultSettings } from '@renaissance/core';
-import { hasCatalog } from '@renaissance/core/i18n';
-import { afterEach, describe, expect, it } from 'vitest';
+import { catalogs, hasCatalog, namespaces } from '@renaissance/core/i18n';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { catalogLoaders, detectLanguage, i18n, setLanguage } from './i18n';
+import {
+  catalogSource,
+  detectLanguage,
+  fetchCatalog,
+  hasStrings,
+  i18n,
+  loadStrings,
+  setLanguage,
+  withStrings,
+} from './i18n';
 import { applyDocumentAttributes, effectiveMode } from './settings';
 import { toastStore } from './toast';
 
-const realLoader = catalogLoaders.gu;
+const realLoad = catalogSource.load;
 
 describe('language detection', () => {
   it('prefers the URL, then storage, then the browser, and falls back to English', () => {
@@ -18,19 +27,19 @@ describe('language detection', () => {
   });
 
   afterEach(async () => {
-    catalogLoaders.gu = realLoader;
+    catalogSource.load = realLoad;
     await setLanguage('en');
     toastStore.set(null);
   });
 
   it('html lang, the strings and the stored choice change together once the Gujarati chunk is in', async () => {
     expect(document.documentElement.lang).toBe(i18n.language);
-    // Hold the chunk back: nothing changes until it lands, so no English is spoken under lang="gu".
+    // Hold the strings back: nothing changes until they land, so no English is spoken under lang="gu".
     let release: () => void = () => undefined;
-    catalogLoaders.gu = () =>
-      new Promise<void>((resolve) => {
-        release = resolve;
-      }).then(() => realLoader());
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    catalogSource.load = (language, namespace) => held.then(() => realLoad(language, namespace));
     const switched = setLanguage('gu');
     expect(document.documentElement.lang).toBe('en');
     expect(localStorage.getItem('renaissance.language')).not.toBe('gu');
@@ -50,10 +59,11 @@ describe('language detection', () => {
   });
 
   it('a chunk that cannot be fetched leaves lang, strings and the stored choice alone and says so once', async () => {
-    catalogLoaders.gu = () =>
-      Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+    catalogSource.load = () => Promise.reject(new TypeError('Failed to fetch'));
     // An earlier test fetched the catalog: drop it so this switch has to fetch and fails.
-    if (hasCatalog(i18n, 'gu')) i18n.removeResourceBundle('gu', 'translation');
+    for (const ns of namespaces) {
+      if (hasCatalog(i18n, 'gu', ns)) i18n.removeResourceBundle('gu', ns);
+    }
     await setLanguage('en');
     localStorage.setItem('renaissance.language', 'en');
     const result = setLanguage('gu');
@@ -63,6 +73,50 @@ describe('language detection', () => {
     expect(i18n.t('nav.home')).toBe('Home');
     expect(toastStore.get()?.message).toBe('That did not work. Try again.');
     expect(toastStore.get()?.tone).toBe('danger');
+  });
+});
+
+describe('strings per screen', () => {
+  afterEach(async () => {
+    await setLanguage('en');
+  });
+
+  it('a screen and its namespaces arrive together, and a switch brings every namespace in use', async () => {
+    // The test setup loaded English for every namespace; drop one to load it as a screen would.
+    i18n.removeResourceBundle('en', 'requests');
+    expect(hasStrings(['requests'])).toBe(false);
+    expect(i18n.t('requests.retry')).toBe('requests.retry');
+    const screen = await withStrings(() => Promise.resolve({ name: 'Requests' }), ['requests'])();
+    expect(screen.name).toBe('Requests');
+    expect(hasStrings(['requests'])).toBe(true);
+    expect(i18n.t('requests.retry')).not.toBe('requests.retry');
+    // Gujarati for it (and the rest in use) arrives before the switch shows.
+    await expect(setLanguage('gu')).resolves.toBe(true);
+    expect(hasStrings(['requests', 'shell', 'settings'], 'gu')).toBe(true);
+    expect(i18n.t('nav.home')).toBe('હોમ');
+    // Loaded in Gujarati now: a screen asked for again resolves at once from what is there.
+    await loadStrings(['requests']);
+    expect(hasStrings(['requests'])).toBe(true);
+  });
+});
+
+describe('catalog files', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('fetches one JSON file per language and namespace from where the build put them', async () => {
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve(
+        url.endsWith('/gu/queue.json')
+          ? new Response(JSON.stringify(catalogs.gu.queue), { status: 200 })
+          : new Response('missing', { status: 404 }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(fetchCatalog('gu', 'queue')).resolves.toEqual(catalogs.gu.queue);
+    expect(fetchMock).toHaveBeenCalledWith('/i18n/gu/queue.json');
+    await expect(fetchCatalog('en', 'queue')).rejects.toThrow('en/queue: HTTP 404');
   });
 });
 

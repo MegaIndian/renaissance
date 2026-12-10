@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  // vite.config.ts sets this per build; the tests read catalogs from core (src/test/setup.ts).
+  define: { __CATALOG_BASE__: JSON.stringify('/i18n/') },
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'jsdom',

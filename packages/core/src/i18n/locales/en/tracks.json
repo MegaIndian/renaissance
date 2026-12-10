@@ -1,0 +1,42 @@
+{
+  "queue": {
+    "playNext": "Play next",
+    "addToQueue": "Add to queue"
+  },
+  "library": {
+    "tracks": "Songs",
+    "nothingHere": "Nothing here yet"
+  },
+  "album": {
+    "play": "Play",
+    "shuffle": "Shuffle",
+    "tracks": "{{count, number}} songs",
+    "tracks_one": "{{count, number}} song"
+  },
+  "playlist": {
+    "new": "New playlist",
+    "addTo": "Add to playlist",
+    "reorderedTo": "Moved {{title}} to position {{position}}"
+  },
+  "track": {
+    "menu": "More options for {{title}}",
+    "goToAlbum": "Go to album",
+    "goToArtist": "Go to artist",
+    "duration": "Duration",
+    "playCount": "Played {{count, number}} times",
+    "playCount_one": "Played once",
+    "neverPlayed": "Never played",
+    "quality": "{{codec}} {{bitrate}} kbps"
+  },
+  "actions": {
+    "done": "Done",
+    "retry": "Try again",
+    "open": "Open",
+    "pause": "Pause {{title}}",
+    "more": "More",
+    "menu": "Menu"
+  },
+  "error": {
+    "unreachable": "The server could not be reached. Try again when it is back."
+  }
+}

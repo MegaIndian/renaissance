@@ -1,0 +1,12 @@
+{
+  "library": {
+    "minutes": "{{count, number}} મિનિટ"
+  },
+  "album": {
+    "disc": "ડિસ્ક {{number}}",
+    "download": "ડાઉનલોડ",
+    "downloadLater": "ડાઉનલોડ તબક્કા 5માં આવશે",
+    "notFound": "આ આલ્બમ હવે સર્વર પર નથી",
+    "label": "લેબલ"
+  }
+}

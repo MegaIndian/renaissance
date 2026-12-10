@@ -1,0 +1,19 @@
+{
+  "queue": {
+    "title": "Queue",
+    "nowPlaying": "Now playing",
+    "upNext": "Up next",
+    "history": "Played earlier",
+    "empty": "The queue is empty",
+    "emptyBody": "Play a song or an album and it lines up here. Anything you add with \"Play next\" or \"Add to queue\" joins it.",
+    "clear": "Clear queue",
+    "cleared": "Queue cleared",
+    "remove": "Remove from queue",
+    "removed": "Removed {{title}} from the queue",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "dragHandle": "Drag to reorder",
+    "count": "{{count, number}} songs",
+    "count_one": "{{count, number}} song"
+  }
+}
