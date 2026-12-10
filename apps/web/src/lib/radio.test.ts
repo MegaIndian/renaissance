@@ -142,6 +142,19 @@ describe('artist and song radio (F43)', () => {
     expect(radioStore.get()).toBeNull();
   });
 
+  it('undo after the song radio moved on to its next song puts the whole queue back', async () => {
+    const { player } = setup();
+    player.playTracks([pool[3]!, track('mine1')], 0);
+    await player.play();
+    await startSongRadio(pool[3]!, t);
+    const undo = toastStore.get()?.undo;
+    player.next();
+    undo?.();
+    expect(ids(player.snapshot.queue.items)).toEqual(['m03', 'mine1']);
+    expect(player.snapshot.queue.index).toBe(0);
+    expect(radioStore.get()).toBeNull();
+  });
+
   it('a radio saved for a queue that is no longer there ends as soon as it loads', async () => {
     setup();
     await startArtistRadio(ravi, t);

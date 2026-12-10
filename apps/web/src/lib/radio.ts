@@ -193,7 +193,8 @@ async function start(source: RadioSource, t: TFunction, first?: Track): Promise<
   toast(t('radio.started', { name: radioName(source, t) }), {
     undo: () => {
       end();
-      if (keepPlaying) {
+      const { queue: playing } = player.snapshot;
+      if (keepPlaying && playing.keys[playing.index] === before.keys[before.index]) {
         // The song plays on: only what comes after it goes back to how it was.
         const { queue } = player.snapshot;
         for (let i = queue.items.length - 1; i > queue.index; i--) player.removeAt(i);
@@ -333,6 +334,7 @@ export function startRadioFollower(): void {
     lastUser = user;
     lastQueue = null;
     load();
+    if (player.snapshot.queue.items.length) follow(player.snapshot);
   });
   detach = () => {
     unsubscribePlayer();
