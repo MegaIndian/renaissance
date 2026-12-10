@@ -117,6 +117,12 @@ body {
   width: min(100%, 32vh);
   margin-inline: auto;
 }
+/* Simple mode adds the sleep timer's button under the action row (F28); the art gives up its height. */
+@media (max-width: 1023.98px) {
+  [data-mode='simple'] .now-playing-art {
+    width: min(100%, calc(32vh - 3.5rem));
+  }
+}
 @media (min-width: 1024px) {
   .now-playing-art {
     width: min(100%, 40vh);

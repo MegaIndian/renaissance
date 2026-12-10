@@ -86,6 +86,8 @@ export class Player {
   private preloaded: { key: number; url: string; playSessionId: string | undefined } | null = null;
   /** The queue key whose stream is loaded in the current slot. */
   private loadedKey: number | undefined;
+  /** Scales the output under the volume (the sleep timer's fade, F28); never saved. */
+  private gain = 1;
 
   constructor(deps: PlayerDeps) {
     this.deps = deps;
@@ -431,8 +433,14 @@ export class Player {
 
   setVolume(volume: number): void {
     const clamped = Math.min(1, Math.max(0, volume));
-    this.deps.audio.setVolume(clamped);
+    this.deps.audio.setVolume(clamped * this.gain);
     this.patch({ volume: clamped });
+  }
+
+  /** Scale the output under the volume (0 to 1) without changing the volume the user set. */
+  setGain(gain: number): void {
+    this.gain = gain;
+    this.deps.audio.setVolume(this.snapshot.volume * this.gain);
   }
 
   setShuffle(shuffle: boolean, albumAware?: boolean): void {
