@@ -12,7 +12,7 @@ import { networkFor } from '../lib/network';
 import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
-import { Button } from '../components/Button';
+import { Button, LinkButton } from '../components/Button';
 import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
@@ -228,6 +228,14 @@ export function Settings() {
               {t('library.rebuild')}
             </Button>
             <SyncStatus />
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <LinkButton to="/import" tone="secondary">
+              {t('settings.importSpotify')}
+            </LinkButton>
+            <p className="min-w-0 flex-1 text-caption text-muted-foreground">
+              {t('settings.importSpotifyBody')}
+            </p>
           </div>
         </Section>
       ) : null}

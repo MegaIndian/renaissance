@@ -27,6 +27,7 @@ import enSettings from './locales/en/settings.json';
 import enDiscover from './locales/en/discover.json';
 import enRequests from './locales/en/requests.json';
 import enSignIn from './locales/en/signIn.json';
+import enImport from './locales/en/import.json';
 import guShell from './locales/gu/shell.json';
 import guHome from './locales/gu/home.json';
 import guLibrary from './locales/gu/library.json';
@@ -43,6 +44,7 @@ import guSettings from './locales/gu/settings.json';
 import guDiscover from './locales/gu/discover.json';
 import guRequests from './locales/gu/requests.json';
 import guSignIn from './locales/gu/signIn.json';
+import guImport from './locales/gu/import.json';
 
 export const supportedLanguages = ['en', 'gu'] as const;
 export type Language = (typeof supportedLanguages)[number];
@@ -68,6 +70,7 @@ export const namespaces = [
   'discover',
   'requests',
   'signIn',
+  'import',
 ] as const;
 export type Namespace = (typeof namespaces)[number];
 
@@ -98,6 +101,7 @@ export const catalogs: Record<Language, Catalog> = {
     discover: enDiscover,
     requests: enRequests,
     signIn: enSignIn,
+    import: enImport,
   },
   gu: {
     shell: guShell,
@@ -116,6 +120,11 @@ export const catalogs: Record<Language, Catalog> = {
     discover: guDiscover,
     requests: guRequests,
     signIn: guSignIn,
+    // Spotify import (F58). Gujarati that wants a native speaker's ear: "હરોળ" / "હરોળો" for a CSV
+    // row (`import.skipped`), "સરખામણી" / "સરખાવ્યાં" for matching (`import.progress`,
+    // `import.matching`), "ટૂંક સમયમાં" ("soon") for `import.comingNext`, "તપાસવાનાં" / "તપાસેલાં" for
+    // To check / Checked (`import.group.uncertain`, `import.checked`).
+    import: guImport,
   },
 };
 
