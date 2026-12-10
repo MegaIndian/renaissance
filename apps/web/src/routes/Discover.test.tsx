@@ -1,4 +1,4 @@
-import { songKey } from '@renaissance/core';
+import { DISCOVER_VIBE_IDS, songKey } from '@renaissance/core';
 import type { Discover as DiscoverData, HubClient } from '@renaissance/core';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -156,9 +156,27 @@ describe('Discover tab (F88)', () => {
     expect(screen.getByText('RAPSTAR')).toBeInTheDocument();
     expect(discover).toHaveBeenCalledTimes(2);
 
-    await user.click(screen.getByRole('button', { name: /Surprise me/ }));
-    await waitFor(() => expect(discover).toHaveBeenCalledTimes(3));
-    expect(discover.mock.calls[2]![0].vibe).toEqual(expect.any(String));
+    // Surprise me picks with Math.random from every vibe but the one on, so the test chooses the
+    // pick: one already seen comes back at once, one not seen yet is asked for.
+    const random = vi.spyOn(Math, 'random');
+    try {
+      random.mockReturnValue(1.5 / DISCOVER_VIBE_IDS.length); // 'edm', seen above
+      await user.click(screen.getByRole('button', { name: /Surprise me/ }));
+      expect(screen.getByRole('button', { name: 'EDM' })).toHaveAttribute('aria-pressed', 'true');
+      expect(
+        within(screen.getByRole('region', { name: 'EDM for you' })).getByText('Bangarang'),
+      ).toBeInTheDocument();
+      expect(discover).toHaveBeenCalledTimes(2);
+
+      await user.click(screen.getByRole('button', { name: 'Your mix' }));
+      random.mockReturnValue(0); // 'rap', not seen yet
+      await user.click(screen.getByRole('button', { name: /Surprise me/ }));
+      await waitFor(() => expect(discover).toHaveBeenCalledTimes(3));
+      expect(discover.mock.calls[2]![0]).toMatchObject({ vibe: 'rap' });
+      expect(screen.getByRole('button', { name: 'Rap' })).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      random.mockRestore();
+    }
   });
 
   it('says so when the hub does not answer', async () => {
