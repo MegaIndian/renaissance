@@ -172,6 +172,21 @@ describe('normalisation', () => {
     expect(normalizeTitle('Song (Mono)')).toBe('song');
   });
 
+  it('stays fast on hostile titles (long runs of spaces or brackets)', () => {
+    const hostile = [
+      `a${' '.repeat(50_000)}b`,
+      '('.repeat(50_000),
+      '(ft '.repeat(20_000),
+      ` -${' '.repeat(50_000)}`,
+    ];
+    const started = performance.now();
+    for (const title of hostile) {
+      normalizeTitle(title);
+      buildMatchIndex([track('h', { title, artistName: title })]);
+    }
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('folds Latin letters only; marks in Gujarati and Hindi are part of the word', () => {
     expect(normalizeText('Beyoncé Æon Øresund Straße')).toBe('beyonce aeon oresund strasse');
     expect(normalizeText('તારી આંખનો અફીણી')).toBe('તારી આંખનો અફીણી');

@@ -268,17 +268,20 @@ const SAME_RECORDING =
 const OTHER_RECORDING =
   /\b(?:live|instrumental|karaoke|acoustic|remix(?:ed)?|(?<!original\s)mix|extended|demo|unplugged|orchestral|piano|acapella|a cappella|cover|sped up|slowed|reverb|nightcore|session|take|rehearsal)\b/i;
 /** A bracket that names a featured artist: `(feat. X)`, `[with Y]`. */
-const FEAT_BRACKET = /\s*[([](?:feat\.?|ft\.?|featuring|with)\s[^)\]]*[)\]]/gi;
-const BRACKET = /\s*[([]([^)\]]*)[)\]]/g;
-/** A ` - Remastered 2011` style suffix (Spotify's way of naming a version). */
-const SUFFIX = /\s+[-–—]\s+([^-–—]*)$/;
+// No leading whitespace in these, and a bracket's body cannot hold another bracket: each runs in
+// linear time whatever the title (CodeQL js/polynomial-redos). The spaces left are collapsed by
+// `normalizeText`.
+const FEAT_BRACKET = /[([](?:feat\.?|ft\.?|featuring|with)\s[^()[\]]*[)\]]/gi;
+const BRACKET = /[([]([^()[\]]*)[)\]]/g;
+/** A ` - Remastered 2011` style suffix (Spotify's way of naming a version): the last one. */
+const SUFFIX = /\s[-–—]\s(?=[^-–—]*$)([^-–—]*)$/;
 
 function sameRecording(words: string): boolean {
   return SAME_RECORDING.test(words) && !OTHER_RECORDING.test(words);
 }
 
 /** `Song feat. X` without brackets. */
-const FEAT = /\s+(?:feat\.?|ft\.?|featuring)\s.*$/i;
+const FEAT = /\s(?:feat\.?|ft\.?|featuring)\s.*$/i;
 
 /** The title with featured artists and version names removed, then `normalizeText`. */
 export function normalizeTitle(title: string): string {
@@ -295,8 +298,8 @@ export function normalizeTitle(title: string): string {
 function looseTitle(title: string): string {
   return normalizeText(
     title
-      .replace(/\s*[([][^)\]]*[)\]]/g, '')
-      .replace(/\s+[-–—]\s+.*$/, '')
+      .replace(/[([][^()[\]]*[)\]]/g, '')
+      .replace(/\s[-–—]\s.*$/, '')
       .replace(FEAT, ''),
   );
 }
@@ -308,9 +311,7 @@ function artistNames(values: readonly (string | undefined)[]): Set<string> {
     if (!value) continue;
     const whole = normalizeText(value);
     if (whole) names.add(whole);
-    for (const part of value.split(
-      /\s*(?:;|\/|,|&|\bfeat\.?|\bft\.|\bfeaturing\b|\bx\b|\bvs\.?)\s*/i,
-    )) {
+    for (const part of value.split(/;|\/|,|&|\bfeat\.?|\bft\.|\bfeaturing\b|\bx\b|\bvs\.?/i)) {
       const name = normalizeText(part);
       if (name) names.add(name);
     }
