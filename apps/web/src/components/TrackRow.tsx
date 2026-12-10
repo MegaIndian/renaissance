@@ -8,6 +8,7 @@ import { FavoriteButton } from './FavoriteButton';
 import { Icon } from './Icon';
 import { TrackMenu } from './TrackMenu';
 import type { MenuItem } from './Menu';
+import { useDownloaded } from '../lib/downloaded';
 import { titleOf } from '../lib/names';
 import { focusRing } from './focus';
 
@@ -122,6 +123,7 @@ export function TrackRow({
           <span className="w-full truncate text-caption text-muted-foreground">{sub}</span>
         ) : null}
       </button>
+      <DownloadedMark trackId={track.id} />
       <span className="hidden shrink-0 font-mono text-caption text-muted-foreground sm:inline">
         {formatDuration(track.duration)}
       </span>
@@ -133,5 +135,16 @@ export function TrackRow({
         hideArtistLink={hideArtistLink ?? false}
       />
     </div>
+  );
+}
+
+/** The song is on this device (F34): a small muted glyph with its name for screen readers. */
+function DownloadedMark({ trackId }: { trackId: string }) {
+  const { t } = useTranslation();
+  if (!useDownloaded(trackId)) return null;
+  return (
+    <span role="img" aria-label={t('download.done')} className="shrink-0 text-muted-foreground">
+      <Icon name="download" className="size-3.5" />
+    </span>
   );
 }

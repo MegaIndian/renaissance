@@ -692,6 +692,56 @@ test.describe('against the demo Jellyfin', () => {
     ).toEqual([]);
   });
 
+  test('downloads an album to the browser and plays it from the files with the server unreachable', async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.goto('/library?section=albums&lang=en&theme=dark');
+    await page.getByRole('main').getByRole('link').first().click();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Download' }).click();
+    await expect(page.getByRole('link', { name: 'Downloaded' })).toBeVisible({ timeout: 60_000 });
+    const rows = page.getByRole('main').getByRole('listitem');
+    const count = await rows.count();
+    expect(count).toBeGreaterThan(0);
+    await expect(page.getByRole('main').getByRole('img', { name: 'Downloaded' })).toHaveCount(
+      count,
+    );
+    // One file per song in the Origin Private File System, each with bytes in it.
+    const sizes = await page.evaluate(async () => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('downloads');
+      const out: number[] = [];
+      for await (const handle of dir.values()) {
+        if (handle.kind === 'file')
+          out.push((await (handle as FileSystemFileHandle).getFile()).size);
+      }
+      return out;
+    });
+    expect(sizes).toHaveLength(count);
+    for (const size of sizes) expect(size).toBeGreaterThan(10_000);
+
+    // The server goes away; after a reload the album still plays, from the files.
+    await page.route(`${url}/**`, (route) => route.abort());
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'Downloaded' })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('main').getByRole('button', { name: 'Play', exact: true }).click();
+    const bar = page.getByRole('contentinfo');
+    await expect(bar.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 15_000 });
+    const position = page.getByRole('slider', { name: 'Position' });
+    await expect
+      .poll(async () => Number(await position.inputValue()), { timeout: 15_000 })
+      .toBeGreaterThan(0);
+
+    // The Downloads screen lists it with its size; removing it deletes the files.
+    await page.goto('/downloads?lang=en&theme=dark');
+    const item = page.getByRole('list', { name: 'Downloaded items' }).getByRole('listitem');
+    await expect(item).toHaveCount(1);
+    await expect(item.getByText('Downloaded')).toBeVisible();
+    await item.getByRole('button', { name: /^Remove / }).click();
+    await expect(page.getByText('Nothing downloaded yet')).toBeVisible();
+    await page.unroute(`${url}/**`);
+  });
+
   test('a browser that blocks IndexedDB (site data blocked in a private window) still signs in and loads the library for the session', async ({
     browser,
   }) => {

@@ -15,6 +15,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SignedOut } from '../components/SignedOut';
+import { downloadsSupported, useDownloadedIds } from '../lib/downloaded';
 import { SortBar } from '../components/SortBar';
 import type { View } from '../components/SortBar';
 import { SyncStatus } from '../components/SyncStatus';
@@ -75,6 +76,9 @@ export function Library() {
   const view: View =
     params.get('view') === 'list' ? 'list' : section === 'tracks' ? 'list' : 'grid';
   const favoritesOnly = params.get('favorites') === '1';
+  const canDownload = downloadsSupported();
+  const downloadedOnly = canDownload && params.get('downloaded') === '1';
+  const downloadedIds = useDownloadedIds();
   const genre = params.get('genre');
   const yearParam = Number(params.get('year'));
   const year = Number.isInteger(yearParam) && yearParam > 0 ? yearParam : null;
@@ -94,6 +98,7 @@ export function Library() {
       sortItems(
         filterTracks(snapshot.tracks, {
           favorites: favoritesOnly,
+          ...(downloadedOnly ? { downloaded: downloadedIds } : {}),
           ...(genre ? { genre } : {}),
           ...(year ? { year } : {}),
         }),
@@ -101,13 +106,16 @@ export function Library() {
         order,
         seed,
       ),
-    [snapshot.tracks, favoritesOnly, genre, year, sort, order, seed],
+    [snapshot.tracks, favoritesOnly, downloadedOnly, downloadedIds, genre, year, sort, order, seed],
   );
   const albums = useMemo(
     () =>
       sortItems(
         filterAlbums(snapshot.albums, {
           favorites: favoritesOnly,
+          ...(downloadedOnly
+            ? { downloaded: { tracks: snapshot.tracks, ids: downloadedIds } }
+            : {}),
           ...(genre ? { genre } : {}),
           ...(year ? { year } : {}),
         }),
@@ -115,7 +123,18 @@ export function Library() {
         order,
         seed,
       ),
-    [snapshot.albums, favoritesOnly, genre, year, sort, order, seed],
+    [
+      snapshot.albums,
+      snapshot.tracks,
+      favoritesOnly,
+      downloadedOnly,
+      downloadedIds,
+      genre,
+      year,
+      sort,
+      order,
+      seed,
+    ],
   );
   const artists = useMemo(
     () =>
@@ -155,7 +174,7 @@ export function Library() {
     years: t('library.years'),
     playlists: t('library.playlists'),
   };
-  const hasFilters = favoritesOnly || !!genre || !!year;
+  const hasFilters = favoritesOnly || downloadedOnly || !!genre || !!year;
   // The cache is still being read, or the first sync over an empty cache is running: no count line
   // (it would say 0) and no empty sentence (nothing is known yet).
   const firstSync =
@@ -195,6 +214,7 @@ export function Library() {
               order: null,
               view: null,
               favorites: null,
+              downloaded: null,
               genre: null,
               year: null,
               seed: null,
@@ -210,7 +230,7 @@ export function Library() {
             update({ sort: s, order: o, seed: s === 'random' ? String(Date.now()) : null })
           }
           allowedSorts={sortKeysFor[section]}
-          onClear={() => update({ favorites: null, genre: null, year: null })}
+          onClear={() => update({ favorites: null, downloaded: null, genre: null, year: null })}
           {...(section !== 'tracks' && section !== 'playlists'
             ? { view, onView: (v: View) => update({ view: v }) }
             : {})}
@@ -218,6 +238,12 @@ export function Library() {
             ? {
                 favoritesOnly,
                 onFavoritesOnly: (v: boolean) => update({ favorites: v ? '1' : null }),
+              }
+            : {})}
+          {...((section === 'tracks' || section === 'albums') && canDownload
+            ? {
+                downloadedOnly,
+                onDownloadedOnly: (v: boolean) => update({ downloaded: v ? '1' : null }),
               }
             : {})}
           {...(section === 'tracks' || section === 'albums'

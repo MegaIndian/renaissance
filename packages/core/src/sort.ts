@@ -77,6 +77,8 @@ export function sortItems<T extends Sortable>(
 
 export interface TrackFilter {
   favorites?: boolean;
+  /** Only songs with these ids: the downloaded ones (F15, F34). */
+  downloaded?: ReadonlySet<string>;
   genre?: string;
   year?: number;
   artistId?: string;
@@ -87,6 +89,7 @@ export function filterTracks(tracks: readonly Track[], filter: TrackFilter): Tra
   return tracks.filter(
     (t) =>
       (!filter.favorites || t.isFavorite) &&
+      (!filter.downloaded || filter.downloaded.has(t.id)) &&
       (!filter.genre || t.genres.includes(filter.genre)) &&
       (filter.year === undefined || t.year === filter.year) &&
       (!filter.artistId || t.artistIds.includes(filter.artistId)) &&
@@ -96,15 +99,25 @@ export function filterTracks(tracks: readonly Track[], filter: TrackFilter): Tra
 
 export interface AlbumFilter {
   favorites?: boolean;
+  /** Only albums with at least one of these songs downloaded (F15, F34). */
+  downloaded?: { tracks: readonly Track[]; ids: ReadonlySet<string> };
   genre?: string;
   year?: number;
   artistId?: string;
 }
 
 export function filterAlbums(albums: readonly Album[], filter: AlbumFilter): Album[] {
+  let downloaded: Set<string> | null = null;
+  if (filter.downloaded) {
+    downloaded = new Set();
+    for (const t of filter.downloaded.tracks) {
+      if (t.albumId && filter.downloaded.ids.has(t.id)) downloaded.add(t.albumId);
+    }
+  }
   return albums.filter(
     (a) =>
       (!filter.favorites || a.isFavorite) &&
+      (!downloaded || downloaded.has(a.id)) &&
       (!filter.genre || a.genres.includes(filter.genre)) &&
       (filter.year === undefined || a.year === filter.year) &&
       (!filter.artistId || a.artistIds.includes(filter.artistId)),

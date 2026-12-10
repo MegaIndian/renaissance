@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { supportedLanguages } from './i18n';
 import type { PlaybackSettings } from './playback-policy';
+import type { StreamQuality } from './server-adapter';
 import { defaultPlaybackSettings } from './playback-policy';
 
 /** Streaming quality steps (F27); `lossless` means no cap and the original file when the device can play it. */
@@ -20,6 +21,14 @@ export const qualityBitrate: Record<StreamingQuality, number> = {
   low: 128_000,
 };
 
+/**
+ * What a download keeps (F34, F35): `streaming` follows the Wi-Fi streaming quality (F27), so the
+ * original file when that is lossless and a transcode capped at its bitrate otherwise; `original`
+ * always keeps the file as the server has it. The setting screen for it is F35's.
+ */
+export const DownloadQualitySetting = z.enum(['streaming', 'original']);
+export type DownloadQualitySetting = z.infer<typeof DownloadQualitySetting>;
+
 export const Settings = z.object({
   /** Simple mode is the default for every profile (F84); advanced is this switch. */
   mode: z.enum(['simple', 'advanced']).default('simple'),
@@ -30,6 +39,7 @@ export const Settings = z.object({
   /** Override the detected network class; `auto` trusts the platform. */
   network: z.enum(['auto', 'wifi', 'cellular']).default('auto'),
   albumAwareShuffle: z.boolean().default(false),
+  downloadQuality: DownloadQualitySetting.default('streaming'),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -57,4 +67,11 @@ export function playbackSettingsFrom(settings: Settings): PlaybackSettings {
     wifiMaxBitrate: qualityBitrate[settings.wifiQuality],
     cellularMaxBitrate: qualityBitrate[settings.cellularQuality],
   };
+}
+
+/** The quality a new download asks the server for under these settings. */
+export function downloadQualityFor(settings: Settings): StreamQuality {
+  if (settings.downloadQuality === 'original') return 'original';
+  const maxBitrate = qualityBitrate[settings.wifiQuality];
+  return maxBitrate === 0 ? 'original' : { maxBitrate };
 }

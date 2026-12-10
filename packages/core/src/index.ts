@@ -11,6 +11,7 @@ export * from './search';
 export * from './sort';
 export * from './mood';
 export * from './settings';
+export * from './downloads';
 export * from './store';
 export {
   JellyfinAdapter,
