@@ -17,6 +17,7 @@ export function Row({
   children,
   count,
   pending = false,
+  linkWhenEmpty = false,
 }: {
   title: string;
   to?: string;
@@ -26,13 +27,15 @@ export function Row({
   count: number;
   /** The cache is still loading from disk: an empty row says nothing yet rather than "none". */
   pending?: boolean;
+  /** Keep the "see all" link on an empty row, for a row whose page holds more than the row does. */
+  linkWhenEmpty?: boolean;
   children: ReactNode;
 }) {
   return (
     <section className="flex flex-col gap-2" aria-label={title}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-heading font-semibold">{title}</h2>
-        {to && count > 0 ? (
+        {to && (count > 0 || linkWhenEmpty) ? (
           <Link
             to={to}
             className={`inline-flex min-h-6 items-center rounded-sm px-2 text-caption text-muted-foreground hover:text-foreground ${focusRing}`}

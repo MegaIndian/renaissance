@@ -1,12 +1,13 @@
 import { greetingKey, sortItems } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
-import { useMemo } from 'react';
+import { Suspense, lazy, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { playNow } from '../lib/actions';
-import { useStrings } from '../lib/i18n';
+import { useStrings, withStrings } from '../lib/i18n';
 import { useMode } from '../lib/mode';
 import { useLibrary, useRecentlyPlayed, useSession } from '../lib/queries';
+import { swallow } from '../lib/log';
 import { Button, LinkButton } from '../components/Button';
 import { AlbumCard, TrackCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
@@ -15,12 +16,29 @@ import { Row, RowItem } from '../components/Row';
 import { SyncStatus } from '../components/SyncStatus';
 
 /**
+ * The New this week row (F46) is its own chunk, with its strings (`newByWeek`), fetched when Home
+ * first renders and kept for the visit; the library loads from disk in that time, so the row seldom
+ * arrives after it. If the chunk or its strings cannot load (offline on a stale shell), Home goes
+ * without the row.
+ */
+const NewThisWeekRow = lazy(() =>
+  withStrings(() => import('../components/NewThisWeekRow'), ['newByWeek'])().then(
+    (m) => ({ default: m.NewThisWeekRow }),
+    (error: unknown) => {
+      swallow('new this week row failed to load')(error);
+      return { default: () => null };
+    },
+  ),
+);
+
+/**
  * Home (F7, F84). Simple mode, the default: greeting and three rows (My songs, Recently played, Made
- * for you), big type from the root scale. Advanced adds Recently added and Most played and names the
+ * for you), big type from the root scale, and New this week (F46) between them when something
+ * arrived this week. Advanced adds Recently added and Most played and names the
  * phase mixes arrive in. Signed out, one EmptyState carries the only primary action: Sign in.
  * Its strings are the `home` namespace.
  */
-export function Home({ now = new Date() }: { now?: Date }) {
+export function Home({ now = new Date(), locale }: { now?: Date; locale?: string }) {
   // Home's code is in the shell, its strings are not: the frame and the player paint without them.
   useStrings(['home']);
   const { t } = useTranslation();
@@ -147,6 +165,9 @@ export function Home({ now = new Date() }: { now?: Date }) {
       >
         {trackRow(recent)}
       </Row>
+      <Suspense fallback={null}>
+        <NewThisWeekRow now={now} locale={locale} />
+      </Suspense>
       {mode === 'advanced' ? (
         <>
           <Row

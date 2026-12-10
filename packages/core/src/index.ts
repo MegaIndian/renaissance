@@ -29,6 +29,7 @@ export {
   toPlaylistEntry,
 } from './adapters/jellyfin';
 export { greetingKey } from './greeting';
+export * from './new-by-week';
 export { trimTrailingSlashes } from './url';
 export type { JellyfinAdapterOptions, MoveSemantics, RequestTimeouts } from './adapters/jellyfin';
 export { DEFAULT_TIMEOUTS } from './adapters/jellyfin';

@@ -28,7 +28,8 @@ nothing in an app defines its own colour, radius or font size.
    are `text-caption`, `text-body`, `text-label`, `text-title`, `text-heading`, `text-display`, and the
    lint fails on `text-[Npx]` or any other arbitrary value. Simple mode sets the root to 125 %, so every
    size, line height and spacing step grows together, and the browser's own font-size setting does the
-   same. Simple mode never shows more than three rows.
+   same. Simple mode never shows more than three rows. (New this week joins them only in a week something arrived; see
+   below).
 6. **Dark first, light mirrored.** Dark is the reference; the light theme has the same contrast
    relationships. Text passes WCAG AA (4.5:1) on every surface it is drawn on, and control boundaries
    (the primary button, form input borders in `inputBorder`, and the focus outline in `ring` against
@@ -95,7 +96,9 @@ sidebar on desktop; `?mode=advanced` in the URL overrides for one visit, used by
 └────────────────────────────────────────┘
 ```
 
-Three rows, nothing else: no genres, no sort menus, no settings on the home screen. Signed out, each row
+Three rows, nothing else: no genres, no sort menus, no settings on the home screen. The one exception
+is New this week (F46), which joins them only in a week when albums or singles arrived on the
+server, and whose "See all" opens New in your library. Signed out, each row
 is one `EmptyState` card with a full sentence, and the one primary on the screen is **Sign in**; the
 sign-in card's art is the person glyph, not a placeholder square (rule 3). An empty row signed in is
 one sentence that says what fills it ("Tap the heart on any song and it joins this row").
@@ -109,15 +112,15 @@ root element, which tokens.css turns into the 1.25× root. The Settings screen s
 the same schema in phase 3. Phase numbers appear in the interface only in advanced mode (the mixes
 row, the lyrics and cast buttons, the download menu item, diagnostics).
 
-|             | Simple (default)                                                             | Advanced                                                                                                                                             |
-| ----------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Type        | 1.25× every size and spacing step                                            | 1×                                                                                                                                                   |
-| Home        | Greeting and three rows: My songs, Recently played, Made for you             | The same rows plus Recently added and Most played; the mixes row names phase 4                                                                       |
-| Navigation  | Home, Library, Requests (phone tabs or desktop sidebar)                      | Adds Search as a tab and sidebar item (the full results page behind the Ask bar's instant list)                                                      |
-| Library     | Artists, Albums, Songs, Playlists; default sort (name); one layout per kind  | Adds Album artists, Genres, Years; grid or list; sort by name, date added, year, play count, last played, random; favourites, genre and year filters |
-| Now playing | Art, title, artist, scrubber, transport, heart, queue; lyrics and cast muted | The same plus direct or transcoded, codec, bitrate and sample rate; the muted buttons say which phase brings them                                    |
-| Ask bar     | Yes, every screen                                                            | Yes, every screen                                                                                                                                    |
-| Settings    | From the avatar: mode, theme, language, quality, account, library, about     | The same plus the diagnostics line (phase 9)                                                                                                         |
+|             | Simple (default)                                                                                                       | Advanced                                                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Type        | 1.25× every size and spacing step                                                                                      | 1×                                                                                                                                                   |
+| Home        | Greeting and three rows: My songs, Recently played, Made for you; New this week only in a week something arrived (F46) | The same rows, New this week (always), then Recently added and Most played; the mixes row names phase 4                                              |
+| Navigation  | Home, Library, Requests (phone tabs or desktop sidebar)                                                                | Adds Search as a tab and sidebar item (the full results page behind the Ask bar's instant list)                                                      |
+| Library     | Artists, Albums, Songs, Playlists; default sort (name); one layout per kind                                            | Adds Album artists, Genres, Years; grid or list; sort by name, date added, year, play count, last played, random; favourites, genre and year filters |
+| Now playing | Art, title, artist, scrubber, transport, heart, queue; lyrics and cast muted                                           | The same plus direct or transcoded, codec, bitrate and sample rate; the muted buttons say which phase brings them                                    |
+| Ask bar     | Yes, every screen                                                                                                      | Yes, every screen                                                                                                                                    |
+| Settings    | From the avatar: mode, theme, language, quality, account, library, about                                               | The same plus the diagnostics line (phase 9)                                                                                                         |
 
 ### Playback and lists (phase 1)
 
