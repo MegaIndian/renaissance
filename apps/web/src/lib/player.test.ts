@@ -17,6 +17,8 @@ import {
 } from './player';
 import { libraryStore } from './library';
 import { sessionStore } from './session';
+import { updateSettings } from './settings';
+import { setRememberVolume } from './volume';
 import { toastStore } from './toast';
 
 const lookup = (id: string): Track | undefined => tracks.find((t) => t.id === id);
@@ -141,6 +143,29 @@ describe('volume persistence', () => {
       expect(getPlayer().snapshot.volume).toBe(0.5);
     } finally {
       spy.mockRestore();
+      resetPlayerForTests();
+      localStorage.removeItem('renaissance.volume');
+    }
+  });
+
+  it('Settings can turn remembering off: the saved level is forgotten and the next visit starts at full', () => {
+    localStorage.removeItem('renaissance.volume');
+    resetPlayerForTests();
+    try {
+      getPlayer().setVolume(0.4);
+      expect(localStorage.getItem('renaissance.volume')).toBe('0.4');
+      setRememberVolume(false);
+      expect(localStorage.getItem('renaissance.volume')).toBeNull();
+      getPlayer().setVolume(0.3);
+      expect(localStorage.getItem('renaissance.volume')).toBeNull();
+      resetPlayerForTests();
+      expect(getPlayer().snapshot.volume).toBe(1);
+      getPlayer().setVolume(0.6);
+      // Back on: the level playing now is the one kept.
+      setRememberVolume(true);
+      expect(localStorage.getItem('renaissance.volume')).toBe('0.6');
+    } finally {
+      updateSettings({ rememberVolume: true });
       resetPlayerForTests();
       localStorage.removeItem('renaissance.volume');
     }

@@ -214,7 +214,7 @@ export class DomAudioPort implements AudioPort {
 const QUEUE_KEY = 'renaissance.queue';
 const POSITION_KEY = 'renaissance.position';
 
-const VOLUME_KEY = 'renaissance.volume';
+export const VOLUME_KEY = 'renaissance.volume';
 
 /**
  * A saved volume comes back at least this loud: phones and narrow windows show no volume slider, so
@@ -223,10 +223,11 @@ const VOLUME_KEY = 'renaissance.volume';
 const MIN_RESTORED_VOLUME = 0.05;
 
 /**
- * The volume last set on this browser, raised to 0.05 when lower; `null` when none was saved or it
- * is not a number from 0 to 1.
+ * The volume last set on this browser, raised to 0.05 when lower; `null` when none was saved, it is
+ * not a number from 0 to 1, or Settings says not to remember it.
  */
 export function loadVolume(): number | null {
+  if (!settingsStore.get().rememberVolume) return null;
   try {
     const raw = localStorage.getItem(VOLUME_KEY);
     if (raw === null || raw.trim() === '') return null;
@@ -240,6 +241,7 @@ export function loadVolume(): number | null {
 
 /** Keep the volume for the next visit (a setting of this browser, like the speakers it plays on). */
 export function saveVolume(volume: number): void {
+  if (!settingsStore.get().rememberVolume) return;
   try {
     localStorage.setItem(VOLUME_KEY, String(volume));
   } catch (error) {

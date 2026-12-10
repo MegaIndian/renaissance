@@ -1,12 +1,9 @@
-import { HubClientError } from '@renaissance/core';
 import type { ErrorLogRow } from '@renaissance/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { localErrorsStore } from '../lib/errors';
-import { hubStore } from '../lib/hub';
+import { readErrorLog } from '../lib/diagnostics';
 import { toast } from '../lib/toast';
-import { useStoreValue } from '../lib/useStore';
 import { Button } from './Button';
 
 /**
@@ -15,8 +12,6 @@ import { Button } from './Button';
  */
 export function ErrorLog() {
   const { t, i18n } = useTranslation();
-  const hub = useStoreValue(hubStore);
-  const local = useStoreValue(localErrorsStore);
   const [rows, setRows] = useState<ErrorLogRow[] | null>(null);
   const [failed, setFailed] = useState<false | 'away' | 'admins'>(false);
   const [busy, setBusy] = useState(false);
@@ -24,23 +19,9 @@ export function ErrorLog() {
   async function load(): Promise<void> {
     setBusy(true);
     try {
-      if (!hub.client) throw new Error('no hub');
-      setRows(await hub.client.errorLog(200));
-      setFailed(false);
-    } catch (error) {
-      // Only admins read the whole house's log; anyone else sees this browser's own.
-      setFailed(error instanceof HubClientError && error.status === 403 ? 'admins' : 'away');
-      setRows(
-        local.map((e, i) => ({
-          id: -i,
-          at: e.at,
-          source: 'web' as const,
-          level: 'error' as const,
-          kind: e.kind,
-          message: e.message,
-          ...(e.detail ? { detail: e.detail } : {}),
-        })),
-      );
+      const read = await readErrorLog(200);
+      setRows(read.rows);
+      setFailed(read.fallback);
     } finally {
       setBusy(false);
     }

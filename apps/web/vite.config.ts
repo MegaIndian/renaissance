@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -104,13 +105,34 @@ const { version } = JSON.parse(
 };
 
 /**
+ * The commit this build came from, for Settings, Diagnostics: `VITE_BUILD_SHA` when the build sets
+ * it, else the checkout's own HEAD; null in a build without git (a Docker context, a tarball).
+ */
+function buildCommit(): string | null {
+  const given = process.env['VITE_BUILD_SHA'];
+  if (given) return given.slice(0, 12);
+  try {
+    return (
+      execSync('git rev-parse --short=12 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+        .toString()
+        .trim() || null
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The shell must stay under 200 kB gzipped (scripts/check-bundle-size.mjs enforces it after a build):
  * routes are lazy, and the vendor code is split so React, the router, the query client and the
  * catalogs each cache on their own.
  */
 export default defineConfig({
   plugins: [react(), tailwindcss(), preloadStartupChunks(), i18nCatalogs()],
-  define: { __APP_VERSION__: JSON.stringify(version) },
+  define: {
+    __APP_VERSION__: JSON.stringify(version),
+    __APP_COMMIT__: JSON.stringify(buildCommit()),
+  },
   server: { port: 5173 },
   build: {
     sourcemap: false,
