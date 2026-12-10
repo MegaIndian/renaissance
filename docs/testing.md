@@ -57,5 +57,7 @@ takes the signed-out set. `pnpm --filter web screenshots phase-0` retakes the ph
 ## Bundle budget
 
 `pnpm --filter web size` (after a build) walks the static import graph from `dist/index.html` and
-fails when the shell's first-load JavaScript is over 200 kB gzipped. Route chunks are lazy and do not
-count. CI runs it after the web build.
+fails when the shell's first-load JavaScript is over the budget in `apps/web/scripts/check-bundle-size.mjs`
+(218 kB gzipped). Route chunks are lazy and do not count, and neither do the i18n catalogs other than
+English `shell`: each screen's strings are a JSON file fetched with the screen. CI runs it after the web
+build.

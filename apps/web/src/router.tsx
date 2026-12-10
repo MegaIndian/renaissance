@@ -1,6 +1,7 @@
 import { createBrowserRouter } from 'react-router';
 import type { RouteObject } from 'react-router';
 
+import { withStrings } from './lib/i18n';
 import { lazyRoute } from './lib/lazy';
 import { Home } from './routes/Home';
 import { NotFound } from './routes/NotFound';
@@ -8,7 +9,8 @@ import { Root } from './routes/Root';
 
 /**
  * Home and the shell load with the page; every other screen is its own chunk so the first load stays
- * under the 200 kB budget (vite.config.ts, scripts/check-bundle-size.mjs). A chunk that fails to load
+ * under the budget (vite.config.ts, scripts/check-bundle-size.mjs), and arrives with its strings: the
+ * namespaces listed with it (`withStrings`), fetched beside the chunk. A chunk that fails to load
  * offline raises `OfflineError`, which the error page names and retries when the connection returns.
  */
 export const routes: RouteObject[] = [
@@ -22,84 +24,84 @@ export const routes: RouteObject[] = [
       {
         path: 'library',
         lazy: lazyRoute(
-          () => import('./routes/Library'),
+          withStrings(() => import('./routes/Library'), ['library', 'tracks']),
           (m) => m.Library,
         ),
       },
       {
         path: 'album/:id',
         lazy: lazyRoute(
-          () => import('./routes/Album'),
+          withStrings(() => import('./routes/Album'), ['album', 'tracks']),
           (m) => m.AlbumPage,
         ),
       },
       {
         path: 'artist/:id',
         lazy: lazyRoute(
-          () => import('./routes/Artist'),
+          withStrings(() => import('./routes/Artist'), ['artist', 'library', 'tracks']),
           (m) => m.ArtistPage,
         ),
       },
       {
         path: 'playlist/:id',
         lazy: lazyRoute(
-          () => import('./routes/Playlist'),
+          withStrings(() => import('./routes/Playlist'), ['playlist', 'tracks', 'queue']),
           (m) => m.PlaylistPage,
         ),
       },
       {
         path: 'favorites',
         lazy: lazyRoute(
-          () => import('./routes/Favorites'),
+          withStrings(() => import('./routes/Favorites'), ['favorites', 'library', 'tracks']),
           (m) => m.Favorites,
         ),
       },
       {
         path: 'search',
         lazy: lazyRoute(
-          () => import('./routes/Search'),
+          withStrings(() => import('./routes/Search'), ['search', 'library', 'tracks']),
           (m) => m.Search,
         ),
       },
       {
         path: 'queue',
         lazy: lazyRoute(
-          () => import('./routes/Queue'),
+          withStrings(() => import('./routes/Queue'), ['queue', 'tracks']),
           (m) => m.Queue,
         ),
       },
       {
         path: 'now-playing',
         lazy: lazyRoute(
-          () => import('./routes/NowPlaying'),
+          withStrings(() => import('./routes/NowPlaying'), ['nowPlaying', 'tracks']),
           (m) => m.NowPlaying,
         ),
       },
       {
         path: 'settings',
         lazy: lazyRoute(
-          () => import('./routes/Settings'),
+          withStrings(() => import('./routes/Settings'), ['settings']),
           (m) => m.Settings,
         ),
       },
       {
         path: 'discover',
         lazy: lazyRoute(
-          () => import('./routes/Discover'),
+          withStrings(() => import('./routes/Discover'), ['discover', 'search']),
           (m) => m.Discover,
         ),
       },
       {
         path: 'requests',
         lazy: lazyRoute(
-          () => import('./routes/Requests'),
+          withStrings(() => import('./routes/Requests'), ['requests']),
           (m) => m.Requests,
         ),
       },
       {
         path: 'sign-in',
         lazy: lazyRoute(
-          () => import('./routes/SignIn'),
+          withStrings(() => import('./routes/SignIn'), ['signIn']),
           (m) => m.SignIn,
         ),
       },

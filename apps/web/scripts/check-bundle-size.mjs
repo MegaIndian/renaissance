@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 // 218 kB from 2026-12-06 (later): a refresh carries on playing (the playing-or-paused state kept from
 // the first second) and the Discover vibes' English names add about 0.6 kB after the resume code
 // moved to its own chunk and the vibes' station numbers to the hub-only `discover-vibes.ts`.
+// 2026-12-10: the catalogs load per screen (only English `shell` is in the first load), 217.6 to
+// 214.0 kB; the budget stays.
 const BUDGET = 218 * 1024;
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const html = readFileSync(`${dist}index.html`, 'utf8');

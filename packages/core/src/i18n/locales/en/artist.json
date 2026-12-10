@@ -1,0 +1,15 @@
+{
+  "artist": {
+    "albums": "Albums",
+    "singles": "Singles and EPs",
+    "appearsOn": "Appears on",
+    "topTracks": "Songs",
+    "similar": "Similar artists",
+    "bio": "About",
+    "bioMore": "Read more",
+    "bioLess": "Read less",
+    "playAll": "Play all",
+    "shuffleAll": "Shuffle",
+    "notFound": "This artist is not on the server any more"
+  }
+}

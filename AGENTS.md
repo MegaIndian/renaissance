@@ -55,8 +55,18 @@ API. Keys live on the hub only. See ADR 0007.
 
 ## Strings
 
-Every user-facing string is a key in `packages/core/src/i18n/locales/en.json` and `gu.json`, added to both
-in the same change. Figures and names stay in Latin letters in Gujarati.
+Every user-facing string is a key in `packages/core/src/i18n/locales/en/<namespace>.json` and the
+`gu/<namespace>.json` of the same name, added to both in the same change. Figures and names stay in Latin
+letters in Gujarati.
+
+Each namespace is one screen (or a piece shared by screens, such as `tracks` for song rows and menus) and
+web fetches it with that screen. A new string goes in the namespace of the screen that shows it, not in
+`shell`: `shell` loads with the page and counts against the 218 kB first-load budget, so it holds only
+what the app frame shows before any screen loads (sidebar, tab bar, player bar, Ask bar, toasts, errors).
+Keys keep their full path (`library.tracksCount`) whatever file holds them, so `t()` calls never name a
+namespace. A new screen lists its namespaces where it is loaded (`withStrings` in `router.tsx`, or
+`useStrings` for a screen in the shell's code, as Home). `apps/web/src/lib/i18n-namespaces.test.ts` fails
+when a file uses a key its screen does not load, or when `shell` holds a key only screens use.
 
 ## Commits and PRs
 

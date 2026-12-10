@@ -1,0 +1,33 @@
+{
+  "app": {
+    "tagline": "Your music. Any words. Any language."
+  },
+  "ask": {
+    "hint": "A song, a mood, a chore, a request. Try \"play something calm for cooking\"",
+    "listening": "Listening…",
+    "close": "Close results"
+  },
+  "home": {
+    "mySongs": "My songs",
+    "recent": "Recently played",
+    "mixes": "Made for you",
+    "recentlyAdded": "Recently added",
+    "mostPlayed": "Most played",
+    "empty": "Sign in to a server to see your music here",
+    "greetingMorning": "Good morning",
+    "greetingAfternoon": "Good afternoon",
+    "greetingEvening": "Good evening",
+    "greetingWithName": "{{greeting}}, {{name}}",
+    "emptyBody": "Renaissance plays from your own Jellyfin server. Sign in once and your songs, recent plays and mixes appear here.",
+    "mySongsEmpty": "Your favourite songs appear here",
+    "mySongsEmptyBody": "Tap the heart on any song and it joins this row.",
+    "recentEmpty": "What you play shows up here",
+    "mixesEmpty": "Mixes built from what you play appear here, each named in words",
+    "mixesPhase": "Mixes arrive in phase 4.",
+    "recentlyAddedEmpty": "New music on the server appears here",
+    "mostPlayedEmpty": "The songs you come back to appear here"
+  },
+  "status": {
+    "preAlpha": "Pre-alpha, phase 1: web playback is live; mobile screens come in phase 3."
+  }
+}

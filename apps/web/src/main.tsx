@@ -6,7 +6,7 @@ import { RouterProvider } from 'react-router';
 
 import { startApp } from './lib/app';
 import { installErrorReporting } from './lib/errors';
-import { i18n, i18nReady } from './lib/i18n';
+import { i18n, i18nReady, loadStrings } from './lib/i18n';
 import { applyDocumentAttributes } from './lib/settings';
 import { registerShellCache } from './lib/sw';
 import './styles.css';
@@ -24,7 +24,11 @@ registerShellCache();
 const container = document.getElementById('root');
 if (!container) throw new Error('#root is missing from index.html');
 
-// The chosen language's strings first (one small chunk for Gujarati, nothing for English), then paint.
+// Opening on Home: its strings start beside the shell's instead of after the first render.
+if (window.location.pathname === '/') void loadStrings(['home']).catch(() => undefined);
+
+// The chosen language's shell strings first (one small chunk for Gujarati, nothing for English),
+// then paint. Every screen brings its own namespace; the frame and the player never wait for one.
 void i18nReady.then(() => {
   createRoot(container).render(
     <StrictMode>

@@ -17,7 +17,7 @@
 ## Checklist
 
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` pass locally
-- [ ] Strings added to both `en.json` and `gu.json`
+- [ ] Strings added to both `en/<ns>.json` and `gu/<ns>.json`, in the screen's namespace (not `shell`)
 - [ ] Tokens from `packages/design` only; one primary per screen; simple mode checked
 - [ ] Hub changes keep the tool-only rule (ADR 0007) and read config from the environment only
 - [ ] Changeset added (`pnpm changeset`) if a user would notice

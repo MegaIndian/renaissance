@@ -1,0 +1,42 @@
+{
+  "queue": {
+    "playNext": "હવે પછી વગાડો",
+    "addToQueue": "કતારમાં ઉમેરો"
+  },
+  "library": {
+    "tracks": "ગીતો",
+    "nothingHere": "અહીં હજી કંઈ નથી"
+  },
+  "album": {
+    "play": "વગાડો",
+    "shuffle": "શફલ",
+    "tracks": "{{count, number}} ગીતો",
+    "tracks_one": "{{count, number}} ગીત"
+  },
+  "playlist": {
+    "new": "નવી પ્લેલિસ્ટ",
+    "addTo": "પ્લેલિસ્ટમાં ઉમેરો",
+    "reorderedTo": "{{title}} ને {{position}} સ્થાને ખસેડ્યું"
+  },
+  "track": {
+    "menu": "{{title}} માટે વધુ વિકલ્પો",
+    "goToAlbum": "આલ્બમ પર જાઓ",
+    "goToArtist": "કલાકાર પર જાઓ",
+    "duration": "લંબાઈ",
+    "playCount": "{{count, number}} વાર વગાડ્યું",
+    "playCount_one": "એક વાર વગાડ્યું",
+    "neverPlayed": "કદી વગાડ્યું નથી",
+    "quality": "{{codec}} {{bitrate}} kbps"
+  },
+  "actions": {
+    "done": "થઈ ગયું",
+    "retry": "ફરી અજમાવો",
+    "open": "ખોલો",
+    "pause": "{{title}} થોભાવો",
+    "more": "વધુ",
+    "menu": "મેનૂ"
+  },
+  "error": {
+    "unreachable": "સર્વર સુધી પહોંચી શકાયું નહીં. તે પાછું આવે ત્યારે ફરી અજમાવો."
+  }
+}

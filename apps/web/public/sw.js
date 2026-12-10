@@ -59,8 +59,11 @@ async function cacheFirst(request, url) {
     ? 'text/css'
     : url.pathname.endsWith('.js')
       ? 'javascript'
-      : '';
-  // Never keep a page under a script's name (a server that answers a missing file with the page).
+      : url.pathname.endsWith('.json')
+        ? 'json'
+        : '';
+  // Never keep a page under a script's or a catalog's name (a server that answers a missing file
+  // with the page).
   if (response.ok && !response.redirected && (!wanted || isType(response, wanted)))
     await cache.put(request, response.clone());
   return response;

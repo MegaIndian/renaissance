@@ -1,0 +1,23 @@
+{
+  "signIn": {
+    "title": "Sign in to your server",
+    "serverUrl": "Server address",
+    "serverUrlHint": "For example https://music.example.com",
+    "userName": "User name",
+    "password": "Password",
+    "signingIn": "Signing in…",
+    "quickConnect": "Use Quick Connect instead",
+    "quickConnectTitle": "Quick Connect",
+    "quickConnectBody": "Open Jellyfin on a device where you are already signed in, go to your profile, choose Quick Connect and type this code.",
+    "quickConnectWaiting": "Waiting for you to approve the code…",
+    "quickConnectUnavailable": "This server has Quick Connect turned off. An administrator can enable it in the Jellyfin dashboard.",
+    "quickConnectCancel": "Use a password instead",
+    "errorAddress": "That is not a web address. Type the server's name or IP address, with a port if it has one, like music.example.com or 192.168.1.20:8096.",
+    "errorCredentials": "The user name or password is wrong.",
+    "errorUnreachable": "Renaissance could not reach that server. Check the address and that the server is on.",
+    "errorServer": "The server answered with an error ({{status}}). Try again in a moment.",
+    "httpNotice": "This address uses http, not https, so the password and the sign-in token travel over the network unencrypted. Fine at home on your own Wi-Fi; on anything else use https.",
+    "expired": "Your sign-in expired or was ended on the server. Sign in again to continue.",
+    "switchUser": "Switch user"
+  }
+}

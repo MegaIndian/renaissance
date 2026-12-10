@@ -3,7 +3,16 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 
+import { catalogs, namespaces } from '@renaissance/core/i18n';
+
+import { catalogSource, loadStrings } from '../lib/i18n';
 import { sessionStore } from '../lib/session';
+
+// The catalogs come from core here instead of the files the build writes (i18n.test.ts covers the
+// fetch). Screens load their strings with their chunk; a test that renders a piece of one on its own
+// needs them in already. i18n-namespaces.test.ts checks which screen loads which.
+catalogSource.load = (language, namespace) => Promise.resolve(catalogs[language][namespace]);
+await loadStrings(namespaces);
 
 afterEach(() => cleanup());
 
