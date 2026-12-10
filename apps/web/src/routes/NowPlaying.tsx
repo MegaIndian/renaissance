@@ -13,6 +13,7 @@ import { useStoreValue } from '../lib/useStore';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
 import { PlaybackDetails, Scrubber, TransportControls } from '../components/PlayerControls';
+import { SleepTimerControl } from '../components/SleepTimer';
 import { TrackMenu } from '../components/TrackMenu';
 import { focusRing } from '../components/focus';
 
@@ -29,7 +30,9 @@ const MoodPanel = lazy(() =>
  * bar is on this screen too and owns the transport, so the page shows none; on a desktop the art
  * (capped near 40 vh) sits beside the text and the scrubber, nothing below the fold at 1280 x 800.
  * Lyrics and cast buttons are present but disabled; the hint naming their phase shows in advanced
- * mode only. Advanced also shows direct or transcoded, codec and bitrate.
+ * mode only. Advanced also shows direct or transcoded, codec and bitrate. The sleep timer (F28) is
+ * one more action in advanced mode and one big "Stop in 30 minutes" button under the row in simple
+ * mode, where the art gives up the button's height on phones and tablets so nothing scrolls.
  */
 export function NowPlaying() {
   const { t } = useTranslation();
@@ -147,6 +150,7 @@ export function NowPlaying() {
             <Icon name="queue" className="size-5" />
             <span>{t('player.queue')}</span>
           </Link>
+          {mode === 'advanced' ? <SleepTimerControl place="nowPlaying" /> : null}
           <button
             type="button"
             disabled
@@ -161,6 +165,7 @@ export function NowPlaying() {
             ) : null}
           </button>
         </div>
+        {mode === 'simple' ? <SleepTimerControl place="nowPlaying" /> : null}
       </div>
       {moodOpen ? (
         <Suspense fallback={null}>

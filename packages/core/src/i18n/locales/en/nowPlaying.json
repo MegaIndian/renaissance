@@ -11,5 +11,18 @@
   "mood": {
     "button": "Mood",
     "on": "Mood on"
+  },
+  "sleep": {
+    "title": "Sleep timer",
+    "endOfSong": "End of this song",
+    "endOfAlbum": "End of this album",
+    "custom": "Minutes",
+    "minutes": "{{count, number}} min",
+    "start": "Start",
+    "stopIn30": "Stop in 30 minutes",
+    "stopsIn": "Stops in {{time}}",
+    "cancel": "Cancel timer",
+    "off": "Sleep timer off",
+    "fired": "Paused by the sleep timer"
   }
 }

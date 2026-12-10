@@ -66,7 +66,7 @@ export const routes: RouteObject[] = [
       {
         path: 'queue',
         lazy: lazyRoute(
-          withStrings(() => import('./routes/Queue'), ['queue', 'tracks']),
+          withStrings(() => import('./routes/Queue'), ['queue', 'tracks', 'nowPlaying']),
           (m) => m.Queue,
         ),
       },
