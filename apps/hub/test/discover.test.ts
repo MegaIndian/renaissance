@@ -11,7 +11,7 @@ import type {
 import { loadConfig } from '../src/config.js';
 import { discoverService, primaryArtist } from '../src/discover/service.js';
 import { fakeCatalogue, fakeLibrary } from './fakes.js';
-import { buildApp, memoryStores, sahil } from './helpers.js';
+import { buildApp, mom, memoryStores, sahil } from './helpers.js';
 
 const artist = (id: number, name: string): DeezerArtist => ({
   id,
@@ -244,6 +244,49 @@ describe('Discover (F88)', () => {
       'Ransom',
       'The Box',
     ]);
+  });
+
+  it('keeps a turned-down chart song and what the library has out of that profile’s chart only', async () => {
+    const stores = memoryStores();
+    const somebody = artist(99, 'Somebody');
+    let charts = 0;
+    const { client } = fakeDeezer({
+      chart: async () => (
+        (charts += 1),
+        [
+          track(9001, 'Chart Song', somebody),
+          track(9002, 'Second Chart Song', artist(98, 'Someone Else')),
+          track(9003, 'Third Chart Song', artist(97, 'Another One')),
+          track(9004, 'Owned Chart Song', artist(96, 'Owned')),
+        ]
+      ),
+    });
+    const discover = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      now: () => NOW,
+    });
+    const input = { songs: seeds, have: [...have, songKey('Owned Chart Song', 'Owned')] };
+    const before = await discover.build(sahil.id, input);
+    expect(before.chart.map((s) => s.title)).toEqual([
+      'Chart Song',
+      'Second Chart Song',
+      'Third Chart Song',
+    ]);
+    discover.hide(sahil.id, 'dz:track:9002', 'Second Chart Song · Someone Else');
+    discover.hide(sahil.id, 'dz:artist:99', 'Somebody');
+    const after = await discover.build(sahil.id, input);
+    expect(after.chart.map((s) => s.title)).toEqual(['Third Chart Song']);
+    // The chart is read once and shared; another profile still sees every song.
+    const other = await discover.build(mom.id, { songs: seeds, have: [] });
+    expect(other.chart.map((s) => s.title)).toEqual([
+      'Chart Song',
+      'Second Chart Song',
+      'Third Chart Song',
+      'Owned Chart Song',
+    ]);
+    expect(charts).toBe(1);
   });
 
   it('answers what it can when Deezer fails, and keeps nothing empty in the cache', async () => {

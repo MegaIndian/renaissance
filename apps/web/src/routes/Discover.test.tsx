@@ -161,6 +161,46 @@ describe('Discover tab (F88)', () => {
     expect(discover.mock.calls[2]![0].vibe).toEqual(expect.any(String));
   });
 
+  it('gives each Popular right now song Not for me, and its sample moves on through the chart', async () => {
+    setLanguage('en');
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const discover = vi.fn().mockResolvedValue({
+      ...answer,
+      chart: [
+        {
+          id: 'dz:track:3',
+          title: 'Chart Song',
+          artist: 'Somebody',
+          preview: 'https://cdn.test/chart.mp3',
+        },
+        {
+          id: 'dz:track:5',
+          title: 'Next Chart Song',
+          artist: 'Someone Else',
+          preview: 'https://cdn.test/next.mp3',
+        },
+      ],
+    });
+    const hideSong = vi.fn().mockResolvedValue(undefined);
+    setHubForTests({ discover, hideSong } as unknown as HubClient);
+    renderWithI18n(<Discover />);
+    const chart = await screen.findByRole('region', { name: 'Popular right now' });
+    const user = userEvent.setup();
+    await user.click(within(chart).getByRole('button', { name: 'Preview Chart Song' }));
+    expect(sampleStore.get().list.map((s) => s.title)).toContain('Next Chart Song');
+
+    await user.click(within(chart).getByRole('button', { name: 'Hide Chart Song from Discover' }));
+    expect(screen.queryByText('Chart Song')).toBeNull();
+    expect(within(chart).getByText('Next Chart Song')).toBeInTheDocument();
+    expect(
+      within(chart).getByRole('button', { name: 'Hide Next Chart Song from Discover' }),
+    ).toBeInTheDocument();
+    expect(hideSong).toHaveBeenCalledWith({ id: 'dz:track:3', name: 'Chart Song · Somebody' });
+    stopPreview();
+    vi.restoreAllMocks();
+  });
+
   it('says so when the hub does not answer', async () => {
     setLanguage('en');
     setHubForTests({

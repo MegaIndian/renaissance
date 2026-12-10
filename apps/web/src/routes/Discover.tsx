@@ -214,11 +214,7 @@ export function Discover() {
             <Section title={t('discover.chart')}>
               <List>
                 {chart.map((song, i) => (
-                  <CatalogueListItem
-                    key={song.id}
-                    row={{ kind: 'song', item: song }}
-                    position={i}
-                  />
+                  <PickRow key={song.id} pick={{ song, because: [] }} position={i} list={all} />
                 ))}
               </List>
             </Section>
@@ -262,7 +258,10 @@ function List({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** A song like yours: the row says which of your songs it is like, and Not for me hides it. */
+/**
+ * A Discover song: the row says which of your songs it is like (when any lead to it), and Not for me
+ * hides it. The chart's rows use it too, with no songs of yours behind them.
+ */
 function PickRow({
   pick,
   position,

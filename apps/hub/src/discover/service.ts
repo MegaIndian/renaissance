@@ -290,11 +290,23 @@ export function discoverService(deps: {
     return out;
   }
 
-  async function chart(): Promise<CatalogueSong[]> {
+  /**
+   * The chart, cached once for every profile; each profile's answer then drops what it already has
+   * and what it marked Not for me (the song or its artist), as the picks do.
+   */
+  async function chart(have: Set<string>, hidden: Set<string>): Promise<CatalogueSong[]> {
     const cached = deps.cache.get<DeezerTrack[]>('discover:chart');
     const tracks = cached ?? (await quiet(deps.deezer.chart(CHART_MAX + 10, PATIENT))) ?? [];
     if (!cached && tracks.length) deps.cache.set('discover:chart', tracks, DISCOVER_TTL_MS);
-    return tracks.slice(0, CHART_MAX).map(songFromDeezer);
+    return tracks
+      .filter(
+        (track) =>
+          !have.has(songKey(track.title, track.artist.name)) &&
+          !hidden.has(`dz:track:${track.id}`) &&
+          !hidden.has(`dz:artist:${track.artist.id}`),
+      )
+      .slice(0, CHART_MAX)
+      .map(songFromDeezer);
   }
 
   return {
@@ -349,7 +361,7 @@ export function discoverService(deps: {
         [songRows, releaseRows, chartRows] = await Promise.all([
           picks(seeds, have, hidden),
           releases(artists),
-          chart(),
+          chart(have, hidden),
         ]);
       }
       const answer: Discover = {
