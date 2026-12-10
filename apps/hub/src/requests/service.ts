@@ -44,8 +44,11 @@ export function createRequestService(deps: {
   promote?: (id: string) => void;
   /** Called when an album request is cancelled, so Lidarr stops looking; returns a detail line. */
   abandon?: (request: MusicRequest) => Promise<string | undefined>;
+  /** The clock a new request's createdAt comes from; tests pass the same one as discoverJobs. */
+  now?: () => number;
 }) {
   const { stores, library, bus } = deps;
+  const now = deps.now ?? Date.now;
   const access = deps.access ?? ownerAccess;
   const collection = deps.collection ?? transientCollection();
 
@@ -124,7 +127,7 @@ export function createRequestService(deps: {
       const request = stores.requests.create(
         input,
         profile.id,
-        new Date(),
+        new Date(now()),
         discover ? 'discover' : null,
       );
       bus.publish(profile.id, { type: 'request', request });

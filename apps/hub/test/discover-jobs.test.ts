@@ -54,14 +54,18 @@ function setup(
       return { played: false, favourite: false, inPlaylist: false, ...opts.usage };
     },
   } as unknown as JellyfinLibrary;
+  // One clock for both: the weekly budget compares requests' createdAt with discoverJobs' now(),
+  // so createdAt must come from the fake clock too. It used to be the real date, and the
+  // 30-a-week test failed once the real date passed 2026-12-06T12:00Z (fake start + 8 - 7 days).
+  let clock = Date.parse('2026-12-05T12:00:00Z');
   const requests = createRequestService({
     stores,
     library,
     bus,
     enqueue: (id, o) => queued.push({ id, background: !!o?.background }),
+    now: () => clock,
   });
   const lidarr = fakeLidarr({ existingArtist: true });
-  let clock = Date.parse('2026-12-05T12:00:00Z');
   const jobs = discoverJobs({
     stores,
     bus,
