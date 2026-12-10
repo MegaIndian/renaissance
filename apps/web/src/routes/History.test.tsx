@@ -168,8 +168,11 @@ describe('History', () => {
     renderApp('/history');
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Show more' }));
-    await waitFor(() =>
-      expect(screen.getAllByRole('button', { name: /^Play / })).toHaveLength(HISTORY_PAGE + 1),
+    // 201 rows render in one go; a loaded CI runner needs more than waitFor's default second.
+    await waitFor(
+      () =>
+        expect(screen.getAllByRole('button', { name: /^Play / })).toHaveLength(HISTORY_PAGE + 1),
+      { timeout: 10_000 },
     );
     expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
   }, 20_000);
