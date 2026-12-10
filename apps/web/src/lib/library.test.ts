@@ -469,11 +469,12 @@ describe('other tabs of this browser', () => {
   afterEach(() => stopLibrary());
 
   it('a change in one tab asks the tabs signed in as the same user to refresh', async () => {
+    const { adapter } = fakeAdapter();
+    const user = { ...session, userId: `tabs-${Date.now()}` };
+    // Real timers until the start is done: its quiet wait before the first refresh is a timer.
+    await startLibrary(adapter, user);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     try {
-      const { adapter } = fakeAdapter();
-      const user = { ...session, userId: `tabs-${Date.now()}` };
-      await startLibrary(adapter, user);
       const library = vi.spyOn(adapter, 'library');
       const other = new BroadcastChannel('renaissance-library');
       const heard: unknown[] = [];
