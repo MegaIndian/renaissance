@@ -1,8 +1,8 @@
-import type { CollectionItem, Profile } from '@renaissance/core';
+import type { Profile } from '@renaissance/core';
 
 import { buildApp as realBuildApp } from '../src/app.js';
 import type { BuildOptions } from '../src/app.js';
-import type { CollectionSink, NewCollectionItem, RuleSource } from '../src/contracts.js';
+import type { RuleSource } from '../src/contracts.js';
 import { createStores } from '../src/db/index.js';
 import type { Stores } from '../src/db/index.js';
 import { createPipeline as realCreatePipeline } from '../src/fetch/pipeline.js';
@@ -24,43 +24,6 @@ export const mom: Profile = {
   language: 'gu',
 };
 
-/**
- * A collection that remembers, standing in for F86's store so the tests can see what F61 files
- * through the `CollectionSink` seam (an item already here, a request turned Ready).
- */
-export function memoryCollection(): CollectionSink & {
-  list(profile: string): CollectionItem[];
-  remove(id: number, profile: string): CollectionItem | undefined;
-} {
-  const items: CollectionItem[] = [];
-  let next = 1;
-  return {
-    add(input: NewCollectionItem) {
-      const found = items.find((i) => i.profile === input.profile && i.item === input.item);
-      if (found) return found;
-      const item: CollectionItem = {
-        id: next++,
-        profile: input.profile,
-        item: input.item,
-        kind: input.kind,
-        title: input.title,
-        artist: input.artist,
-        ...(input.album ? { album: input.album } : {}),
-        addedBy: input.addedBy,
-        addedAt: new Date().toISOString(),
-        source: input.source,
-      };
-      items.push(item);
-      return item;
-    },
-    list: (profile) => items.filter((i) => i.profile === profile).reverse(),
-    remove(id, profile) {
-      const index = items.findIndex((i) => i.id === id && i.profile === profile);
-      return index === -1 ? undefined : items.splice(index, 1)[0];
-    },
-  };
-}
-
 /** Household rules in memory, standing in for F80's store behind the `RuleSource` seam. */
 export function memoryRules(): RuleSource & { add(profile: string, text: string): void } {
   const rules: { profile: string; text: string }[] = [];
@@ -70,8 +33,8 @@ export function memoryRules(): RuleSource & { add(profile: string, text: string)
   };
 }
 
+/** The real stores (the SQLite collection included, F86) plus the rules stand-in. */
 export type TestStores = Stores & {
-  collection: ReturnType<typeof memoryCollection>;
   rules: ReturnType<typeof memoryRules>;
 };
 
@@ -107,10 +70,7 @@ export function buildApp(options: BuildOptions): ReturnType<typeof realBuildApp>
 }
 
 export function memoryStores(): TestStores {
-  const stores = Object.assign(createStores(':memory:'), {
-    collection: memoryCollection(),
-    rules: memoryRules(),
-  });
+  const stores = Object.assign(createStores(':memory:'), { rules: memoryRules() });
   stores.profiles.seen(sahil.id, sahil.name, sahil.role);
   stores.profiles.seen(mom.id, mom.name, mom.role);
   stores.profiles.setPreferences(sahil.id, 'advanced', 'en');

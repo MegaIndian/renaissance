@@ -1002,3 +1002,85 @@ describe('pipeline: a sharer refusing the queue', () => {
     expect(t.slskd.enqueued.map((e) => e.username)).toEqual(['cuchillo']);
   });
 });
+
+describe('pipeline: Ready fills the collections (F86)', () => {
+  const listedFireman = {
+    item: { Id: 'jf-fireman', Name: 'Fireman', Type: 'Audio', Artists: ['Lil Wayne'] },
+    hit: { id: 'jf-fireman', kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
+  } as const;
+
+  it('files the song in the asker’s collection under its Jellyfin id, and only theirs', async () => {
+    const base = fakeLibrary().library;
+    let finds = 0;
+    const library = {
+      ...base,
+      // The "already here" check before the download finds nothing; the wait after the import does.
+      find: async () => (++finds > 1 ? listedFireman : undefined),
+    } as typeof base;
+    const t = setup({ library, libraryWaitMs: 60_000 });
+    const req = t.stores.requests.create(
+      { kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
+      mom.id,
+    );
+    expect((await t.pipeline.run(req.id))?.status).toBe('ready');
+    expect(t.stores.collection.list(mom.id)).toEqual([
+      expect.objectContaining({ item: 'jf-fireman', kind: 'track', source: 'request' }),
+    ]);
+    expect(t.stores.collection.list(sahil.id)).toEqual([]);
+  });
+
+  it('adds a second profile who asks while the song downloads as a watcher, and files it for both', async () => {
+    const t = setup();
+    const service = createRequestService({
+      stores: t.stores,
+      library: t.lib.library,
+      bus: t.bus,
+      enqueue: () => {},
+    });
+    const first = await service.create(sahil, { kind: 'track', ...firemanSong });
+    expect(first.kind).toBe('request');
+    const id = (first as Extract<CreateResult, { kind: 'request' }>).request.id;
+    let second: CreateResult | undefined;
+    const enqueue = t.slskd.client.enqueue.bind(t.slskd.client);
+    t.slskd.client.enqueue = async (username, files) => {
+      // Mom adds the same song while the download is under way: no second fetch.
+      second = await service.create(mom, { kind: 'track', ...firemanSong });
+      return enqueue(username, files);
+    };
+    expect((await t.pipeline.run(id))?.status).toBe('ready');
+    expect(second).toMatchObject({ kind: 'duplicate', request: { id } });
+    expect(t.slskd.enqueued).toHaveLength(1);
+    for (const who of [sahil.id, mom.id]) {
+      expect(t.stores.collection.list(who)).toEqual([
+        expect.objectContaining({ item: `mb:recording:${ids.recording}`, source: 'request' }),
+      ]);
+    }
+  });
+
+  it('files a Ready album under its Jellyfin id when Jellyfin lists it', async () => {
+    const base = fakeLibrary().library;
+    const lookups: string[] = [];
+    const library = {
+      ...base,
+      find: async (input: { kind: string }) => {
+        lookups.push(input.kind);
+        return input.kind === 'album'
+          ? {
+              item: { Id: 'jf-carter', Name: carterAlbum.title, Type: 'MusicAlbum' },
+              hit: { id: 'jf-carter', kind: 'album', title: carterAlbum.title },
+            }
+          : undefined;
+      },
+    } as typeof base;
+    const t = setup({ library });
+    const req = t.stores.requests.create({ kind: 'album', ...carterAlbum }, mom.id);
+    expect((await t.pipeline.run(req.id))?.status).toBe('finding');
+    t.lidarr.setAlbumStats({ trackCount: 22, trackFileCount: 22 });
+    await t.pipeline.pollAlbums();
+    expect(t.stores.requests.get(req.id)?.status).toBe('ready');
+    expect(lookups).toContain('album');
+    expect(t.stores.collection.list(mom.id)).toEqual([
+      expect.objectContaining({ item: 'jf-carter', kind: 'album', source: 'request' }),
+    ]);
+  });
+});

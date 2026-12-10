@@ -889,10 +889,11 @@ export function createPipeline(deps: PipelineDeps) {
   /**
    * Ready means playable: after the import, wait (up to `libraryWaitMs`) until Jellyfin lists the
    * song, so the app's Ready row can be played at once. A song Jellyfin is slow to list is still
-   * Ready when the wait runs out; the next library sync shows it.
+   * Ready when the wait runs out; the next library sync shows it. Answers the Jellyfin id it
+   * found, so the collection files the song under it (F86).
    */
-  async function untilListed(req: MusicRequest): Promise<void> {
-    if (deps.dryRun || !deps.library.configured) return;
+  async function untilListed(req: MusicRequest): Promise<string | undefined> {
+    if (deps.dryRun || !deps.library.configured) return undefined;
     const name = req.matched ?? { title: req.title, artist: req.artist };
     const input: Parameters<JellyfinLibrary['find']>[0] = {
       kind: 'track',
@@ -903,20 +904,39 @@ export function createPipeline(deps: PipelineDeps) {
     const tries = Math.ceil((deps.libraryWaitMs ?? LIBRARY_WAIT_MS) / POLL_MS);
     for (let i = 0; i < tries; i++) {
       const found = await deps.library.find(input).catch(() => undefined);
-      if (found) return;
+      if (found) return found.item.Id;
       if (i === 0)
         update(req.id, { status: 'importing', detail: 'Waiting for the library to list it' });
       await sleep(POLL_MS);
     }
     log.warn({ request: req.id }, 'Jellyfin did not list the import in time');
+    return undefined;
   }
 
-  /** Ready: the item lands in the asker's collection and in every watcher's; all of them hear it. */
-  function finish(req: MusicRequest, detail: string): MusicRequest {
+  /** The album's Jellyfin id once Lidarr has imported it, if Jellyfin lists it already. */
+  async function listedAlbum(req: MusicRequest): Promise<string | undefined> {
+    if (deps.dryRun || !deps.library.configured) return undefined;
+    const name = req.matched ?? { title: req.title, artist: req.artist };
+    const input: Parameters<JellyfinLibrary['find']>[0] = {
+      kind: 'album',
+      title: name.title,
+      artist: name.artist,
+    };
+    if (req.releaseGroupId) input.releaseGroupId = req.releaseGroupId;
+    return (await deps.library.find(input).catch(() => undefined))?.item.Id;
+  }
+
+  /**
+   * Ready: the item lands in the asker's collection and in every watcher's (F86); all of them hear
+   * it. It is filed under its Jellyfin id when Jellyfin lists it already, else under the catalogue
+   * id until the collection's next list finds it (collection/service.ts).
+   */
+  function finish(req: MusicRequest, detail: string, listed?: string): MusicRequest {
     const itemId =
-      req.kind === 'track'
+      listed ??
+      (req.kind === 'track'
         ? `mb:recording:${req.recordingId}`
-        : `mb:release-group:${req.releaseGroupId}`;
+        : `mb:release-group:${req.releaseGroupId}`);
     for (const profile of parties(req)) {
       const item: NewCollectionItem = {
         profile,
@@ -978,8 +998,8 @@ export function createPipeline(deps: PipelineDeps) {
         detail: `Importing the file downloaded earlier: ${baseName(resolved.sourceFile)}`,
       });
       await importTrack(resolved, lidarr, resolved.sourceFile);
-      await untilListed(resolved);
-      return finish(live(resolved.id), `Imported ${baseName(resolved.sourceFile)}`);
+      const listed = await untilListed(resolved);
+      return finish(live(resolved.id), `Imported ${baseName(resolved.sourceFile)}`, listed);
     }
     const household = parseRules(rules.list(resolved.requestedBy));
     // A song Discover fetches before anyone asked is a 320 kbps MP3 where one is offered: a tenth
@@ -1092,8 +1112,8 @@ export function createPipeline(deps: PipelineDeps) {
       detail: `Importing ${baseName(pick.candidate.filename)}`,
     });
     await importTrack(current, lidarr, pick.candidate.filename, prepared);
-    await untilListed(current);
-    return finish(live(current.id), `Imported ${baseName(pick.candidate.filename)}`);
+    const listed = await untilListed(current);
+    return finish(live(current.id), `Imported ${baseName(pick.candidate.filename)}`, listed);
   }
 
   async function runAlbum(req: MusicRequest): Promise<MusicRequest> {
@@ -1379,7 +1399,11 @@ export function createPipeline(deps: PipelineDeps) {
             await scans(req.id, lidarr, album.artistId);
             // The row as it is now, not the snapshot from the start of the tick: a watcher who
             // joined during this iteration gets the item too.
-            finish(live(req.id), `Lidarr imported ${done} of ${total} tracks`);
+            finish(
+              live(req.id),
+              `Lidarr imported ${done} of ${total} tracks`,
+              await listedAlbum(req),
+            );
           } else if (now() - lastRequestedAt(req) > deadlineMs) {
             // Measured from the last time it was requested: a retry a week later gets a full week.
             const days = Math.round(deadlineMs / (24 * 60 * 60_000));

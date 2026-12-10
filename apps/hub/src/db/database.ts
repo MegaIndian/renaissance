@@ -124,6 +124,25 @@ export const migrations: readonly string[] = [
      detail TEXT
    );
    CREATE INDEX error_log_by_at ON error_log (at);`,
+  // F86: a collection holds artists too, and "who else holds this" reads by item. SQLite cannot
+  // change a CHECK in place, so the table is rebuilt with its rows (none before F86 in practice).
+  `CREATE TABLE collection_f86 (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     profile TEXT NOT NULL REFERENCES profiles(id),
+     item TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('track', 'album', 'artist')),
+     title TEXT NOT NULL,
+     artist TEXT NOT NULL,
+     album TEXT,
+     added_by TEXT NOT NULL,
+     added_at TEXT NOT NULL,
+     source TEXT NOT NULL CHECK (source IN ('request', 'add', 'import', 'favourite')),
+     UNIQUE (profile, item)
+   );
+   INSERT INTO collection_f86 SELECT id, profile, item, kind, title, artist, album, added_by, added_at, source FROM collection;
+   DROP TABLE collection;
+   ALTER TABLE collection_f86 RENAME TO collection;
+   CREATE INDEX collection_by_item ON collection (item);`,
 ];
 
 /** The database file cannot be opened, written or migrated: a read-only volume, a full disk, a bad path. */

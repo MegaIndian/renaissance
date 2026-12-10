@@ -178,6 +178,15 @@ export function jellyfinLibrary(options: {
       }
       return out;
     },
+    /**
+     * One item by its Jellyfin id, as the caller sees it (their own token: a profile can only file
+     * what it may play). `undefined` when Jellyfin does not list it for them.
+     */
+    async item(token: string, id: string): Promise<JellyfinItem | undefined> {
+      if (!options.url) return undefined;
+      const found = await items(token, { Ids: id, Limit: '1' });
+      return found.find((i) => i.Id === id);
+    },
     /** Is this song or album already on the server? Uses the hub's key: the whole library counts. */
     async find(input: {
       kind: 'track' | 'album';

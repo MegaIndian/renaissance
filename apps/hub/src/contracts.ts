@@ -3,8 +3,10 @@
  * default that keeps the one search box whole; the later lane passes its own implementation to
  * `buildApp` and changes nothing else.
  *
- * - `CollectionSink`: per-profile collections (F86, lane Q04). F61 needs one call: "this item is
- *   now this profile's", when a song is already on the server and when a request turns Ready.
+ * - `CollectionSink`: per-profile collections (F86). F61 needs one call: "this item is now this
+ *   profile's", when a song is already on the server and when a request turns Ready. F86's SQLite
+ *   store (`db/collection.ts`) is the default `buildApp` passes; this transient one stays for
+ *   callers without a database.
  * - `RequestAccess`: who may see and manage a request (F87, lane Q05). F61: the asker and the
  *   profiles watching it see it; only the asker cancels or retries. F63 adds the admin: an admin
  *   sees and manages every profile's requests (the Requests tab's "Whole house").
@@ -15,19 +17,19 @@
  */
 import type {
   CollectionItem,
+  CollectionKind,
   CollectionSource,
   MusicRequest,
   Profile,
-  RequestKind,
 } from '@renaissance/core';
 
 import type { Scored } from './fetch/rank.js';
 
 export interface NewCollectionItem {
   profile: string;
-  /** Jellyfin item id. */
+  /** Jellyfin item id (or the catalogue id of a Ready request Jellyfin has not listed yet). */
   item: string;
-  kind: RequestKind;
+  kind: CollectionKind;
   title: string;
   artist: string;
   album?: string;
@@ -41,8 +43,8 @@ export interface CollectionSink {
 }
 
 /**
- * F61's default: nothing is stored, the answer says what was added. `id` is 0, the mark of an
- * entry no collection holds; Q04's SQLite store returns real ids.
+ * Nothing is stored, the answer says what was added. `id` is 0, the mark of an entry no collection
+ * holds; the SQLite store (`db/collection.ts`) returns real ids.
  */
 export function transientCollection(now: () => Date = () => new Date()): CollectionSink {
   return {

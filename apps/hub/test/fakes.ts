@@ -12,7 +12,7 @@ import type {
 } from '../src/fetch/lidarr.js';
 import type { NavidromeClient } from '../src/fetch/navidrome.js';
 import type { SlskdClient, SlskdResponse, SlskdTransfer } from '../src/fetch/slskd.js';
-import type { JellyfinLibrary, LibraryMatch } from '../src/jellyfin/library.js';
+import type { JellyfinItem, JellyfinLibrary, LibraryMatch } from '../src/jellyfin/library.js';
 
 export const ids = {
   recording: '3f3d2a1e-5c5e-4a1a-9b1e-7f0c4a6d2b10',
@@ -357,13 +357,24 @@ export function fakeCatalogue(
 }
 
 export function fakeLibrary(
-  options: { configured?: boolean; found?: LibraryMatch; failRefresh?: boolean } = {},
+  options: {
+    configured?: boolean;
+    found?: LibraryMatch;
+    failRefresh?: boolean;
+    /** What `item(token, id)` answers, by id; the token each lookup used is recorded. */
+    items?: Record<string, JellyfinItem>;
+  } = {},
 ) {
   const refreshes: number[] = [];
   const searches: string[] = [];
+  const itemLookups: { token: string; id: string }[] = [];
   const library = {
     configured: options.configured ?? true,
     find: async () => options.found,
+    item: async (token: string, id: string) => {
+      itemLookups.push({ token, id });
+      return options.items?.[id];
+    },
     search: async (_token: string, text: string) => {
       searches.push(text);
       return { tracks: [], albums: [], artists: [] };
@@ -375,7 +386,7 @@ export function fakeLibrary(
       return true;
     },
   } as unknown as JellyfinLibrary;
-  return { library, refreshes, searches };
+  return { library, refreshes, searches, itemLookups };
 }
 
 export function fakeNavidrome(fail = false) {
