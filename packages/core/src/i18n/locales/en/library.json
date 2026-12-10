@@ -32,8 +32,6 @@
     "nothingMatches": "Nothing matches these filters",
     "refreshed": "Library refreshed",
     "noAlbum": "Single",
-    "everythingOnServer": "Everything on the server",
-    "genreTracks": "Songs in {{genre}}",
     "yearTracks": "Songs from {{year}}"
   },
   "playlist": {

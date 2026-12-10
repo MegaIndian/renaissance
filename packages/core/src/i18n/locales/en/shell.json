@@ -93,7 +93,8 @@
     "transcode": "Transcoded by the server",
     "loading": "Loading…",
     "error": "This song could not be played. Skipping to the next one is safe.",
-    "signedOut": "Sign in again to keep playing"
+    "signedOut": "Sign in again to keep playing",
+    "lyrics": "Lyrics"
   },
   "queue": {
     "addedNext": "{{title}} plays next",

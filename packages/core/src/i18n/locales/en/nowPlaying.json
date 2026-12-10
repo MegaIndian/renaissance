@@ -2,8 +2,6 @@
   "player": {
     "shuffle": "Shuffle",
     "repeat": "Repeat",
-    "lyrics": "Lyrics",
-    "lyricsLater": "Lyrics arrive in phase 6",
     "cast": "Cast",
     "castLater": "Casting arrives in phase 8",
     "unlock": "Press play to resume where you left off"
