@@ -2,13 +2,15 @@ import type { Discover, HubClient } from '@renaissance/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  DISCOVER_RETRY_MS,
   discoverStore,
   hideDiscoverSong,
   loadDiscover,
   resetDiscover,
   setDiscoverVibe,
 } from './discover';
-import { setHubForTests } from './hub';
+import { requestsStore, setHubForTests } from './hub';
+import { request } from '../test/hub';
 
 const whole: Discover = {
   seeds: ['Calling My Phone'],
@@ -21,6 +23,8 @@ const noSongs: Discover = { ...whole, songs: [] };
 const noChart: Discover = { ...whole, chart: [] };
 
 afterEach(() => {
+  vi.useRealTimers();
+  requestsStore.set(new Map());
   setHubForTests(null);
   resetDiscover();
 });
@@ -85,5 +89,41 @@ describe('Discover answers kept in the tab', () => {
     answer(whole);
     await pending;
     expect(discoverStore.get().data?.songs).toEqual([]);
+  });
+
+  it('a half answer is asked again by itself, but not once the tab went to another vibe', async () => {
+    vi.useFakeTimers();
+    const edm: Discover = { ...whole, vibe: 'edm', chart: [] };
+    const discover = vi
+      .fn()
+      .mockImplementation((input: { vibe?: string }) =>
+        Promise.resolve(input.vibe === 'edm' ? edm : noSongs),
+      );
+    setHubForTests({ discover } as unknown as HubClient);
+    requestsStore.set(
+      new Map([['r1', request({ title: 'Calling My Phone', artist: 'Lil Tjay' })]]),
+    );
+    await loadDiscover();
+    expect(discoverStore.get().retry).toBe('asking');
+    await vi.advanceTimersByTimeAsync(DISCOVER_RETRY_MS[0]);
+    expect(discover).toHaveBeenCalledTimes(2);
+    await setDiscoverVibe('edm');
+    expect(discoverStore.get()).toMatchObject({ vibe: 'edm', retry: null });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(discover).toHaveBeenCalledTimes(3);
+    expect(discover.mock.calls.every((c, i) => i < 2 || c[0].vibe === 'edm')).toBe(true);
+  });
+
+  it('a sign-out stops the tries', async () => {
+    vi.useFakeTimers();
+    const discover = vi.fn().mockResolvedValue(noSongs);
+    setHubForTests({ discover } as unknown as HubClient);
+    requestsStore.set(
+      new Map([['r1', request({ title: 'Calling My Phone', artist: 'Lil Tjay' })]]),
+    );
+    await loadDiscover();
+    resetDiscover();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(discover).toHaveBeenCalledTimes(1);
   });
 });

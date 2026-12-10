@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { discoverSeeds, resetDiscoverForTests } from '../lib/discover';
+import { DISCOVER_RETRY_MS, discoverSeeds, resetDiscoverForTests } from '../lib/discover';
 import { requestsStore, setHubForTests } from '../lib/hub';
 import { sampleStore, stopPreview } from '../lib/preview';
 import { setLanguage } from '../lib/i18n';
@@ -14,7 +14,9 @@ import { renderWithI18n } from '../test/render';
 import { Discover } from './Discover';
 
 afterEach(() => {
+  vi.useRealTimers();
   setHubForTests(null);
+  requestsStore.set(new Map());
   resetDiscoverForTests();
 });
 
@@ -238,5 +240,66 @@ describe('Discover tab (F88)', () => {
     expect(sampleStore.get().list.length).toBeGreaterThan(0);
     stopPreview();
     vi.restoreAllMocks();
+  });
+});
+
+describe('Discover answers that come back without songs like yours', () => {
+  const halfAnswer: DiscoverData = { ...answer, songs: [] };
+  /** A song asked for: something to start from, so an answer without songs like it is half. */
+  function seeded() {
+    requestsStore.set(
+      new Map([['r1', request({ title: 'Calling My Phone', artist: 'Lil Tjay' })]]),
+    );
+  }
+
+  it('shows what came, says it is finding songs like yours, and shows them when a try brings them', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    setLanguage('en');
+    const discover = vi.fn().mockResolvedValueOnce(halfAnswer).mockResolvedValue(answer);
+    setHubForTests({ discover } as unknown as HubClient);
+    seeded();
+    renderWithI18n(<Discover />);
+    expect(await screen.findByText('Finding songs like yours…')).toBeInTheDocument();
+    expect(screen.getByText('Chart Song')).toBeInTheDocument();
+    expect(screen.queryByText('RAPSTAR')).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(DISCOVER_RETRY_MS[0]);
+    const list = await screen.findByRole('region', { name: 'Songs like yours' });
+    expect(within(list).getByText('RAPSTAR')).toBeInTheDocument();
+    expect(screen.queryByText('Finding songs like yours…')).toBeNull();
+    expect(discover).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(discover).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again on coming back to the page with a half answer', async () => {
+    setLanguage('en');
+    const discover = vi.fn().mockResolvedValueOnce(halfAnswer).mockResolvedValue(answer);
+    setHubForTests({ discover } as unknown as HubClient);
+    seeded();
+    const first = renderWithI18n(<Discover />);
+    await screen.findByText('Finding songs like yours…');
+    first.unmount();
+    renderWithI18n(<Discover />);
+    expect(await screen.findByText('RAPSTAR')).toBeInTheDocument();
+    expect(discover).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops after the last try and says Songs like yours could not load', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    setLanguage('en');
+    const discover = vi.fn().mockResolvedValue(halfAnswer);
+    setHubForTests({ discover } as unknown as HubClient);
+    seeded();
+    renderWithI18n(<Discover />);
+    await screen.findByText('Finding songs like yours…');
+    for (const wait of DISCOVER_RETRY_MS) await vi.advanceTimersByTimeAsync(wait);
+    expect(
+      await screen.findByText("Songs like yours couldn't load. Refresh to try again."),
+    ).toBeInTheDocument();
+    expect(discover).toHaveBeenCalledTimes(1 + DISCOVER_RETRY_MS.length);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(discover).toHaveBeenCalledTimes(1 + DISCOVER_RETRY_MS.length);
+    expect(screen.getByText('Chart Song')).toBeInTheDocument();
   });
 });
