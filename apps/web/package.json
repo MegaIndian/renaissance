@@ -21,7 +21,7 @@
     "@renaissance/design": "workspace:*",
     "@tanstack/react-query": "~5.107.0",
     "@tanstack/react-virtual": "^3.14.26",
-    "i18next": "^27.1.5",
+    "i18next": "^27.2.11",
     "idb": "^8.0.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
