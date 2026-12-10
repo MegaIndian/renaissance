@@ -107,17 +107,17 @@ The switch is `Settings.mode` in `packages/core/src/settings.ts` (`'simple' | 'a
 root element, which tokens.css turns into the 1.25× root. The Settings screen shows it as a
 `SegmentedControl` labelled `settings.mode` with a sentence under it saying what changes. Mobile reads
 the same schema in phase 3. Phase numbers appear in the interface only in advanced mode (the mixes
-row, the lyrics and cast buttons, the download menu item, diagnostics).
+row, the lyrics and cast buttons, the download menu item).
 
-|             | Simple (default)                                                             | Advanced                                                                                                                                             |
-| ----------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Type        | 1.25× every size and spacing step                                            | 1×                                                                                                                                                   |
-| Home        | Greeting and three rows: My songs, Recently played, Made for you             | The same rows plus Recently added and Most played; the mixes row names phase 4                                                                       |
-| Navigation  | Home, Library, Requests (phone tabs or desktop sidebar)                      | Adds Search as a tab and sidebar item (the full results page behind the Ask bar's instant list)                                                      |
-| Library     | Artists, Albums, Songs, Playlists; default sort (name); one layout per kind  | Adds Album artists, Genres, Years; grid or list; sort by name, date added, year, play count, last played, random; favourites, genre and year filters |
-| Now playing | Art, title, artist, scrubber, transport, heart, queue; lyrics and cast muted | The same plus direct or transcoded, codec, bitrate and sample rate; the muted buttons say which phase brings them                                    |
-| Ask bar     | Yes, every screen                                                            | Yes, every screen                                                                                                                                    |
-| Settings    | From the avatar: mode, theme, language, quality, account, library, about     | The same plus the diagnostics line (phase 9)                                                                                                         |
+|             | Simple (default)                                                                                                                  | Advanced                                                                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Type        | 1.25× every size and spacing step                                                                                                 | 1×                                                                                                                                                   |
+| Home        | Greeting and three rows: My songs, Recently played, Made for you                                                                  | The same rows plus Recently added and Most played; the mixes row names phase 4                                                                       |
+| Navigation  | Home, Library, Requests (phone tabs or desktop sidebar)                                                                           | Adds Search as a tab and sidebar item (the full results page behind the Ask bar's instant list)                                                      |
+| Library     | Artists, Albums, Songs, Playlists; default sort (name); one layout per kind                                                       | Adds Album artists, Genres, Years; grid or list; sort by name, date added, year, play count, last played, random; favourites, genre and year filters |
+| Now playing | Art, title, artist, scrubber, transport, heart, queue; lyrics and cast muted                                                      | The same plus direct or transcoded, codec, bitrate and sample rate; the muted buttons say which phase brings them                                    |
+| Ask bar     | Yes, every screen                                                                                                                 | Yes, every screen                                                                                                                                    |
+| Settings    | From the avatar, one card each: appearance, playback, audio, downloads, network, server, library, diagnostics (export log), about | The same; rows not built yet are switched off and say Coming later in both modes                                                                     |
 
 ### Playback and lists (phase 1)
 
