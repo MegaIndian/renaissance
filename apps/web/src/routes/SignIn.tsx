@@ -35,7 +35,8 @@ export function SignIn() {
   // Adding an account (F3), or signing a saved one in again with its address and name filled in.
   const [params] = useSearchParams();
   const adding = params.get('add') === '1';
-  const prefill = (useLocation().state ?? null) as { server?: unknown; userName?: unknown } | null;
+  const location = useLocation();
+  const prefill = (location.state ?? null) as { server?: unknown; userName?: unknown } | null;
   const { t: ta } = useTranslation(NS, { bindI18nStore: 'added' });
   const [address, setAddress] = useState(
     typeof prefill?.server === 'string' ? prefill.server : lastServer,
@@ -53,6 +54,15 @@ export function SignIn() {
   const [quick, setQuick] = useState<{ server: Server; code: string; secret: string } | null>(null);
   const [quickError, setQuickError] = useState<string | null>(null);
   const alive = useRef(true);
+
+  // Picked from the switcher while this screen is already open: the fields follow the new pick
+  // (state adjusted while rendering, React's pattern for a value derived from a changed input).
+  const [seenKey, setSeenKey] = useState(location.key);
+  if (seenKey !== location.key) {
+    setSeenKey(location.key);
+    if (typeof prefill?.server === 'string') setAddress(prefill.server);
+    if (typeof prefill?.userName === 'string') setUserName(prefill.userName);
+  }
 
   useEffect(() => {
     alive.current = true;

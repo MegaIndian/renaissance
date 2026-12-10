@@ -41,14 +41,22 @@ import { forgetQueue, getPlayer, savePosition, saveWasPlaying } from './player';
 import { adopt, broadcastSignedOut, createAdapter, sessionStore, signOut } from './session';
 import { settingsStore, updateSettings } from './settings';
 import { toast } from './toast';
-import { readRecord, writeRecord } from './vault';
+import { readRecord, saveSession, writeRecord } from './vault';
 
 /** The vault record of the saved accounts, beside the session's and kept the same way (ADR 0008). */
 const RECORD = 'accounts';
 
-/** The stored list; `undefined` when none was ever saved (the first run after the update). */
+/**
+ * The stored list; `undefined` when none was ever saved (the first run after the update). Where the
+ * browser refuses storage, the list in memory: the accounts then last as long as the page.
+ */
 async function loadAccountsRecord(): Promise<unknown> {
-  return (await readRecord(RECORD, (value) => value))?.value;
+  try {
+    return (await readRecord(RECORD, (value) => value))?.value;
+  } catch (error) {
+    debug('accounts read failed', error);
+    return accountsStore.get();
+  }
 }
 
 function saveAccountsRecord(list: AccountList): Promise<unknown> {
@@ -172,39 +180,53 @@ function restored(): Promise<void> {
  * session: a sign-in adds or refreshes an entry, a sign-out or a revoked token drops its token.
  */
 export function startAccounts(): Promise<void> {
-  started ??= restored().then(async () => {
-    const state = sessionStore.get();
-    const active = state.status === 'signedIn' ? state.session : null;
-    let migrated = false;
-    const reconciled = writing.then(async () => {
-      const raw = await loadAccountsRecord();
-      const result = reconcileAccounts(raw ?? null, active, Date.now());
-      migrated = result.migrated;
-      accountsStore.set(result.list);
-      await saveAccountsRecord(result.list).catch(swallow('accounts save failed'));
-    });
-    writing = reconciled.catch(() => undefined);
-    await reconciled;
-    if (active) {
-      const id = accountId(active);
-      if (migrated) {
-        // The volume this browser remembered (the player put it on when it was made) and today's
-        // quality become this entry's own.
-        activeId = id;
+  started ??= restored()
+    .then(async () => {
+      const state = sessionStore.get();
+      const active = state.status === 'signedIn' ? state.session : null;
+      // Followed from here on: a change while the vault is read below queues its write behind it.
+      follow(active);
+      let migrated = false;
+      const reconciled = writing.then(async () => {
+        const raw = await loadAccountsRecord();
+        const result = reconcileAccounts(raw ?? null, active, Date.now());
+        migrated = result.migrated;
+        accountsStore.set(result.list);
+        await saveAccountsRecord(result.list).catch(swallow('accounts save failed'));
+      });
+      writing = reconciled.catch(() => undefined);
+      await reconciled;
+      if (active && sessionStore.get().session === active) {
+        const id = accountId(active);
+        if (migrated) {
+          // The volume this browser remembered (the player put it on when it was made) and today's
+          // quality become this entry's own.
+          activeId = id;
+          keepPrefs();
+        } else applyPrefs(id);
+      }
+      settingsStore.subscribe(keepPrefs);
+      let lastVolume = currentVolume();
+      getPlayer().subscribe((snapshot) => {
+        if (snapshot.queue.items.length) {
+          const userId = sessionStore.get().session?.userId;
+          if (userId) lastPlace = { userId, position: snapshot.position };
+        }
+        if (snapshot.volume === lastVolume) return;
+        lastVolume = snapshot.volume;
         keepPrefs();
-      } else applyPrefs(id);
-    }
-    follow(active);
-    settingsStore.subscribe(keepPrefs);
-    let lastVolume = currentVolume();
-    getPlayer().subscribe((snapshot) => {
-      if (snapshot.volume === lastVolume) return;
-      lastVolume = snapshot.volume;
-      keepPrefs();
+      });
+    })
+    .catch((error: unknown) => {
+      // Tried again by the next screen that shows accounts.
+      started = null;
+      debug('accounts start failed', error);
     });
-  });
   return started;
 }
+
+/** Where the song of the account in use last was, for an account signed in over it. */
+let lastPlace: { userId: string; position: number } | null = null;
 
 function follow(initial: Session | null): void {
   let last = initial;
@@ -215,15 +237,31 @@ function follow(initial: Session | null): void {
     last = session;
     if (session) {
       const id = accountId(session);
-      // Another account signed in over this one: when it comes back, its song waits for Play.
-      if (before) saveWasPlaying(before.userId, false);
+      if (before && before.userId !== session.userId) {
+        // Another account signed in over this one: when it comes back, its song waits for Play at
+        // the place it had (the shell cleared the player before this heard of the change).
+        saveWasPlaying(before.userId, false);
+        if (lastPlace?.userId === before.userId) savePosition(before.userId, lastPlace.position);
+      }
       void update((list) => upsertAccount(list, session, Date.now()));
       if (activeId !== id) applyPrefs(id);
     } else {
       activeId = null;
-      if (before) void update((list) => signOutAccount(list, accountId(before)));
+      if (before)
+        void update((list) => signOutAccount(list, accountId(before))).then(keepActiveSession);
     }
   });
+}
+
+/**
+ * The vault holds one session record and a sign-out clears it. When another tab had switched this
+ * browser to another account meanwhile, the list still names that one active: its record is
+ * written back, so the other tab does not come up signed out on its next load.
+ */
+function keepActiveSession(list: AccountList): void {
+  const active = findAccount(list, list.active);
+  const session = active ? accountSession(active) : null;
+  if (session) void saveSession(session).catch(swallow('vault save failed'));
 }
 
 function label(account: Pick<SavedAccount, 'userName' | 'server'>): {
@@ -282,9 +320,17 @@ export async function switchAccount(
   return true;
 }
 
-/** Delete what this browser keeps for an entry: its library copy, queue and session mood. */
+/**
+ * Delete what this browser keeps for an entry: its library copy, queue and session mood. The queue
+ * and mood are the Jellyfin user's, so they stay while another entry (the same server under another
+ * address) still has that user.
+ */
 function forgetLocalData(account: SavedAccount): void {
   void deleteLibrary({ ...account, token: account.token ?? '' });
+  const shared = accountsStore
+    .get()
+    .accounts.some((a) => a.userId === account.userId && accountId(a) !== accountId(account));
+  if (shared) return;
   forgetQueue(account.userId);
   try {
     // The session mood's state (`mood.ts`) for this user.

@@ -172,5 +172,28 @@ describe('several servers and accounts (F3)', () => {
     expect(accountsStore.get().accounts.map((a) => a.userId)).toEqual(['u-mom']);
     expect(loadPrefs(accountId(home))).toEqual({});
     expect(toastStore.get()?.message).toBe('Removed Sahil on music.home from this browser');
+
+    // The same server and user under a second address is a second entry; switching between the
+    // two keeps the user's queue instead of saving the cleared player over it.
+    const familyAtHome: Session = {
+      ...family,
+      server: {
+        id: '192.168.1.9:8096',
+        kind: 'jellyfin',
+        name: '192.168.1.9',
+        url: 'http://192.168.1.9:8096',
+      },
+      token: 'tok-lan',
+    };
+    await seedLibrary(familyAtHome, [familySong]);
+    expect(getPlayer().snapshot.queue.items.map((t) => t.id)).toEqual(['f1']);
+    await adopt(familyAtHome.server, familyAtHome);
+    await until(() => accountsStore.get().accounts.length === 2);
+    await until(() => getPlayer().snapshot.queue.items[0]?.id === 'f1');
+    expect(loadQueue('u-mom', () => familySong)?.queue.items.map((t) => t.id)).toEqual(['f1']);
+    // Removing one address keeps the queue the other still uses.
+    expect(await switchAccount(accountId(family))).toBe(true);
+    await removeSavedAccount(accountId(familyAtHome));
+    expect(localStorage.getItem('renaissance.queue.u-mom')).not.toBeNull();
   });
 });

@@ -24,7 +24,9 @@ grow the shell by more than a few hundred bytes.
    mobile-data quality, the network override, the volume; nothing secret), and the saved queue,
    position and play state, which stay keyed by the Jellyfin user id: Jellyfin makes that a random
    GUID per server, so it is already unique per entry, and keeping the key means an upgrade keeps
-   the queue without a move. Mode, theme, language and album-aware shuffle stay per browser.
+   the queue without a move. Two entries for the same user (one server saved under two addresses)
+   share that queue, and switching between them keeps it: the player's saver follows the session
+   object, not the user id. Mode, theme, language and album-aware shuffle stay per browser.
 3. **Where the tokens live.** The list is a second record (`accounts`) in the same vault as the
    session, written the same way: AES-GCM under the non-extractable key on a secure origin, plain
    only where ADR 0008 already says so. No new store holds a token.
@@ -33,7 +35,7 @@ grow the shell by more than a few hundred bytes.
    switching, the switcher's menu, the Servers section and the strings) is a lazy chunk, started
    by the switcher once signed in, by the sign-in screen, or by Settings. The shell adds the lazy
    switcher mount, a generic vault record read and write, and the player stop on any change of
-   session: 0.4 kB.
+   session: 0.4 kB, which leaves the shell a few bytes under its 218 kB budget.
 5. **Migration.** The first time the chunk runs and finds no list, the one session becomes the
    first entry, active, and today's quality and volume are stored as that entry's own. Later runs
    only repair a list that missed a sign-in.
@@ -44,7 +46,10 @@ grow the shell by more than a few hundred bytes.
    Undo switches back and plays on from the same place. No page reload.
 7. **Sign out this account** ends the token on its server and deletes the entry's library copy and
    queue (F86, as before) but keeps the entry to sign in again with the address and name filled
-   in. **Remove** does that and forgets the entry and its settings.
+   in. **Remove** does that and forgets the entry and its settings. Neither has an Undo (the
+   token is ended on the server); Remove asks once more instead. A token the server revoked while
+   the app was closed signs its entry out the same way, so the sign-in screen never offers it as
+   one tap.
 8. **Strings** are an i18n namespace of their own (`accounts`), English bundled with the chunk and
    Gujarati fetched with it, so the shell's catalog does not grow.
 

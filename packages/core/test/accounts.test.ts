@@ -142,6 +142,15 @@ describe('migration from the single session', () => {
     });
   });
 
+  it('signs out the active entry when the app comes back without its session (token revoked)', () => {
+    const list = upsertAccount(upsertAccount(emptyAccountList, family, 1), home, 2);
+    const { list: after, migrated } = reconcileAccounts(list, null, 3);
+    expect(migrated).toBe(false);
+    expect(after.active).toBeNull();
+    expect(after.accounts.find((a) => a.userId === 'u-sahil')?.token).toBeUndefined();
+    expect(after.accounts.find((a) => a.userId === 'u-mom')?.token).toBe('t2');
+  });
+
   it('repairs a list that missed a sign-in or a new token, without dropping the others', () => {
     const list = upsertAccount(emptyAccountList, home, 1);
     const repaired = reconcileAccounts(list, family, 5);
@@ -171,6 +180,8 @@ describe('settings kept per server', () => {
       volume: 0.4,
     });
     expect(prefsFrom(settings, 3).volume).toBe(1);
+    // A muted entry comes back just audible: a phone has no slider to raise it.
+    expect(applyAccountPrefs(defaultSettings, { volume: 0 }).volume).toBe(0.05);
     const other = applyAccountPrefs({ ...defaultSettings, mode: 'advanced' }, prefs);
     expect(other.settings).toEqual({ ...settings });
     expect(other.volume).toBe(0.4);

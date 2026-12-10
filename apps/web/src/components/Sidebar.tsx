@@ -75,11 +75,10 @@ export function Sidebar() {
       <div className="mt-auto flex flex-col gap-3 px-2 pt-4">
         {/* Simple mode keeps Language in Settings and on the sign-in screen (DESIGN.md), as the phone header does. */}
         {!signedIn || mode === 'advanced' ? <LanguageSwitch /> : null}
-        {signedIn ? (
-          <Suspense fallback={null}>
-            <AccountSwitcher />
-          </Suspense>
-        ) : null}
+        {/* Renders nothing until signed in with a second account saved. */}
+        <Suspense fallback={null}>
+          <AccountSwitcher />
+        </Suspense>
         <NavLink
           to={signedIn ? '/settings' : '/sign-in'}
           className={({ isActive }) =>

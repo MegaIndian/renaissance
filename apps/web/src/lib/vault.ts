@@ -134,7 +134,7 @@ export function saveSession(session: Session): Promise<VaultMode> {
 
 /** The stored session, or null when there is none or it cannot be read (then it is cleared). */
 export async function loadSession(): Promise<{ session: Session; mode: VaultMode } | null> {
-  const record = await readRecord(SESSION_ID, (value) => StoredSession.parse(value));
+  const record = await readRecord(SESSION_ID, StoredSession.parse);
   return record && { session: record.value, mode: record.mode };
 }
 

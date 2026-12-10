@@ -165,7 +165,10 @@ export function reconcileAccounts(
 ): { list: AccountList; migrated: boolean } {
   const migrated = stored === null || stored === undefined;
   const list = parseAccountList(stored);
-  if (!active) return { list, migrated: false };
+  // No session but an active entry: its session was lost while the app was closed (the server
+  // revoked the token), so the entry is signed out and offered for sign-in, not as one tap.
+  if (!active)
+    return { list: list.active ? signOutAccount(list, list.active) : list, migrated: false };
   const id = accountId(active);
   const current = findAccount(list, id);
   if (current?.token === active.token && list.active === id) return { list, migrated: false };
@@ -186,6 +189,12 @@ export type AccountPrefs = z.infer<typeof AccountPrefs>;
 
 /** The volume an entry with none saved starts at. */
 export const DEFAULT_VOLUME = 1;
+
+/**
+ * A saved volume comes back at least this loud: a phone or narrow window has no volume slider, so a
+ * muted level carried into one would leave songs silent with no way to raise them in the app.
+ */
+export const MIN_RESTORED_VOLUME = 0.05;
 
 /** Stored prefs, field by field: a bad field is dropped and the others kept. */
 export function parseAccountPrefs(raw: unknown): AccountPrefs {
@@ -224,6 +233,6 @@ export function applyAccountPrefs(
       cellularQuality: prefs.cellularQuality ?? defaultSettings.cellularQuality,
       network: prefs.network ?? defaultSettings.network,
     },
-    volume: prefs.volume ?? DEFAULT_VOLUME,
+    volume: Math.max(prefs.volume ?? DEFAULT_VOLUME, MIN_RESTORED_VOLUME),
   };
 }

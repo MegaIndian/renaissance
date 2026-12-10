@@ -78,11 +78,9 @@ export function Root({ children }: { children?: ReactNode }) {
               {t('app.name')}
             </span>
             {!signedIn || mode === 'advanced' ? <LanguageSwitch /> : null}
-            {signedIn ? (
-              <Suspense fallback={null}>
-                <AccountSwitcher compact />
-              </Suspense>
-            ) : null}
+            <Suspense fallback={null}>
+              <AccountSwitcher compact />
+            </Suspense>
             <NavLink
               to={signedIn ? '/settings' : '/sign-in'}
               aria-label={signedIn ? t('nav.settings') : t('signIn.submit')}
