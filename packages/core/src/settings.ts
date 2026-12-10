@@ -30,6 +30,8 @@ export const Settings = z.object({
   /** Override the detected network class; `auto` trusts the platform. */
   network: z.enum(['auto', 'wifi', 'cellular']).default('auto'),
   albumAwareShuffle: z.boolean().default(false),
+  /** Keep the volume for the next visit; off, every visit starts at full volume. */
+  rememberVolume: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof Settings>;
 

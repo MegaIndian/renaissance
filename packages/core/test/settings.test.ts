@@ -9,7 +9,7 @@ import {
 import { createStore } from '../src/store';
 
 describe('settings', () => {
-  it('defaults to simple mode, the system theme, lossless on Wi-Fi and high on cellular', () => {
+  it('defaults to simple mode, the system theme, lossless on Wi-Fi, high on cellular, volume remembered', () => {
     expect(defaultSettings).toEqual({
       mode: 'simple',
       theme: 'system',
@@ -17,6 +17,15 @@ describe('settings', () => {
       cellularQuality: 'high',
       network: 'auto',
       albumAwareShuffle: false,
+      rememberVolume: true,
+    });
+  });
+
+  it('keeps the remembered-volume switch and drops a value that is not a boolean', () => {
+    expect(parseSettings({ rememberVolume: false }).rememberVolume).toBe(false);
+    expect(parseSettings({ rememberVolume: 'no', mode: 'advanced' })).toEqual({
+      ...defaultSettings,
+      mode: 'advanced',
     });
   });
 
