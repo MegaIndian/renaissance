@@ -115,6 +115,10 @@ export default defineConfig({
   build: {
     sourcemap: false,
     rollupOptions: {
+      // A Zod schema nothing reads is dropped: the calls build values and change nothing else, and
+      // without the hint the bundler keeps every schema core defines. About 0.3 kB off the shell,
+      // which makes room for the Spotify import's route (F58).
+      treeshake: { manualPureFunctions: ['z'] },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) {
