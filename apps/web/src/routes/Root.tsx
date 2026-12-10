@@ -8,7 +8,7 @@ import { Icon } from '../components/Icon';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { NowPlayingBar } from '../components/NowPlayingBar';
 import { ScrollContainerContext } from '../components/ScrollContainer';
-import { Sidebar } from '../components/Sidebar';
+import { AccountSwitcher, Sidebar } from '../components/Sidebar';
 import { TabBar } from '../components/TabBar';
 import { Toast } from '../components/Toast';
 import { focusRing } from '../components/focus';
@@ -78,6 +78,11 @@ export function Root({ children }: { children?: ReactNode }) {
               {t('app.name')}
             </span>
             {!signedIn || mode === 'advanced' ? <LanguageSwitch /> : null}
+            {signedIn ? (
+              <Suspense fallback={null}>
+                <AccountSwitcher compact />
+              </Suspense>
+            ) : null}
             <NavLink
               to={signedIn ? '/settings' : '/sign-in'}
               aria-label={signedIn ? t('nav.settings') : t('signIn.submit')}

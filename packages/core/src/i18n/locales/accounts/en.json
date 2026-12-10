@@ -1,0 +1,37 @@
+{
+  "switcher": {
+    "label": "Switch account, now {{name}} on {{server}}",
+    "add": "Add an account",
+    "manage": "Servers and accounts",
+    "item": "{{name}} on {{server}}",
+    "signedOut": "{{name}} on {{server}}, signed out"
+  },
+  "servers": {
+    "title": "Servers and accounts",
+    "intro": "Each account keeps its own library, queue, volume and streaming quality in this browser. Signing in to another server or user adds it here; the one in use stays saved.",
+    "inUse": "In use",
+    "signedOut": "Signed out",
+    "switch": "Switch",
+    "signIn": "Sign in",
+    "signOut": "Sign out this account",
+    "remove": "Remove",
+    "add": "Add an account",
+    "removeHelp": "Sign out ends the token on the server and keeps the account here to sign in again. Remove also forgets the account and deletes its library copy and saved queue from this browser.",
+    "actions": "Actions for {{name}} on {{server}}",
+    "removeConfirm": "Remove {{name}} on {{server}} from this browser?",
+    "cancel": "Cancel"
+  },
+  "toast": {
+    "switched": "Now on {{name}} ({{server}})",
+    "switchedStopped": "Now on {{name}} ({{server}}). The song stopped.",
+    "signedOut": "Signed out {{name}} on {{server}}",
+    "removed": "Removed {{name}} on {{server}} from this browser",
+    "failed": "Could not switch to {{name}}. Try again."
+  },
+  "signIn": {
+    "addTitle": "Add an account",
+    "addHelp": "The account in use stays saved. Switch back from the sidebar or from Servers and accounts in Settings.",
+    "saved": "Saved accounts",
+    "continueAs": "Continue as {{name}} on {{server}}"
+  }
+}

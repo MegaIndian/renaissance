@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { NavLink } from 'react-router';
 import { useTranslation } from 'react-i18next';
 
@@ -12,6 +13,11 @@ const item = (active: boolean) =>
   `flex min-h-6 items-center gap-2 rounded-sm px-2 py-1.5 ${focusRing} ${
     active ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
   }`;
+
+/** The account switcher (F3) is its own chunk; it shows once a second account is saved. */
+export const AccountSwitcher = lazy(() =>
+  import('./AccountSwitcher').then((m) => ({ default: m.AccountSwitcher })),
+);
 
 /** Desktop navigation (768 px and up). The phone equivalent is TabBar. */
 export function Sidebar() {
@@ -69,6 +75,11 @@ export function Sidebar() {
       <div className="mt-auto flex flex-col gap-3 px-2 pt-4">
         {/* Simple mode keeps Language in Settings and on the sign-in screen (DESIGN.md), as the phone header does. */}
         {!signedIn || mode === 'advanced' ? <LanguageSwitch /> : null}
+        {signedIn ? (
+          <Suspense fallback={null}>
+            <AccountSwitcher />
+          </Suspense>
+        ) : null}
         <NavLink
           to={signedIn ? '/settings' : '/sign-in'}
           className={({ isActive }) =>

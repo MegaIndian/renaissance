@@ -1,7 +1,7 @@
 import type { Server } from '@renaissance/core';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 
 import {
   addressHasScheme,
@@ -16,6 +16,8 @@ import {
 } from '../lib/signin';
 import { useSession } from '../lib/queries';
 import { Button } from '../components/Button';
+import { SavedAccounts } from '../components/SavedAccounts';
+import { NS } from '../lib/accounts';
 import { focusRing } from '../components/focus';
 
 /**
@@ -30,8 +32,17 @@ export function SignIn() {
   const navigate = useNavigate();
   const session = useSession();
   const [lastServer, rememberServer] = useLastServer();
-  const [address, setAddress] = useState(lastServer);
-  const [userName, setUserName] = useState('');
+  // Adding an account (F3), or signing a saved one in again with its address and name filled in.
+  const [params] = useSearchParams();
+  const adding = params.get('add') === '1';
+  const prefill = (useLocation().state ?? null) as { server?: unknown; userName?: unknown } | null;
+  const { t: ta } = useTranslation(NS, { bindI18nStore: 'added' });
+  const [address, setAddress] = useState(
+    typeof prefill?.server === 'string' ? prefill.server : lastServer,
+  );
+  const [userName, setUserName] = useState(
+    typeof prefill?.userName === 'string' ? prefill.userName : '',
+  );
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -186,7 +197,12 @@ export function SignIn() {
 
   return (
     <div className="mx-auto flex max-w-sm flex-col gap-4">
-      <h1 className="text-heading font-semibold">{t('signIn.title')}</h1>
+      <h1 className="text-heading font-semibold">
+        {adding ? ta('signIn.addTitle') : t('signIn.title')}
+      </h1>
+      {adding && session.status === 'signedIn' ? (
+        <p className="text-caption text-muted-foreground">{ta('signIn.addHelp')}</p>
+      ) : null}
       {session.status === 'signedIn' && session.session ? (
         <p className="text-caption text-muted-foreground">
           {t('signIn.signedInAs', { name: session.session.userName })}
@@ -249,6 +265,7 @@ export function SignIn() {
           {t('signIn.quickConnect')}
         </Button>
       </form>
+      <SavedAccounts />
       <p className="text-caption text-muted-foreground">{t('signIn.perPerson')}</p>
     </div>
   );

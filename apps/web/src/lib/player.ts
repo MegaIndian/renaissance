@@ -564,7 +564,9 @@ function attachPersistence(p: Player): void {
   });
   p.subscribe((snapshot) => {
     const userId = sessionStore.get().session?.userId;
-    if (!userId || leaving) return;
+    // `userId !== lastUserId`: the session changed and the player is being cleared for the switch
+    // (F3) before this saver heard of it; the cleared queue belongs to no one.
+    if (!userId || userId !== lastUserId || leaving) return;
     if (snapshot.queue !== lastQueue) {
       // A queue change is saved at once; a reload a moment later must find it.
       lastQueue = snapshot.queue;
