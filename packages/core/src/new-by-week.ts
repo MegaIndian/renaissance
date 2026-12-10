@@ -5,9 +5,12 @@
  * that crosses a month or a year is still one week.
  */
 import type { Album, Track } from './models';
+import { sortAlbumTracks } from './sort';
 
 /** 0 is Sunday, 1 is Monday, as `Date.getDay()` counts them. */
 export type WeekStartDay = 0 | 1;
+
+const DAY = 86_400_000;
 
 /** How many weeks the page looks back over, this week included. */
 export const NEW_WEEKS = 8;
@@ -67,7 +70,8 @@ export interface NewByWeekOptions {
 
 /**
  * Albums and singles added in the last `weeks` weeks, one group per week that has any, newest week
- * first. Something stamped later than `now` (a server clock ahead of this one) counts as this week.
+ * first. Something stamped up to a day later than `now` (a server clock ahead of this one) counts
+ * as this week; a stamp further ahead is a bad clock and is left out, or it would stay new for good.
  */
 export function newByWeek(
   library: { albums: readonly Album[]; tracks: readonly Track[] },
@@ -75,10 +79,16 @@ export function newByWeek(
 ): NewWeek[] {
   const thisWeek = startOfWeek(now, weekStart);
   const starts = Array.from(
-    { length: Math.max(1, weeks) },
+    { length: Math.max(1, Math.floor(weeks) || 1) },
     (_, i) => new Date(thisWeek.getFullYear(), thisWeek.getMonth(), thisWeek.getDate() - 7 * i),
   );
   const oldest = starts[starts.length - 1]!.getTime();
+  const latest = now.getTime() + DAY;
+  /** The stamp's time when it falls inside the window, else minus infinity. */
+  const inWindow = (iso: string | undefined): number => {
+    const time = timeOf(iso);
+    return time >= oldest && time <= latest ? time : Number.NEGATIVE_INFINITY;
+  };
   const weekOf = (time: number): number => {
     const i = starts.findIndex((start) => time >= start.getTime());
     return i < 0 ? starts.length - 1 : i;
@@ -93,7 +103,7 @@ export function newByWeek(
   for (const track of library.tracks) {
     if (track.albumId)
       songsPerAlbum.set(track.albumId, (songsPerAlbum.get(track.albumId) ?? 0) + 1);
-    const time = timeOf(track.dateAdded);
+    const time = inWindow(track.dateAdded);
     if (time < oldest) continue;
     if (track.albumId && albumsById.has(track.albumId)) {
       const seen = freshSongs.get(track.albumId);
@@ -110,8 +120,8 @@ export function newByWeek(
   for (const album of library.albums) {
     // An album sits in the week of its latest arrival: itself, or a song added to it later.
     const fresh = freshSongs.get(album.id);
-    const albumTime = timeOf(album.dateAdded);
-    const songTime = timeOf(fresh?.dateAdded);
+    const albumTime = inWindow(album.dateAdded);
+    const songTime = inWindow(fresh?.dateAdded);
     const time = Math.max(albumTime, songTime);
     if (time < oldest) continue;
     const trackCount = album.trackCount ?? songsPerAlbum.get(album.id) ?? 0;
@@ -175,12 +185,7 @@ export function newThisWeek(groups: readonly NewWeek[]): NewEntry[] {
 /** Every song behind an entry, in disc and track order, from the songs the caller has. */
 export function entryTracks(entry: NewEntry, tracks: readonly Track[]): Track[] {
   if (entry.kind === 'track') return [entry.track];
-  return tracks
-    .filter((x) => x.albumId === entry.album.id)
-    .sort(
-      (a, b) =>
-        (a.discNumber ?? 1) - (b.discNumber ?? 1) || (a.trackNumber ?? 0) - (b.trackNumber ?? 0),
-    );
+  return sortAlbumTracks(tracks.filter((x) => x.albumId === entry.album.id));
 }
 
 function timeOf(iso: string | undefined): number {

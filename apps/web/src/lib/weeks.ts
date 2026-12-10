@@ -13,10 +13,13 @@ export function browserWeekStart(locale: string = browserLocale()): WeekStartDay
 
 /**
  * The locale dates are written in: the browser's own when it speaks the app's language (so an
- * American reads "Nov 24" and a Briton "24 Nov"), the app's language otherwise.
+ * American reads "Nov 24" and a Briton "24 Nov"). Otherwise English follows the browser's week:
+ * American order with a Sunday week, day-first everywhere else. Other languages use their own.
  */
 export function dateLocale(language: string, locale: string = browserLocale()): string {
-  return locale.split('-')[0] === language ? locale : language;
+  if (locale.split('-')[0] === language) return locale;
+  if (language === 'en') return weekStartDay(locale) === 0 ? 'en-US' : 'en-GB';
+  return language;
 }
 
 /** "This week", "Last week", or "Week of 24 Nov" (with the year when it is not this year's). */

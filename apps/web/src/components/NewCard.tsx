@@ -1,10 +1,15 @@
 import { entryTracks } from '@renaissance/core';
 import type { NewEntry, Track } from '@renaissance/core';
+import { useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { addToQueue, playNow } from '../lib/actions';
 import { libraryStore } from '../lib/library';
+import { swallow } from '../lib/log';
+import { queryKeys } from '../lib/queries';
 import { titleOf } from '../lib/names';
 import { sessionStore } from '../lib/session';
 import { toast } from '../lib/toast';
@@ -14,20 +19,30 @@ import { Icon } from './Icon';
 
 /**
  * Every song behind a card, read when tapped so it is never stale: the cache first, the server when
- * the cache holds the album but not yet its songs (a first sync still paging them in).
+ * the cache holds the album but not yet its songs (a first sync still paging them in), through the
+ * album page's query so a second tap or the album page reuses the answer.
  */
-async function songsOf(entry: NewEntry): Promise<Track[]> {
+async function songsOf(entry: NewEntry, client: QueryClient): Promise<Track[]> {
   const cached = entryTracks(entry, libraryStore.get().snapshot.tracks);
   if (cached.length || entry.kind === 'track') return cached;
   const { adapter, session } = sessionStore.get();
   if (!adapter || !session) return [];
-  return adapter
-    .library(session)
-    .albumTracks(entry.album.id)
-    .catch(() => []);
+  const id = entry.album.id;
+  return client
+    .fetchQuery({
+      queryKey: queryKeys.albumTracks(id),
+      queryFn: () => adapter.library(session).albumTracks(id),
+    })
+    .catch((error: unknown) => {
+      swallow('new card album tracks')(error);
+      return [];
+    });
 }
 
-const iconButton = `inline-flex size-6 items-center justify-center rounded-sm border border-border bg-secondary text-secondary-foreground hover:bg-muted ${focusRing}`;
+/** The latest tap on any card: a slow server answer to an older tap never replaces a newer queue. */
+let lastTap = 0;
+
+const iconButton = `inline-flex size-6 items-center justify-center rounded-sm border border-border bg-secondary text-secondary-foreground hover:bg-muted disabled:cursor-wait disabled:text-muted-foreground ${focusRing}`;
 
 /**
  * One album or single on the New in your library page and the Home row (F46): art and title open
@@ -46,11 +61,19 @@ export function NewCard({ entry }: { entry: NewEntry }) {
         ? t('library.tracksCount', { count: entry.trackCount })
         : null;
   const albumId = entry.kind === 'album' ? entry.album.id : entry.track.albumId;
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
   // Nothing to send (the server is down too) says so rather than emptying the queue.
-  const withSongs = (act: (songs: Track[]) => void) => () =>
-    void songsOf(entry).then((songs) =>
-      songs.length ? act(songs) : toast(t('error.failed'), { tone: 'danger' }),
-    );
+  const withSongs = (act: (songs: Track[]) => void) => () => {
+    const tap = ++lastTap;
+    setBusy(true);
+    void songsOf(entry, client).then((songs) => {
+      setBusy(false);
+      if (tap !== lastTap) return;
+      if (songs.length) act(songs);
+      else toast(t('error.failed'), { tone: 'danger' });
+    });
+  };
   const body = (
     <>
       <Artwork imageId={item.imageId} label={title} index={colorIndex(item.id)} />
@@ -79,6 +102,7 @@ export function NewCard({ entry }: { entry: NewEntry }) {
           type="button"
           className={iconButton}
           aria-label={t('actions.play', { title })}
+          disabled={busy}
           onClick={withSongs((songs) => playNow(songs, 0))}
         >
           <Icon name="play" className="size-3.5" />
@@ -87,6 +111,7 @@ export function NewCard({ entry }: { entry: NewEntry }) {
           type="button"
           className={iconButton}
           aria-label={t('newInLibrary.addToQueue', { title })}
+          disabled={busy}
           onClick={withSongs((songs) => addToQueue(songs, t))}
         >
           <Icon name="queue" className="size-3.5" />

@@ -1,4 +1,4 @@
-import { newByWeek, newThisWeek, startOfWeek } from '@renaissance/core';
+import { newByWeek, newThisWeek } from '@renaissance/core';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,17 +17,16 @@ export function NewThisWeekRow({ now, locale }: { now: Date; locale?: string | u
   const { t } = useTranslation();
   const mode = useMode();
   const { snapshot, ready } = useLibrary();
-  // Only this week is read, from its first day, so the row is worked out again when the week turns
-  // or the cache changes, not on every render.
+  // Only this week is read, and the clock to the minute, so the row is worked out again when the
+  // minute turns or the cache changes, not on every render.
   const weekStart = browserWeekStart(locale);
-  const weekBegan = startOfWeek(now, weekStart).getTime();
+  const minute = Math.floor(now.getTime() / 60_000);
   const entries = useMemo(
     () =>
-      newThisWeek(newByWeek(snapshot, { now: new Date(weekBegan), weekStart, weeks: 1 })).slice(
-        0,
-        12,
-      ),
-    [snapshot, weekBegan, weekStart],
+      newThisWeek(
+        newByWeek(snapshot, { now: new Date(minute * 60_000), weekStart, weeks: 1 }),
+      ).slice(0, 12),
+    [snapshot, minute, weekStart],
   );
   if (mode !== 'advanced' && !entries.length) return null;
   return (

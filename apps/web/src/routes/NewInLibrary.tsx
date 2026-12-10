@@ -1,12 +1,20 @@
 import { NEW_WEEKS, newByWeek } from '@renaissance/core';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
 import { useLibrary, useSession } from '../lib/queries';
 import { browserLocale, browserWeekStart, weekHeading } from '../lib/weeks';
 import { EmptyState } from '../components/EmptyState';
 import { NewCard } from '../components/NewCard';
 import { SignedOut } from '../components/SignedOut';
+import { focusRing } from '../components/focus';
+
+/**
+ * Cards per week. A library imported or rebuilt inside the window makes every album new at once;
+ * past this many, the week links to the whole library by date added instead of drawing them all.
+ */
+export const WEEK_CARDS = 48;
 
 /**
  * New in your library (F46): albums and singles added in the last eight weeks, one heading per
@@ -45,9 +53,19 @@ export function NewInLibrary({
         const heading = weekHeading(week, t, i18n.language, now, locale);
         return (
           <section key={week.start.getTime()} className="flex flex-col gap-2" aria-label={heading}>
-            <h2 className="text-title font-semibold">{heading}</h2>
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="text-title font-semibold">{heading}</h2>
+              {week.entries.length > WEEK_CARDS ? (
+                <Link
+                  to="/library?section=albums&sort=dateAdded"
+                  className={`inline-flex min-h-6 items-center rounded-sm px-2 text-caption text-muted-foreground hover:text-foreground ${focusRing}`}
+                >
+                  {t('newInLibrary.seeAll')}
+                </Link>
+              ) : null}
+            </div>
             <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-              {week.entries.map((entry) => (
+              {week.entries.slice(0, WEEK_CARDS).map((entry) => (
                 <li key={`${entry.kind}:${entry.id}`} className="min-w-0">
                   <NewCard entry={entry} />
                 </li>

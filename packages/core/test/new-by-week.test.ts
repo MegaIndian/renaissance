@@ -185,12 +185,31 @@ describe('newByWeek', () => {
     expect(newThisWeek([])).toEqual([]);
   });
 
-  it('counts an item stamped after now as this week', () => {
+  it('counts an item stamped up to a day after now as this week, and leaves out a bad clock', () => {
     const groups = newByWeek(
-      { albums: [album('ahead', at(2026, 12, 15))], tracks: [] },
+      {
+        albums: [
+          album('ahead', new Date(now.getTime() + 6 * 3_600_000).toISOString()),
+          album('bad', at(2099, 1, 1)),
+        ],
+        tracks: [track('bad-song', at(2099, 1, 1))],
+      },
       { now, weekStart: 1 },
     );
-    expect(groups[0]!.label).toBe('thisWeek');
+    expect(groups.map((g) => [g.label, g.entries.map((e) => e.id)])).toEqual([
+      ['thisWeek', ['ahead']],
+    ]);
+  });
+
+  it('gives no this-week entries when the newest group is an older week, and survives a bad week count', () => {
+    const groups = newByWeek({ albums: [album('last', at(2026, 12, 2))], tracks: [] }, { now });
+    expect(groups[0]!.label).toBe('lastWeek');
+    expect(newThisWeek(groups)).toEqual([]);
+    const one = newByWeek(
+      { albums: [album('wed', at(2026, 12, 9)), album('last', at(2026, 12, 2))], tracks: [] },
+      { now, weeks: Number.NaN },
+    );
+    expect(one.map((g) => g.entries.map((e) => e.id))).toEqual([['wed']]);
   });
 
   it('says how many songs, from the album or from the cached songs, and marks a one-song album a single', () => {
@@ -307,19 +326,28 @@ describe('newByWeek', () => {
       track('a2', undefined, { albumId: 'x', trackNumber: 2 }),
       track('a1', undefined, { albumId: 'x', trackNumber: 1 }),
       track('other', undefined, { albumId: 'y' }),
+      track('zz', undefined, { albumId: 'x', title: 'Z untracked' }),
+      track('aa', undefined, { albumId: 'x', title: 'A untracked' }),
     ];
     const [group] = newByWeek(
       { albums: [album('x', at(2026, 12, 8))], tracks },
       { now, weekStart: 1 },
     );
-    expect(entryTracks(group!.entries[0]!, tracks).map((x) => x.id)).toEqual(['a1', 'a2', 'b']);
+    expect(entryTracks(group!.entries[0]!, tracks).map((x) => x.id)).toEqual([
+      'aa',
+      'zz',
+      'a1',
+      'a2',
+      'b',
+    ]);
     const single = track('s', at(2026, 12, 8));
     const [loose] = newByWeek({ albums: [], tracks: [single] }, { now });
     expect(entryTracks(loose!.entries[0]!, tracks)).toEqual([single]);
   });
 
   it('defaults to now, a Monday week and eight weeks', () => {
-    const recent = new Date(Date.now() - 60_000).toISOString();
+    // Stamped as the test runs: always this week, whatever minute of the week that is.
+    const recent = new Date().toISOString();
     const groups = newByWeek({ albums: [album('now', recent)], tracks: [] });
     expect(groups[0]!.label).toBe('thisWeek');
   });

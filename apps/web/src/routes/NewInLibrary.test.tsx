@@ -13,7 +13,7 @@ import { dateLocale, weekHeading } from '../lib/weeks';
 import { artists, playlists, signInFake, track } from '../test/fakes';
 import { renderApp, renderWithI18n } from '../test/render';
 import { Home } from './Home';
-import { NewInLibrary } from './NewInLibrary';
+import { NewInLibrary, WEEK_CARDS } from './NewInLibrary';
 
 /** Thursday 10 December 2026, evening. */
 const now = new Date(2026, 11, 10, 20);
@@ -155,6 +155,22 @@ describe('New in your library (F46)', () => {
     ]);
   });
 
+  it('draws at most 48 cards a week and links the rest to the library by date added', () => {
+    setLanguage('en');
+    signInFake();
+    seed(
+      Array.from({ length: WEEK_CARDS + 2 }, (_, i) => album(`bulk${i}`, `Bulk ${i}`, at(12, 9))),
+      [],
+    );
+    renderWithI18n(<NewInLibrary now={now} locale="en-GB" />, '/new');
+    const week = screen.getByRole('region', { name: 'This week' });
+    expect(within(week).getAllByRole('listitem')).toHaveLength(WEEK_CARDS);
+    expect(within(week).getByRole('link', { name: 'See all' })).toHaveAttribute(
+      'href',
+      '/library?section=albums&sort=dateAdded',
+    );
+  });
+
   it('says so when nothing is new in the last eight weeks', () => {
     setLanguage('en');
     signInFake();
@@ -201,7 +217,9 @@ describe('weekHeading', () => {
     expect(weekHeading(week, t, 'en', new Date(2026, 0, 8), 'en-GB')).toBe('Week of 22 Dec 2025');
     expect(dateLocale('en', 'en-US')).toBe('en-US');
     expect(dateLocale('gu', 'en-US')).toBe('gu');
-    expect(dateLocale('en', 'de-DE')).toBe('en');
+    expect(dateLocale('en', 'de-DE')).toBe('en-GB');
+    expect(dateLocale('en', 'gu-IN')).toBe('en-GB');
+    expect(dateLocale('en', 'es-US')).toBe('en-US');
   });
 });
 
@@ -231,7 +249,8 @@ describe('Home row New this week (F46)', () => {
     expect(row).toHaveTextContent('Nothing new this week');
     expect(within(row).getByRole('link', { name: 'See all' })).toHaveAttribute('href', '/new');
     view.unmount();
-    // The chunk is loaded now, so the row renders on the first pass: simple mode has none.
+    // With the row's chunk loaded, the row renders on the first pass, so its absence means something.
+    await import('../components/NewThisWeekRow');
     settingsStore.set({ ...settingsStore.get(), mode: 'simple' });
     renderWithI18n(<Home now={now} locale="en-GB" />);
     expect(screen.getByRole('region', { name: 'Recently played' })).toBeInTheDocument();

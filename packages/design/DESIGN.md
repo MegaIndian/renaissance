@@ -28,7 +28,8 @@ nothing in an app defines its own colour, radius or font size.
    are `text-caption`, `text-body`, `text-label`, `text-title`, `text-heading`, `text-display`, and the
    lint fails on `text-[Npx]` or any other arbitrary value. Simple mode sets the root to 125 %, so every
    size, line height and spacing step grows together, and the browser's own font-size setting does the
-   same. Simple mode never shows more than three rows.
+   same. Simple mode never shows more than three rows. (New this week joins them only in a week something arrived; see
+   below).
 6. **Dark first, light mirrored.** Dark is the reference; the light theme has the same contrast
    relationships. Text passes WCAG AA (4.5:1) on every surface it is drawn on, and control boundaries
    (the primary button, form input borders in `inputBorder`, and the focus outline in `ring` against
