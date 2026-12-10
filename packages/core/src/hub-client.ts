@@ -9,6 +9,7 @@ import {
   AlreadyHere,
   AlreadyRequested,
   CatalogueSearch,
+  CollectionItem,
   Discover,
   ErrorLogRow,
   HubEvent,
@@ -141,6 +142,20 @@ export function createHubClient(options: HubClientOptions) {
     /** A new request (201), the one already on its way (`alreadyRequested`), or the item already on the server. */
     createRequest: (input: NewRequest) =>
       call(MusicRequest.or(AlreadyHere).or(AlreadyRequested), 'POST', '/requests', input),
+    /**
+     * The caller's collection, newest first (F86); `house` is every profile's (admins only: the
+     * hub answers 403 to anyone else).
+     */
+    collection: (scope: 'mine' | 'house' = 'mine') =>
+      call(
+        CollectionItem.array(),
+        'GET',
+        scope === 'house' ? '/collection?scope=house' : '/collection',
+      ),
+    /** Files a Jellyfin item the server already has: instant; 404 `not_in_library` otherwise. */
+    addToCollection: (item: string) => call(CollectionItem, 'POST', '/collection', { item }),
+    /** Takes one of the caller's own rows out; the file stays on the server. */
+    removeFromCollection: (id: number) => call(CollectionItem, 'DELETE', `/collection/${id}`),
     cancelRequest: (id: string) =>
       call(MusicRequest, 'DELETE', `/requests/${encodeURIComponent(id)}`),
     retryRequest: (id: string) =>

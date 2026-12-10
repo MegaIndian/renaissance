@@ -51,7 +51,9 @@
     "toastCancelled": "Stopped {{title}}",
     "toastTooLate": "{{title}} is already downloading and will arrive",
     "toastUndoFailed": "Could not undo that",
-    "previewFailed": "That sample would not play"
+    "previewFailed": "That sample would not play",
+    "mine": "In your collection",
+    "toastAddedMine": "Added {{title}} to your collection"
   },
   "home": {
     "shuffleAll": "Shuffle"

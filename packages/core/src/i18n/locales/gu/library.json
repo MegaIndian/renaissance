@@ -34,7 +34,9 @@
     "noAlbum": "સિંગલ",
     "everythingOnServer": "સર્વર પરનું બધું",
     "genreTracks": "{{genre}} પ્રકારનાં ગીતો",
-    "yearTracks": "{{year}} નાં ગીતો"
+    "yearTracks": "{{year}} નાં ગીતો",
+    "filterMine": "મારું",
+    "mineEmpty": "અહીં હજી તમારા સંગ્રહમાં કંઈ નથી"
   },
   "playlist": {
     "empty": "હજી કોઈ પ્લેલિસ્ટ નથી",
