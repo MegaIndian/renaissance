@@ -134,8 +134,9 @@ describe('authentication', () => {
         })
       ).statusCode,
     ).toBe(401);
+    expect((await app.inject({ url: '/me' })).statusCode).toBe(401);
     // The routes F61 leaves to later lanes are not there at all.
-    for (const url of ['/me', '/collection', '/rules', '/budget']) {
+    for (const url of ['/collection', '/rules', '/budget']) {
       expect((await app.inject({ url, headers: auth() })).statusCode).toBe(404);
     }
     await app.close();
@@ -169,8 +170,8 @@ describe('/requests', () => {
     expect(
       (await app.inject({ url: `/requests/${id}`, headers: auth('tok-mom') })).statusCode,
     ).toBe(200);
-    // Not the asker, not a watcher: another profile's request is not there (F87 adds the admin view).
-    expect((await app.inject({ url: `/requests/${id}`, headers: auth() })).statusCode).toBe(404);
+    // Not the asker, not a watcher: an admin still sees it (F63's whole house); a member would not.
+    expect((await app.inject({ url: `/requests/${id}`, headers: auth() })).statusCode).toBe(200);
     const other = await app.inject({
       method: 'POST',
       url: '/requests',
@@ -354,6 +355,11 @@ describe('/requests', () => {
     });
     expect(cancelled.json()).toMatchObject({ status: 'cancelled' });
     expect(cancelled.json().reason).toBeUndefined();
+    // A cancelled request can be run again (F63); one still on its way cannot.
+    expect(
+      (await app.inject({ method: 'POST', url: `/requests/${second.id}/retry`, headers: auth() }))
+        .statusCode,
+    ).toBe(202);
     expect(
       (await app.inject({ method: 'POST', url: `/requests/${second.id}/retry`, headers: auth() }))
         .statusCode,

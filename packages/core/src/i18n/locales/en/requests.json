@@ -8,6 +8,42 @@
     "notListed": "Still being added to the library",
     "hubAway": "The hub is not answering, so requests can't be shown right now.",
     "count_one": "{{count}} request",
-    "count_other": "{{count}} requests"
+    "count_other": "{{count}} requests",
+    "scope": "Whose requests",
+    "mine": "Mine",
+    "house": "Whole house",
+    "askedBy": "asked by {{name}}",
+    "houseEmpty": "Nobody in the house has asked for anything yet",
+    "houseLoading": "Loading the whole house's requests…",
+    "houseFailed": "The whole house's requests can't be shown right now",
+    "status": {
+      "requested": "Requested",
+      "finding": "Finding",
+      "downloading": "Downloading",
+      "importing": "Adding",
+      "ready": "Ready",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "failure": {
+      "nobodySharing": "Nobody is sharing this song right now",
+      "downloadStopped": "The download stopped",
+      "couldNotAdd": "Found it but could not add it to the library",
+      "notInCatalogue": "This song isn't in the music catalogue",
+      "busy": "The music services weren't answering",
+      "notConfigured": "Fetching isn't set up on the server yet",
+      "other": "Something went wrong"
+    },
+    "progress": {
+      "percent": "{{percent}}% downloaded",
+      "songs": "{{done}} of {{total}} songs",
+      "etaMinutes_one": "about a minute left",
+      "etaMinutes_other": "about {{count}} minutes left",
+      "etaSoon": "less than a minute left"
+    },
+    "whatHappened": "What happened",
+    "code": "Code: {{reason}}",
+    "detailEnglish": "These details are in English",
+    "noDetail": "The hub wrote nothing more about this one"
   }
 }

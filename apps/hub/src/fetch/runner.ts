@@ -28,6 +28,8 @@ export function createRunner(options: {
   /** Discover's songs (F88): run only when nobody's own ask is waiting. */
   const background: string[] = [];
   let running: Promise<void> | undefined;
+  /** The request `pipeline.run` is working on now. */
+  let current: string | undefined;
   let timer: NodeJS.Timeout | undefined;
   let retryTimer: NodeJS.Timeout | undefined;
 
@@ -39,6 +41,7 @@ export function createRunner(options: {
         id = queue.shift() ?? background.shift()
       ) {
         try {
+          current = id;
           await pipeline.run(id);
         } catch (error) {
           // `run()` writes its own failures; this is the last line of defence for the queue.
@@ -46,6 +49,8 @@ export function createRunner(options: {
             { request: id, error: error instanceof Error ? error.message : String(error) },
             'request run threw',
           );
+        } finally {
+          current = undefined;
         }
       }
     } finally {
@@ -96,6 +101,13 @@ export function createRunner(options: {
   return {
     enqueue,
     promote,
+    /**
+     * True while `pipeline.run` is still on this request: a cancelled one stays here until the
+     * run reaches its next check, so a retry must wait for it or two runs would fetch it.
+     */
+    isRunning(id: string): boolean {
+      return current === id;
+    },
     pending(): number {
       return queue.length + background.length + (running ? 1 : 0);
     },

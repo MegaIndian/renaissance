@@ -243,7 +243,7 @@ pipeline (`apps/hub/src/fetch/pipeline.ts`) runs one request at a time:
 | `importing`   | The file is mapped to its MusicBrainz track and imported into Lidarr; scans are triggered                                                                                                                                                                                                           |
 | `ready`       | On the server; filed through the collection seam; the `ready` event was pushed                                                                                                                                                                                                                      |
 | `failed`      | `reason` says why: `catalogue_miss`, `catalogue_busy`, `no_results`, `no_candidates`, `download_failed`, `lidarr_artist`, `lidarr_album`, `track_unmapped`, `import_failed`, `not_configured`, `interrupted`, `not_found_in_time`, `error`                                                          |
-| `cancelled`   | Stopped by the person who asked while `requested` or `finding`; no reason, no retry                                                                                                                                                                                                                 |
+| `cancelled`   | Stopped by the person who asked (or an admin) while `requested` or `finding`; no reason; can be retried                                                                                                                                                                                             |
 
 Album requests stay `finding` with `progress: { unit: "songs", done, total }` while Lidarr looks
 (the total from Lidarr's statistics, read back after the album is monitored, else the monitored
@@ -332,13 +332,26 @@ A cancel can land while the pipeline is mid-search: every write goes through one
 a cancelled or removed row, cancellation is checked again before the download and before the import,
 and `run()` never throws, so a cancel never wedges the queue and never downloads anyway.
 
+### `GET /me` (F63)
+
+The profile the hub answers this token as: `{ id, name, role, mode, language }`. The apps read
+`role` to offer "Whole house" on the Requests tab; every house call checks the role again.
+
 ### `GET /requests`
 
 The caller's own and the ones the caller watches, newest first, with `requestedByName`.
+`?scope=house` (F63): every profile's requests, for an admin only; the role is the token's
+profile's, so a member asking for the house gets `403 {"error":"forbidden"}` and never another
+profile's rows. Discover's background songs are left out of the house list, as the tab leaves them
+out.
 
 ```sh
 curl -s http://localhost:8787/requests -H "Authorization: Bearer $TOKEN"
+curl -s "http://localhost:8787/requests?scope=house" -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
+
+An admin also sees, cancels and retries any single request (`GET`, `DELETE`, `POST …/retry`),
+someone else's included.
 
 ### `POST /requests`
 
@@ -398,10 +411,14 @@ lands, so soularr never fetches it.
 
 ### `POST /requests/:id/retry`
 
-Run a failed request again (`202`); the asker's and every watcher's event stream sees the
-`requested` row. A request whose file was already downloaded (`sourceFile`) resumes at the import;
-`409 {"error":"not_failed"}` for anything not `failed` (a cancelled request is not retried: ask
-again instead).
+Run a failed or cancelled request again (`202`); the asker's and every watcher's event stream sees
+the `requested` row. A request whose file was already downloaded (`sourceFile`) resumes at the
+import. When the same song is already on its way again (asked for after the cancel), the caller
+becomes a watcher of that request and gets it back instead of a second fetch.
+`409 {"error":"not_failed"}` for anything not `failed` or `cancelled`; `409
+{"error":"still_stopping"}` for a request cancelled mid-search whose run has not reached its next
+check yet (a few seconds). When an admin retries someone else's request and the song is already on
+its way, the asker and the watchers become watchers of that one.
 
 ```sh
 curl -s -X DELETE http://localhost:8787/requests/<id> -H "Authorization: Bearer $TOKEN"
@@ -410,7 +427,9 @@ curl -s -X POST http://localhost:8787/requests/<id>/retry -H "Authorization: Bea
 
 ## `GET /events` (Server-Sent Events)
 
-Request status changes and "Ready" for the caller only. Events are
+Request status changes and "Ready" for the caller only; `?scope=house` (admins only, `403`
+otherwise) streams every profile's request changes instead, for the Requests tab's "Whole house".
+Events are
 `request` (the full request after each change), `ready` (the request that just became ready) and
 `ping` every 25 seconds. A reconnecting app lists `GET /requests` to catch up.
 

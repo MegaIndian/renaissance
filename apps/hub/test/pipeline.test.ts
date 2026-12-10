@@ -761,6 +761,9 @@ describe('pipeline: retries and releases', () => {
     expect(result?.steps.some((s) => s.detail?.includes('downloaded earlier'))).toBe(true);
     const cancelled = t.stores.requests.create({ kind: 'track', ...firemanSong }, sahil.id);
     t.stores.requests.update(cancelled.id, { status: 'cancelled' });
+    // A cancelled request runs again from the start (F63); a ready one is refused.
+    expect(service.retry(sahil, cancelled.id)).toMatchObject({ status: 'requested' });
+    t.stores.requests.update(cancelled.id, { status: 'ready' });
     expect(service.retry(sahil, cancelled.id)).toBe('not_failed');
   });
 

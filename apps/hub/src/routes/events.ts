@@ -1,6 +1,7 @@
 /**
  * GET /events: Server-Sent Events with the caller's request changes, "Ready" and the late
  * catalogue answer (F61). The token may come as `?token=` because EventSource cannot set headers.
+ * `?scope=house` (admins only, by the token's role): every profile's request changes instead (F63).
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -13,6 +14,7 @@ import type { EventBus } from '../events/bus.js';
 
 const Query = z.object({
   token: z.string().optional(),
+  scope: z.enum(['mine', 'house']).default('mine'),
 });
 
 export const PING_MS = 25_000;
@@ -32,6 +34,11 @@ export async function eventRoutes(
       const query = Query.safeParse(request.query);
       if (!query.success)
         return reply.code(400).send({ error: 'invalid_request', issues: query.error.issues });
+      const house = query.data.scope === 'house';
+      if (house && request.profile!.role !== 'admin')
+        return reply
+          .code(403)
+          .send({ error: 'forbidden', message: 'Only an admin sees the whole house.' });
       reply.raw.writeHead(200, {
         'content-type': 'text/event-stream',
         'cache-control': 'no-cache, no-transform',
@@ -44,9 +51,10 @@ export async function eventRoutes(
           : {}),
       });
       reply.raw.write(formatEvent({ type: 'ping', at: new Date().toISOString() }));
-      const unsubscribe = deps.bus.subscribe(request.profile!.id, (event) =>
-        reply.raw.write(formatEvent(event)),
-      );
+      const send = (event: HubEvent): void => void reply.raw.write(formatEvent(event));
+      const unsubscribe = house
+        ? deps.bus.subscribeHouse(send)
+        : deps.bus.subscribe(request.profile!.id, send);
       const timer = setInterval(
         () => reply.raw.write(formatEvent({ type: 'ping', at: new Date().toISOString() })),
         deps.pingMs ?? PING_MS,

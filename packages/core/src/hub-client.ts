@@ -13,6 +13,7 @@ import {
   ErrorLogRow,
   HubEvent,
   MusicRequest,
+  Profile,
   TagsAnswer,
 } from './hub';
 import type { ClientErrorReport, DiscoverHide, DiscoverInput } from './hub';
@@ -128,8 +129,14 @@ export function createHubClient(options: HubClientOptions) {
     reportErrors: (report: ClientErrorReport) => call(z.undefined(), 'POST', '/log', report),
     /** The error log, newest first: the player's and the hub's own problems. */
     errorLog: (limit = 200) => call(ErrorLogRow.array(), 'GET', `/log?limit=${limit}`),
-    /** The caller's own requests and the ones they watch, newest first. */
-    requests: () => call(MusicRequest.array(), 'GET', '/requests'),
+    /** The profile the hub answers this token as; `role` says whether "Whole house" is offered. */
+    me: () => call(Profile, 'GET', '/me'),
+    /**
+     * The caller's own requests and the ones they watch, newest first; `house` is every profile's
+     * (admins only: the hub answers 403 to anyone else).
+     */
+    requests: (scope: 'mine' | 'house' = 'mine') =>
+      call(MusicRequest.array(), 'GET', scope === 'house' ? '/requests?scope=house' : '/requests'),
     request: (id: string) => call(MusicRequest, 'GET', `/requests/${encodeURIComponent(id)}`),
     /** A new request (201), the one already on its way (`alreadyRequested`), or the item already on the server. */
     createRequest: (input: NewRequest) =>
@@ -138,12 +145,19 @@ export function createHubClient(options: HubClientOptions) {
       call(MusicRequest, 'DELETE', `/requests/${encodeURIComponent(id)}`),
     retryRequest: (id: string) =>
       call(MusicRequest, 'POST', `/requests/${encodeURIComponent(id)}/retry`),
-    /** `GET /events`: request status changes and "Ready" for the caller. Returns a stop function. */
-    events(onEvent: (event: HubEventT) => void, onError?: (error: unknown) => void): () => void {
+    /**
+     * `GET /events`: request status changes and "Ready" for the caller, or every profile's request
+     * changes with `house` (admins only). Returns a stop function.
+     */
+    events(
+      onEvent: (event: HubEventT) => void,
+      onError?: (error: unknown) => void,
+      scope: 'mine' | 'house' = 'mine',
+    ): () => void {
       const controller = new AbortController();
       void (async () => {
         try {
-          const res = await doFetch(`${base}/events`, {
+          const res = await doFetch(`${base}/events${scope === 'house' ? '?scope=house' : ''}`, {
             headers: { ...headers(), accept: 'text/event-stream' },
             signal: controller.signal,
           });
