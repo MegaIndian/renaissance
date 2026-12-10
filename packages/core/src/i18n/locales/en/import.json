@@ -42,13 +42,33 @@
     "toCheck_one": "{{count, number}} song to check is left out until you pick",
     "toCheck_other": "{{count, number}} songs to check are left out until you pick",
     "missingBody": "These songs are not in your library. The list stays here so they can be requested.",
-    "requestMissing": "Request missing",
-    "comingNext": "Coming next",
     "empty": "Nothing in this group",
     "create_one": "Create playlist with {{count, number}} song",
     "create_other": "Create playlist with {{count, number}} songs",
     "nothingToCreate": "No songs are matched yet, so there is nothing to put in a playlist.",
     "another": "Import another file",
-    "more": "Show {{count, number}} more"
+    "more": "Show {{count, number}} more",
+    "request": {
+      "button": "Request {{count, number}} missing",
+      "title_one": "Request {{count, number}} song?",
+      "title_other": "Request {{count, number}} songs?",
+      "body": "They arrive over the next minutes to hours.",
+      "intoMade": "Each one is added to {{name}} when it arrives.",
+      "intoNew": "{{name}} is made first with the songs you have, and each one is added to it when it arrives.",
+      "pick": "Songs to request",
+      "confirm_one": "Request {{count, number}} song",
+      "confirm_other": "Request {{count, number}} songs",
+      "sending": "Sending",
+      "onItsWay": "Already on its way",
+      "already": "Already in your library",
+      "notSent": "Not sent: the hub isn't answering",
+      "toast_one": "Requested {{count, number}} song",
+      "toast_other": "Requested {{count, number}} songs",
+      "toastFailed": "The requests couldn't be sent",
+      "toastUndone": "Requests cancelled",
+      "allSent": "Every missing song has been requested. Each one shows where it is."
+    },
+    "openPlaylist": "Open playlist",
+    "made": "{{name}} is made. The missing songs can be requested here and go into it as they arrive."
   }
 }

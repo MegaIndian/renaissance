@@ -12,6 +12,7 @@
     "./i18n": "./src/i18n/index.ts",
     "./playlist-import": "./src/playlist-import.ts",
     "./jellyfin-isrc": "./src/adapters/jellyfin-isrc.ts",
+    "./request-batch": "./src/request-batch.ts",
     "./locales/*": "./src/i18n/locales/*.json"
   },
   "scripts": {

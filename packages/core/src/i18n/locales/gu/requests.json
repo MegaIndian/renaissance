@@ -8,6 +8,25 @@
     "notListed": "હજી લાઇબ્રેરીમાં ઉમેરાય છે",
     "hubAway": "હબ જવાબ નથી આપતું, એટલે વિનંતીઓ હમણાં બતાવી શકાતી નથી.",
     "count_one": "{{count}} વિનંતી",
-    "count_other": "{{count}} વિનંતીઓ"
+    "count_other": "{{count}} વિનંતીઓ",
+    "fromImport": "ઇમ્પોર્ટમાંથી: {{name}}",
+    "status": {
+      "requested": "માગ્યું",
+      "finding": "શોધે છે",
+      "downloading": "ડાઉનલોડ થાય છે",
+      "importing": "ઉમેરાય છે",
+      "ready": "તૈયાર",
+      "failed": "નિષ્ફળ",
+      "cancelled": "રદ કર્યું"
+    },
+    "failure": {
+      "nobodySharing": "અત્યારે આ ગીત કોઈ શેર કરતું નથી",
+      "downloadStopped": "ડાઉનલોડ અટકી ગયું",
+      "couldNotAdd": "મળ્યું, પણ લાઇબ્રેરીમાં ઉમેરી શકાયું નહીં",
+      "notInCatalogue": "આ ગીત સંગીત કૅટલૉગમાં નથી",
+      "busy": "સંગીત સેવાઓ જવાબ નહોતી આપતી",
+      "notConfigured": "ગીત લાવવાની ગોઠવણ સર્વર પર હજી થઈ નથી",
+      "other": "કંઈક ખોટું થયું"
+    }
   }
 }

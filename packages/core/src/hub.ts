@@ -146,6 +146,11 @@ export const NewRequest = z.object({
   artistId: z.uuid().optional(),
   /** Seconds, from the catalogue; the ranking step wants the file within 3 s of it. */
   duration: z.number().nonnegative().optional(),
+  /** The recording's ISRC when the asker knows it (a Spotify import, F62): two asks with the same one are the same song. */
+  isrc: z
+    .string()
+    .regex(/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/)
+    .optional(),
 });
 export type NewRequest = z.infer<typeof NewRequest>;
 
@@ -194,6 +199,11 @@ export const MusicRequest = NewRequest.extend({
    * leaves these out.
    */
   origin: z.enum(['discover', 'discover-kept']).optional(),
+  /**
+   * The Spotify imports that asked for this song (F62), one per profile and playlist: the Requests
+   * tab says "From import: <name>", and Ready adds the song to each import's playlist.
+   */
+  imports: z.array(z.object({ name: z.string().min(1), profile: z.string().min(1) })).optional(),
 });
 export type MusicRequest = z.infer<typeof MusicRequest>;
 
