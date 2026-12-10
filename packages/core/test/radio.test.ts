@@ -111,6 +111,37 @@ describe('radio scoring', () => {
     for (let i = 1; i < artists.length - 1; i++) expect(artists[i]).not.toBe(artists[i - 1]);
   });
 
+  it('spreads a crowded artist so nobody plays twice in a row when an order avoids it', () => {
+    // Scored A A A A B B C C D D: greedy alone would end on D D.
+    const list = ['A', 'A', 'A', 'A', 'B', 'B', 'C', 'C', 'D', 'D'].map((name, i) =>
+      track(`s${i}`, { artistName: name }),
+    );
+    const source = artistRadioSource({ id: 'ar-a', name: 'A' });
+    const caps = { ...newRadio(source, 1), seed: 1 };
+    const picks = pickRadio(list, caps, { now: NOW, count: 10 });
+    expect(picks).toHaveLength(10);
+    const artists = picks.map((t) => t.artistName);
+    for (let i = 1; i < artists.length; i++) expect(artists[i]).not.toBe(artists[i - 1]);
+  });
+
+  it("counts a song radio's own song toward its artist's share", () => {
+    const seed = track('r0', { artistName: 'Ravi' });
+    const list = [
+      ...Array.from({ length: 8 }, (_, i) => track(`r${i + 1}`, { artistName: 'Ravi' })),
+      ...['Asha', 'Kishore', 'Lata', 'Rafi', 'Mukesh'].flatMap((name) => [
+        track(`${name}1`, { artistName: name }),
+        track(`${name}2`, { artistName: name }),
+      ]),
+    ];
+    const picks = pickRadio(list, newRadio(songRadioSource(seed), 4), {
+      now: NOW,
+      count: RADIO_BATCH - 1,
+      alongside: [seed],
+    });
+    expect(picks).toHaveLength(RADIO_BATCH - 1);
+    expect([seed, ...picks].filter((t) => t.artistName === 'Ravi')).toHaveLength(4);
+  });
+
   it('puts favourites ahead and a song from the last hour at the back', () => {
     const list = mix().map((t) =>
       t.id === 'm19'
@@ -226,5 +257,12 @@ describe('radio sources and storage', () => {
     expect(parseRadio(JSON.parse(JSON.stringify(state)))).toEqual(state);
     expect(parseRadio({ ...state, source: { kind: 'genre' } })).toBeNull();
     expect(parseRadio(null)).toBeNull();
+    // A store bigger than any radio writes is refused, not trusted.
+    expect(
+      parseRadio({ ...state, used: Array.from({ length: 2001 }, (_, i) => `u${i}`) }),
+    ).toBeNull();
+    expect(
+      parseRadio({ ...state, source: { ...state.source, name: 'x'.repeat(1001) } }),
+    ).toBeNull();
   });
 });

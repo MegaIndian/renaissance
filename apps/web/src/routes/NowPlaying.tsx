@@ -145,7 +145,6 @@ export function NowPlaying() {
           <button
             type="button"
             onClick={() => (radio ? stopRadio(t) : void startSongRadio(track, t))}
-            aria-pressed={Boolean(radio)}
             aria-label={
               radio
                 ? t('radio.stop')

@@ -1,4 +1,4 @@
-import { RADIO_BATCH, RADIO_LOW_WATER, UnreachableError } from '@renaissance/core';
+import { RADIO_BATCH, RADIO_LOW_WATER, ServerError, UnreachableError } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -134,6 +134,25 @@ describe('artist and song radio (F43)', () => {
     // No new stream for the song already playing.
     expect(audio.log.filter((l) => l.startsWith('load'))).toHaveLength(loads);
     expect(radioStore.get()?.slots[0]).toEqual({ key: queue.keys[0], id: 'm03' });
+    // Undo: the song still plays, and what was waiting after it is back.
+    toastStore.get()?.undo?.();
+    expect(player.snapshot.status).toBe('playing');
+    expect(ids(player.snapshot.queue.items)).toEqual(['m03', 'mine1', 'mine2']);
+    expect(audio.log.filter((l) => l.startsWith('load'))).toHaveLength(loads);
+    expect(radioStore.get()).toBeNull();
+  });
+
+  it('a radio saved for a queue that is no longer there ends as soon as it loads', async () => {
+    setup();
+    await startArtistRadio(ravi, t);
+    const saved = localStorage.getItem('renaissance.radio.u1');
+    resetRadioForTests({ clock: () => NOW, seed: 42 });
+    const { player } = signInFake();
+    // The queue came back before the radio chunk did, and it is not the radio's.
+    player.playTracks([track('other')], 0);
+    localStorage.setItem('renaissance.radio.u1', saved ?? '');
+    startRadioFollower();
+    expect(radioStore.get()).toBeNull();
   });
 
   it('a server that does not answer is an outage, not the end of the radio', async () => {
@@ -141,7 +160,8 @@ describe('artist and song radio (F43)', () => {
     const { player } = setup({
       mixes: {
         artist: (id, limit) => {
-          if (down) throw new UnreachableError('/Artists', 'network');
+          // Jellyfin restarting answers 503; that is an outage too.
+          if (down) throw new ServerError(503, '/Artists');
           return id === 'ar-0b' ? pool.slice(0, Math.min(limit, 12)) : [];
         },
         song: () => {

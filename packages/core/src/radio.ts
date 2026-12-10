@@ -10,8 +10,9 @@
  * - a song played in the last hour counts well down (heard it already);
  * - a small jitter from a seeded random source, so two radios differ but one seed always gives the
  *   same order (tests assert it);
- * - no artist fills a batch: the seed's own artist takes at most 4 songs of 10, any other at most 2,
- *   and the same artist never plays twice in a row when another can go between.
+ * - no artist fills a batch: the seed's own artist takes at most 4 songs of 10 (a song radio's own
+ *   song included), any other at most 2, and the same artist never plays twice in a row when another
+ *   order avoids it.
  *
  * A song the radio has queued once is never queued again by the same radio. The web layer asks for
  * more when three songs are left.
@@ -86,19 +87,23 @@ export interface RadioState {
  * keeps this whole module in the web shell (the 218 kB budget) although only the radio chunk uses it.
  */
 let schema: z.ZodType<RadioState> | undefined;
+/** Longest id or name a stored radio may hold (a hand-edited store is refused, not trusted). */
+const MAX_TEXT = 1000;
 function radioStateSchema(): z.ZodType<RadioState> {
   schema ??= z.object({
     source: z.object({
       kind: z.enum(['artist', 'song']),
-      id: z.string().min(1),
-      name: z.string(),
-      ids: z.array(z.string().min(1)).min(1),
-      artist: z.string(),
+      id: z.string().min(1).max(MAX_TEXT),
+      name: z.string().max(MAX_TEXT),
+      ids: z.array(z.string().min(1).max(MAX_TEXT)).min(1).max(50),
+      artist: z.string().max(MAX_TEXT),
     }),
     seed: z.number().int(),
     round: z.number().int().nonnegative(),
-    used: z.array(z.string()),
-    slots: z.array(z.object({ key: z.number().int(), id: z.string().min(1) })),
+    used: z.array(z.string().max(MAX_TEXT)).max(RADIO_USED_MAX),
+    slots: z
+      .array(z.object({ key: z.number().int(), id: z.string().min(1).max(MAX_TEXT) }))
+      .max(RADIO_USED_MAX),
     exhausted: z.boolean().default(false),
   }) as z.ZodType<RadioState>;
   return schema;
@@ -177,6 +182,11 @@ export interface PickRadioOptions {
   exclude?: Iterable<string>;
   /** The artist key of the song the batch follows, so the seam does not repeat an artist. */
   after?: string | undefined;
+  /**
+   * Songs already in this batch that are not picked here (a song radio's own song): they count
+   * toward the artist caps, and `count` is the batch size without them.
+   */
+  alongside?: readonly Track[];
 }
 
 /** How many songs of one batch an artist may take: the seed's own artist, any other. */
@@ -192,7 +202,7 @@ export function radioCaps(count: number): { source: number; other: number } {
 export function pickRadio(
   candidates: readonly Track[],
   state: RadioState,
-  { now, count = RADIO_BATCH, exclude = [], after }: PickRadioOptions,
+  { now, count = RADIO_BATCH, exclude = [], after, alongside = [] }: PickRadioOptions,
 ): Track[] {
   if (count <= 0) return [];
   const skip = new Set<string>([
@@ -219,8 +229,12 @@ export function pickRadio(
         b.score - a.score || (a.track.id < b.track.id ? -1 : a.track.id > b.track.id ? 1 : 0),
     );
 
-  const caps = radioCaps(count);
+  const caps = radioCaps(count + alongside.length);
   const taken = new Map<string, number>();
+  for (const track of alongside) {
+    const key = radioArtistKey(track);
+    taken.set(key, (taken.get(key) ?? 0) + 1);
+  }
   const chosen: typeof scored = [];
   for (const entry of scored) {
     if (chosen.length >= count) break;
@@ -231,13 +245,19 @@ export function pickRadio(
     chosen.push(entry);
   }
 
-  // Spread: the best song whose artist differs from the one before it, when there is one.
+  // Spread: the best song whose artist differs from the one before it; but an artist holding more
+  // than half of what is left goes now, or it would have to play twice in a row later.
   const out: Track[] = [];
   let previous = after;
   const rest = [...chosen];
   while (rest.length) {
-    const at = rest.findIndex((e) => e.key !== previous);
-    const [next] = rest.splice(at < 0 ? 0 : at, 1);
+    const left = new Map<string, number>();
+    for (const e of rest) left.set(e.key, (left.get(e.key) ?? 0) + 1);
+    let crowded: string | undefined;
+    for (const [key, n] of left) if (key !== previous && n * 2 > rest.length) crowded = key;
+    let at = rest.findIndex((e) => (crowded ? e.key === crowded : e.key !== previous));
+    if (at < 0) at = 0;
+    const [next] = rest.splice(at, 1);
     if (!next) break;
     out.push(next.track);
     previous = next.key;

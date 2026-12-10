@@ -71,6 +71,31 @@ describe('artist and song radio on screen (F43)', () => {
     expect(radioStore.get()?.source.kind).toBe('song');
   });
 
+  it('Home offers "Play more like this" to someone with no history yet who is playing a song', async () => {
+    setLanguage('en');
+    resetRadioForTests({ seed: 1 });
+    const { player, adapter } = signInFake({ mixes });
+    const base = adapter.library.bind(adapter);
+    adapter.library = (s) => ({ ...base(s), recentlyPlayed: () => Promise.resolve([]) });
+    const { libraryStore } = await import('../lib/library');
+    libraryStore.set((st) => ({
+      ...st,
+      snapshot: {
+        ...st.snapshot,
+        tracks: st.snapshot.tracks.map(({ lastPlayed: _played, ...x }) => ({
+          ...x,
+          isFavorite: false,
+        })),
+      },
+    }));
+    player.playTracks([tracks[3]!], 0);
+    renderWithI18n(<Home />);
+    expect(await screen.findByRole('button', { name: 'Play more like this' })).toBeInTheDocument();
+    // No history: the button follows the song playing.
+    expect(screen.getByText('What you play shows up here')).toBeInTheDocument();
+    expect(screen.getByText('Your favourite songs appear here')).toBeInTheDocument();
+  });
+
   it('simple mode names the artist page button "Play more like this" too', async () => {
     setLanguage('en');
     signInFake({ mixes });

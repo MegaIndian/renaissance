@@ -189,7 +189,8 @@ export function Home({ now = new Date() }: { now?: Date }) {
           quiet={mode !== 'advanced'}
         />
       </section>
-      {favorites.length || recent.length ? (
+      {/* Something played, liked or playing: there is a library to shuffle and a song to follow. */}
+      {radioSeed ? (
         <div className="flex flex-wrap gap-2">
           <Button
             tone="secondary"
@@ -198,18 +199,16 @@ export function Home({ now = new Date() }: { now?: Date }) {
             <Icon name="shuffle" className="size-4" />
             {t('home.shuffleAll')}
           </Button>
-          {radioSeed ? (
-            <Button
-              tone="secondary"
-              onClick={() =>
-                // Song radio (F43) is its own chunk, loaded at start; the shell only asks for it.
-                void import('../lib/radio').then((m) => m.startSongRadio(radioSeed, t))
-              }
-            >
-              <Icon name="radio" className="size-4" />
-              {t('radio.moreLikeThis')}
-            </Button>
-          ) : null}
+          <Button
+            tone="secondary"
+            onClick={() =>
+              // Song radio (F43) is its own chunk, loaded at start; the shell only asks for it.
+              void import('../lib/radio').then((m) => m.startSongRadio(radioSeed, t))
+            }
+          >
+            <Icon name="radio" className="size-4" />
+            {t('radio.moreLikeThis')}
+          </Button>
         </div>
       ) : null}
     </div>

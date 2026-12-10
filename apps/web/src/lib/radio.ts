@@ -19,8 +19,8 @@ import {
   radioArtistKey,
   radioIsLow,
   RADIO_BATCH,
+  ServerError,
   songRadioSource,
-  UnreachableError,
 } from '@renaissance/core';
 import type {
   Artist,
@@ -102,18 +102,19 @@ function withUserData(tracks: readonly Track[]): Track[] {
 async function candidates(
   state: RadioState,
   around: Track | undefined,
-): Promise<{ tracks: Track[]; unreachable: boolean }> {
+): Promise<{ tracks: Track[]; failed: boolean }> {
   const { adapter, session } = sessionStore.get();
   if (!adapter || !session) throw new Error('signed out');
   const library = adapter.library(session);
   const limit = Math.min(300, 100 + 50 * state.round);
-  // An id the server does not know is no mix; no answer at all is an outage, not the end.
-  let unreachable = false;
+  // An id the server does not know (404) has no mix; any other failure (no answer, a 5xx while
+  // Jellyfin restarts) is an outage, never the end of the radio.
+  let failed = false;
   const ask = async (what: string, call: () => Promise<Track[]>): Promise<Track[]> => {
     try {
       return await call();
     } catch (error) {
-      if (error instanceof UnreachableError) unreachable = true;
+      if (!(error instanceof ServerError && error.status === 404)) failed = true;
       debug(`radio ${what} failed`, error);
       return [];
     }
@@ -134,7 +135,7 @@ async function candidates(
       ? await ask('drift mix', () => library.instantMix(around.id, 50))
       : [];
   const local = localRadioCandidates(source, libraryStore.get().snapshot.tracks);
-  return { tracks: withUserData([...seedMix, ...drift, ...local]), unreachable };
+  return { tracks: withUserData([...seedMix, ...drift, ...local]), failed };
 }
 
 function slotsOf(queue: QueueState, from: number): { key: number; id: string }[] {
@@ -144,7 +145,7 @@ function slotsOf(queue: QueueState, from: number): { key: number; id: string }[]
 async function start(source: RadioSource, t: TFunction, first?: Track): Promise<boolean> {
   const mine = ++generation;
   let state = newRadio(source, seedOf());
-  let pool: { tracks: Track[]; unreachable: boolean };
+  let pool: { tracks: Track[]; failed: boolean };
   try {
     pool = await candidates(state, first);
   } catch (error) {
@@ -157,15 +158,17 @@ async function start(source: RadioSource, t: TFunction, first?: Track): Promise<
     now: now(),
     count: first ? RADIO_BATCH - 1 : RADIO_BATCH,
     after: first ? radioArtistKey(first) : undefined,
+    alongside: first ? [first] : [],
   });
   if (!picks.length) {
-    if (pool.unreachable) toast(t('error.unreachable'), { tone: 'danger' });
+    if (pool.failed) toast(t('error.failed'), { tone: 'danger' });
     else toast(t('radio.nothing'));
     return false;
   }
   // The session mood would put its own songs ahead of the radio's.
   const mood = await import('./mood');
-  if (mood.moodStore.get().keepGoing) mood.setKeepGoing(false);
+  const moodWasOn = mood.moodStore.get().keepGoing;
+  if (moodWasOn) mood.setKeepGoing(false);
   if (mine !== generation) return false;
   const player = getPlayer();
   const before = player.snapshot.queue;
@@ -190,8 +193,14 @@ async function start(source: RadioSource, t: TFunction, first?: Track): Promise<
   toast(t('radio.started', { name: radioName(source, t) }), {
     undo: () => {
       end();
-      if (before.index < 0) player.clear();
+      if (keepPlaying) {
+        // The song plays on: only what comes after it goes back to how it was.
+        const { queue } = player.snapshot;
+        for (let i = queue.items.length - 1; i > queue.index; i--) player.removeAt(i);
+        player.addToEnd(before.items.slice(before.index + 1));
+      } else if (before.index < 0) player.clear();
       else player.restore(before, position);
+      if (moodWasOn) mood.setKeepGoing(true);
     },
   });
   return true;
@@ -259,7 +268,7 @@ async function refill(): Promise<void> {
     });
     if (!picks.length) {
       // Nothing new because the server did not answer: try again at the next song.
-      if (pool.unreachable) return;
+      if (pool.failed) return;
       set({ ...state, exhausted: true });
       toast(i18n.t('radio.exhausted'));
       return;
@@ -303,6 +312,8 @@ export function startRadioFollower(): void {
   if (detach) return;
   load();
   const player = getPlayer();
+  // The saved queue may have come back before this chunk loaded: judge it now, not at its next change.
+  if (player.snapshot.queue.items.length) follow(player.snapshot);
   const unsubscribePlayer = player.subscribe((snapshot) => {
     if (applying || snapshot.queue === lastQueue) return;
     follow(snapshot);
