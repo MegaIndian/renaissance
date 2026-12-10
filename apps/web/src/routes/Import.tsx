@@ -292,7 +292,7 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
       ) : group === 'uncertain' ? (
         <>
           {toCheck.length ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <p className="min-w-0 flex-1 text-caption text-muted-foreground">
                 {t('import.uncertainBody')}
               </p>
@@ -313,7 +313,7 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
         </>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <p className="min-w-0 flex-1 text-caption text-muted-foreground">
               {t('import.missingBody')}
             </p>
@@ -461,8 +461,8 @@ function UncertainRow({
             <span className="truncate font-medium">{candidate.track.title}</span>
             <span className="truncate text-caption text-muted-foreground">
               {[
-                trackLine(candidate.track),
                 t('import.alike', { percent: Math.round(candidate.confidence * 100) }),
+                trackLine(candidate.track),
               ].join(' · ')}
             </span>
           </span>,
