@@ -353,6 +353,7 @@ curl -s http://localhost:8787/requests -H "Authorization: Bearer $TOKEN"
 | `releaseId`      | UUID                   | optional, from the catalogue                  |
 | `artistId`       | UUID                   | optional, from the catalogue                  |
 | `duration`       | number (seconds)       | optional; the ranking wants a file within 3 s |
+| `isrc`           | string                 | optional; 12 characters, upper case (F62)     |
 
 `201` with the stored request. Without ids the pipeline resolves them from MusicBrainz first. If the
 song or album is already on the server, the hub answers `200` with
@@ -377,6 +378,40 @@ curl -s -X POST http://localhost:8787/requests -H "Authorization: Bearer $TOKEN"
 
 # 200 alreadyHere when the library has it; 200 alreadyRequested with the running request when it is
 # already on its way; 400 on a missing artist or a title over 200 characters
+```
+
+### `POST /requests/batch` (F62)
+
+An import's missing songs in one call: `{ "source": { "kind": "import", "name": <playlist name>,
+"playlistId": <Jellyfin playlist id, optional> }, "items": [<the POST /requests body>, ...] }`, 1 to
+100 items (the web app sends a longer list in several calls, in CSV order). `200` with
+`{ "results": [...] }`, one per item in the order sent:
+
+- `{ "kind": "requested", "request": <row> }`: a new request, queued in the order sent.
+- `{ "kind": "onItsWay", "request": <row> }`: already being fetched for anyone in the house (same
+  ISRC, recording id, or title and artist), or named earlier in the same batch. Nothing new starts;
+  the caller becomes a watcher, as with `alreadyRequested` above.
+- `{ "kind": "already", "item": <collection entry, source "import"> }`: the server has it; it goes
+  into the playlist at once.
+
+Every request is tagged with the import: `imports: [{ "name", "profile" }]` on the row (the Requests
+tab shows "From import: <name>"). When a request turns `ready`, its song is added to each import
+playlist that asked for it (a request on its way for two imports goes into both), as that playlist's
+owner, with the hub's Jellyfin key. It goes at the end of the playlist, not in CSV order: Jellyfin's
+move and remove calls act only as the signed-in user, and the hub's key is no user, so it can add for
+the owner but cannot reorder. A playlist that is gone is skipped; a write that failed (Jellyfin away)
+is tried again at start and hourly.
+
+One call, not one `POST /requests` per song: the runner fetches one request at a time whatever the
+client does, so parallel calls would only spend the rate limit (120 a minute) and could race the
+duplicate guard (two calls for the same song both pass it while the library lookups are in flight).
+The batch looks the songs up four at a time, then decides them one by one.
+
+```sh
+curl -s -X POST http://localhost:8787/requests/batch -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"source":{"kind":"import","name":"Road trip","playlistId":"<id>"},"items":[{"kind":"track","title":"Halo","artist":"Beyoncé","duration":261,"isrc":"USSM10804556"}]}'
+# 400 on an empty batch, more than 100 items, an empty name or a playlist id with other than letters, digits, _ and -
 ```
 
 ### `GET /requests/:id`
