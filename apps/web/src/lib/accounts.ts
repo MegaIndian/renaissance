@@ -32,7 +32,6 @@ import {
   upsertAccount,
 } from '@renaissance/core/accounts';
 import type { AccountList, AccountPrefs, SavedAccount } from '@renaissance/core/accounts';
-import en from '@renaissance/core/locales/accounts/en';
 
 import { i18n } from './i18n';
 import { deleteLibrary } from './library';
@@ -66,24 +65,11 @@ function saveAccountsRecord(list: AccountList): Promise<unknown> {
 export { accountId } from '@renaissance/core/accounts';
 export type { SavedAccount } from '@renaissance/core/accounts';
 
-/**
- * The i18n namespace of this feature's strings. Gujarati renderings worth a native speaker's look:
- * `servers.inUse` is ચાલુ ("on, running", the word the app uses for active things) rather than a
- * literal "in use"; `toast.switched` is the short હવે {{name}} ("now {{name}}"); "account" is ખાતું,
- * as in the main catalog's `settings.account`, though some speakers say એકાઉન્ટ.
- */
-export const NS = 'accounts';
-
-i18n.addResourceBundle('en', NS, en, true, true);
-
-function loadGujarati(language: string): void {
-  if (language !== 'gu' || i18n.hasResourceBundle('gu', NS)) return;
-  void import('@renaissance/core/locales/accounts/gu')
-    .then((m) => i18n.addResourceBundle('gu', NS, m.default, true, true))
-    .catch(swallow('accounts strings load failed'));
-}
-loadGujarati(i18n.language);
-i18n.on('languageChanged', loadGujarati);
+// Strings: the `accounts` namespace (locales/<lng>/accounts.json), loaded by every screen that
+// shows this module's toasts. Gujarati renderings worth a native speaker's look:
+// `accounts.servers.inUse` is ચાલુ ("on, running", the word the app uses for active things) rather
+// than a literal "in use"; `accounts.toast.switched` is the short હવે {{name}} ("now {{name}}");
+// "account" is ખાતું, as in the Settings heading for the account, though some speakers say એકાઉન્ટ.
 
 /** The saved accounts as last read or written. */
 export const accountsStore = createStore<AccountList>(emptyAccountList);
@@ -271,9 +257,6 @@ function label(account: Pick<SavedAccount, 'userName' | 'server'>): {
   return { name: account.userName, server: account.server.name };
 }
 
-const t = (key: string, options?: Record<string, unknown>): string =>
-  i18n.t(key, { ns: NS, ...options });
-
 /**
  * Switch to a saved, signed-in account. The current song stops, with a toast whose Undo switches
  * back and plays on from where it stopped. `resume`: play the restored queue (the Undo).
@@ -288,7 +271,7 @@ export async function switchAccount(
   const session = target ? accountSession(target) : null;
   const before = sessionStore.get().session;
   if (!target || !session) {
-    if (target) toast(t('toast.failed', label(target)), { tone: 'danger' });
+    if (target) toast(i18n.t('accounts.toast.failed', label(target)), { tone: 'danger' });
     return false;
   }
   if (before && accountId(before) === id) return true;
@@ -309,14 +292,20 @@ export async function switchAccount(
     await adopt(session.server, session);
   } catch (error) {
     debug('switch failed', error);
-    toast(t('toast.failed', label(target)), { tone: 'danger' });
+    toast(i18n.t('accounts.toast.failed', label(target)), { tone: 'danger' });
     return false;
   }
   await update((l) => activateAccount(l, id, Date.now()));
   const previous = before ? accountId(before) : null;
-  toast(t(wasPlaying ? 'toast.switchedStopped' : 'toast.switched', label(target)), {
-    ...(previous ? { undo: () => void switchAccount(previous, { resume: wasPlaying }) } : {}),
-  });
+  toast(
+    i18n.t(
+      wasPlaying ? 'accounts.toast.switchedStopped' : 'accounts.toast.switched',
+      label(target),
+    ),
+    {
+      ...(previous ? { undo: () => void switchAccount(previous, { resume: wasPlaying }) } : {}),
+    },
+  );
   return true;
 }
 
@@ -363,7 +352,7 @@ export async function signOutOf(id: string): Promise<void> {
       void createAdapter(session.server).signOut(session).catch(swallow('server sign-out failed'));
     }
   }
-  toast(t('toast.signedOut', label(account)));
+  toast(i18n.t('accounts.toast.signedOut', label(account)));
 }
 
 /** Forget an account: signed out first when it is signed in, then gone from the list with its prefs. */
@@ -384,7 +373,7 @@ export async function removeSavedAccount(id: string): Promise<void> {
   forgetLocalData(account);
   forgetPrefs(id);
   await update((l) => removeAccount(l, id));
-  toast(t('toast.removed', label(account)));
+  toast(i18n.t('accounts.toast.removed', label(account)));
 }
 
 /** For tests: forget the start so the next call reads the vault again. */

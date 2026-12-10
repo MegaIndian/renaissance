@@ -15,8 +15,8 @@ import {
   signOutAccount,
   upsertAccount,
 } from '../src/accounts';
-import enAccounts from '../src/i18n/locales/accounts/en.json';
-import guAccounts from '../src/i18n/locales/accounts/gu.json';
+import enAccounts from '../src/i18n/locales/en/accounts.json';
+import guAccounts from '../src/i18n/locales/gu/accounts.json';
 import type { Session } from '../src/server-adapter';
 import { defaultSettings } from '../src/settings';
 
@@ -206,7 +206,7 @@ describe('settings kept per server', () => {
 describe('the accounts strings', () => {
   it('gu has every key en has, and the names stay in Latin letters', () => {
     expect(keysOf(guAccounts).sort()).toEqual(keysOf(enAccounts).sort());
-    expect(guAccounts.switcher.item).toContain('{{name}}');
-    expect(guAccounts.switcher.item).toContain('{{server}}');
+    expect(guAccounts.accounts.switcher.item).toContain('{{name}}');
+    expect(guAccounts.accounts.switcher.item).toContain('{{server}}');
   });
 });

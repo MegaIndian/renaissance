@@ -7,8 +7,7 @@ Date: 2026-12-10. Status: accepted. Adds to ADR 0008 (token vault and library ca
 F3 asks for several servers and accounts saved at once, switched in two taps, each with its own
 cache and downloads. Until now the web app held one session: the vault had one record, a sign-in
 replaced it, and the streaming quality (F27) and the remembered volume were settings of the
-browser. The shell's first-load budget (218 kB gzipped) had 0.4 kB left, so the feature could not
-grow the shell by more than a few hundred bytes.
+browser. The shell's first-load budget is 218 kB gzipped, so the feature had to stay out of it.
 
 ## Decision
 
@@ -35,7 +34,7 @@ grow the shell by more than a few hundred bytes.
    switching, the switcher's menu, the Servers section and the strings) is a lazy chunk, started
    by the switcher once signed in, by the sign-in screen, or by Settings. The shell adds the lazy
    switcher mount, a generic vault record read and write, and the player stop on any change of
-   session: 0.4 kB, which leaves the shell a few bytes under its 218 kB budget.
+   session: 0.4 kB (the shell is 214.4 kB with it, after #60 split the catalogs).
 5. **Migration.** The first time the chunk runs and finds no list, the one session becomes the
    first entry, active, and today's quality and volume are stored as that entry's own. Later runs
    only repair a list that missed a sign-in.
@@ -50,8 +49,10 @@ grow the shell by more than a few hundred bytes.
    token is ended on the server); Remove asks once more instead. A token the server revoked while
    the app was closed signs its entry out the same way, so the sign-in screen never offers it as
    one tap.
-8. **Strings** are an i18n namespace of their own (`accounts`), English bundled with the chunk and
-   Gujarati fetched with it, so the shell's catalog does not grow.
+8. **Strings** are an i18n namespace of their own (`locales/<lng>/accounts.json`), loaded with the
+   Settings and sign-in screens (`withStrings`) and by the switcher itself (`useStrings`), so the
+   shell's catalog does not grow. Two sign-in sentences both of those screens show moved there from
+   `shell`.
 
 ## Consequences
 

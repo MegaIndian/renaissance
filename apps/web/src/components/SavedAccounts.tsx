@@ -3,10 +3,11 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
-import { NS, accountId, accountsStore, startAccounts, switchAccount } from '../lib/accounts';
+import { accountId, accountsStore, startAccounts, switchAccount } from '../lib/accounts';
 import { useSession } from '../lib/queries';
+import { useStrings } from '../lib/i18n';
 import { useStoreValue } from '../lib/useStore';
-import { Initial, names } from './AccountSwitcher';
+import { Initial, names } from './AccountMark';
 import { Button } from './Button';
 
 /**
@@ -14,7 +15,8 @@ import { Button } from './Button';
  * signing one person out never strands the others behind a password.
  */
 export function SavedAccounts() {
-  const { t } = useTranslation(NS, { bindI18nStore: 'added' });
+  useStrings(['accounts']);
+  const { t } = useTranslation();
   const list = useStoreValue(accountsStore);
   const session = useSession();
   const navigate = useNavigate();
@@ -27,10 +29,10 @@ export function SavedAccounts() {
   if (!others.length) return null;
   return (
     <section
-      aria-label={t('signIn.saved')}
+      aria-label={t('accounts.signIn.saved')}
       className="flex flex-col gap-2 rounded-md border border-border bg-card p-4"
     >
-      <h2 className="text-label font-medium">{t('signIn.saved')}</h2>
+      <h2 className="text-label font-medium">{t('accounts.signIn.saved')}</h2>
       {others.map((account) => (
         <Button
           key={accountId(account)}
@@ -42,7 +44,7 @@ export function SavedAccounts() {
           }
         >
           <Initial name={account.userName} />
-          <span className="truncate">{t('signIn.continueAs', names(account))}</span>
+          <span className="truncate">{t('accounts.signIn.continueAs', names(account))}</span>
         </Button>
       ))}
     </section>

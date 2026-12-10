@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import {
-  NS,
   accountId,
   accountsStore,
   refreshAccounts,
@@ -15,8 +14,9 @@ import {
   switchAccount,
 } from '../lib/accounts';
 import { useSession } from '../lib/queries';
+import { useStrings } from '../lib/i18n';
 import { useStoreValue } from '../lib/useStore';
-import { Initial, names } from './AccountSwitcher';
+import { Initial, names } from './AccountMark';
 import { Button } from './Button';
 import { Icon } from './Icon';
 
@@ -26,7 +26,8 @@ import { Icon } from './Icon';
  * and queue from this browser). Self-contained so it can sit on any Settings page.
  */
 export function ServersSection() {
-  const { t } = useTranslation(NS, { bindI18nStore: 'added' });
+  useStrings(['accounts']);
+  const { t } = useTranslation();
   const list = useStoreValue(accountsStore);
   const session = useSession();
   const navigate = useNavigate();
@@ -52,11 +53,11 @@ export function ServersSection() {
 
   return (
     <section
-      aria-label={t('servers.title')}
+      aria-label={t('accounts.servers.title')}
       className="flex flex-col gap-3 rounded-md border border-border bg-card p-4"
     >
-      <h2 className="text-title font-semibold">{t('servers.title')}</h2>
-      <p className="text-caption text-muted-foreground">{t('servers.intro')}</p>
+      <h2 className="text-title font-semibold">{t('accounts.servers.title')}</h2>
+      <p className="text-caption text-muted-foreground">{t('accounts.servers.intro')}</p>
       {list.accounts.length ? (
         <ul className="flex flex-col gap-2">
           {orderedAccounts(list).map((account) => {
@@ -78,13 +79,15 @@ export function ServersSection() {
                   </div>
                   {inUse || !account.token ? (
                     <span className="shrink-0 rounded-pill border border-border px-2 py-0.5 text-caption text-muted-foreground">
-                      {inUse ? t('servers.inUse') : t('servers.signedOut')}
+                      {inUse ? t('accounts.servers.inUse') : t('accounts.servers.signedOut')}
                     </span>
                   ) : null}
                 </div>
                 {confirming === id ? (
                   <div className="flex flex-col gap-2" role="group">
-                    <p className="text-caption">{t('servers.removeConfirm', names(account))}</p>
+                    <p className="text-caption">
+                      {t('accounts.servers.removeConfirm', names(account))}
+                    </p>
                     <div className="flex flex-wrap gap-2">
                       <Button
                         tone="danger"
@@ -96,27 +99,27 @@ export function ServersSection() {
                           )
                         }
                       >
-                        {t('servers.remove')}
+                        {t('accounts.servers.remove')}
                       </Button>
                       <Button tone="ghost" disabled={busy} onClick={() => setConfirming(null)}>
-                        {t('servers.cancel')}
+                        {t('accounts.servers.cancel')}
                       </Button>
                     </div>
                   </div>
                 ) : (
                   <div
                     role="group"
-                    aria-label={t('servers.actions', names(account))}
+                    aria-label={t('accounts.servers.actions', names(account))}
                     className="flex flex-wrap gap-2"
                   >
                     {account.token && !inUse ? (
                       <Button disabled={busy} onClick={() => run(() => switchAccount(id))}>
-                        {t('servers.switch')}
+                        {t('accounts.servers.switch')}
                       </Button>
                     ) : null}
                     {!account.token ? (
                       <Button disabled={busy} onClick={() => signInAgain(account)}>
-                        {t('servers.signIn')}
+                        {t('accounts.servers.signIn')}
                       </Button>
                     ) : null}
                     {account.token ? (
@@ -130,11 +133,11 @@ export function ServersSection() {
                           )
                         }
                       >
-                        {t('servers.signOut')}
+                        {t('accounts.servers.signOut')}
                       </Button>
                     ) : null}
                     <Button tone="ghost" disabled={busy} onClick={() => setConfirming(id)}>
-                      {t('servers.remove')}
+                      {t('accounts.servers.remove')}
                     </Button>
                   </div>
                 )}
@@ -146,10 +149,10 @@ export function ServersSection() {
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => void navigate('/sign-in?add=1')}>
           <Icon name="plus" />
-          {t('servers.add')}
+          {t('accounts.servers.add')}
         </Button>
       </div>
-      <p className="text-caption text-muted-foreground">{t('servers.removeHelp')}</p>
+      <p className="text-caption text-muted-foreground">{t('accounts.servers.removeHelp')}</p>
     </section>
   );
 }

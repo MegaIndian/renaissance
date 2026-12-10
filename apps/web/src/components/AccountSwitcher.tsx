@@ -1,34 +1,15 @@
 import { orderedAccounts } from '@renaissance/core/accounts';
-import type { SavedAccount } from '@renaissance/core/accounts';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
-import { NS, accountId, accountsStore, startAccounts, switchAccount } from '../lib/accounts';
+import { accountId, accountsStore, startAccounts, switchAccount } from '../lib/accounts';
 import { useSession } from '../lib/queries';
+import { useStrings } from '../lib/i18n';
 import { useStoreValue } from '../lib/useStore';
+import { Initial, names } from './AccountMark';
 import { Menu } from './Menu';
 import type { MenuItem } from './Menu';
-
-/** The names an entry is spoken and shown by: the user and the server's host. */
-export function names(account: Pick<SavedAccount, 'userName' | 'server'>): {
-  name: string;
-  server: string;
-} {
-  return { name: account.userName, server: account.server.name };
-}
-
-/** The first letter of a name, as the account's mark. */
-export function Initial({ name }: { name: string }) {
-  return (
-    <span
-      aria-hidden
-      className="grid size-6 shrink-0 place-items-center rounded-pill border border-border bg-muted text-caption font-semibold text-foreground"
-    >
-      {Array.from(name.trim())[0]?.toUpperCase() ?? '?'}
-    </span>
-  );
-}
 
 /**
  * The account switcher (F3): one tap opens the saved accounts, one tap picks one. Shown once a
@@ -36,7 +17,9 @@ export function Initial({ name }: { name: string }) {
  * A signed-out entry opens the sign-in screen filled in for it. Its own chunk.
  */
 export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
-  const { t } = useTranslation(NS, { bindI18nStore: 'added' });
+  // `tracks` holds the menu's own words (`Menu`).
+  useStrings(['accounts', 'tracks']);
+  const { t } = useTranslation();
   const list = useStoreValue(accountsStore);
   const session = useSession();
   const navigate = useNavigate();
@@ -51,16 +34,16 @@ export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
     if (id === currentId)
       return {
         key: id,
-        label: t('switcher.item', names(account)),
+        label: t('accounts.switcher.item', names(account)),
         icon: 'check',
-        hint: t('servers.inUse'),
+        hint: t('accounts.servers.inUse'),
         disabled: true,
         onSelect: () => undefined,
       };
     if (!account.token)
       return {
         key: id,
-        label: t('switcher.signedOut', names(account)),
+        label: t('accounts.switcher.signedOut', names(account)),
         icon: 'person',
         onSelect: () =>
           void navigate('/sign-in?add=1', {
@@ -69,20 +52,20 @@ export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
       };
     return {
       key: id,
-      label: t('switcher.item', names(account)),
+      label: t('accounts.switcher.item', names(account)),
       icon: 'person',
       onSelect: () => void switchAccount(id),
     };
   });
   items.push({
     key: 'add',
-    label: t('switcher.add'),
+    label: t('accounts.switcher.add'),
     icon: 'plus',
     onSelect: () => void navigate('/sign-in?add=1'),
   });
   return (
     <Menu
-      label={t('switcher.label', names(current))}
+      label={t('accounts.switcher.label', names(current))}
       items={items}
       align={compact ? 'end' : 'start'}
       className={compact ? '' : 'w-full'}

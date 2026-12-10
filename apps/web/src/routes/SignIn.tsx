@@ -17,7 +17,6 @@ import {
 import { useSession } from '../lib/queries';
 import { Button } from '../components/Button';
 import { SavedAccounts } from '../components/SavedAccounts';
-import { NS } from '../lib/accounts';
 import { focusRing } from '../components/focus';
 
 /**
@@ -37,7 +36,6 @@ export function SignIn() {
   const adding = params.get('add') === '1';
   const location = useLocation();
   const prefill = (location.state ?? null) as { server?: unknown; userName?: unknown } | null;
-  const { t: ta } = useTranslation(NS, { bindI18nStore: 'added' });
   const [address, setAddress] = useState(
     typeof prefill?.server === 'string' ? prefill.server : lastServer,
   );
@@ -208,10 +206,10 @@ export function SignIn() {
   return (
     <div className="mx-auto flex max-w-sm flex-col gap-4">
       <h1 className="text-heading font-semibold">
-        {adding ? ta('signIn.addTitle') : t('signIn.title')}
+        {adding ? t('accounts.signIn.addTitle') : t('signIn.title')}
       </h1>
       {adding && session.status === 'signedIn' ? (
-        <p className="text-caption text-muted-foreground">{ta('signIn.addHelp')}</p>
+        <p className="text-caption text-muted-foreground">{t('accounts.signIn.addHelp')}</p>
       ) : null}
       {session.status === 'signedIn' && session.session ? (
         <p className="text-caption text-muted-foreground">

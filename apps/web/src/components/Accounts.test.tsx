@@ -8,7 +8,8 @@ import {
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 
 import * as accounts from '../lib/accounts';
 import { accountsStore } from '../lib/accounts';
@@ -20,17 +21,33 @@ import { setViewport } from '../test/setup';
 import { ServersSection } from './ServersSection';
 import { Sidebar } from './Sidebar';
 
-/** The actions are the accounts module's (tested in `lib/accounts.test.ts`); here, who calls them. */
-function spyActions() {
+/**
+ * The actions are the accounts module's (tested in `lib/accounts.test.ts`); here, who calls them.
+ * Spied for the whole file, so a screen still settling after its test never reaches the real ones.
+ */
+let spies: {
+  switchAccount: MockInstance<typeof accounts.switchAccount>;
+  signOutOf: MockInstance<typeof accounts.signOutOf>;
+  removeSavedAccount: MockInstance<typeof accounts.removeSavedAccount>;
+};
+beforeAll(() => {
   vi.spyOn(accounts, 'startAccounts').mockResolvedValue(undefined);
   vi.spyOn(accounts, 'refreshAccounts').mockImplementation(() =>
     Promise.resolve(accounts.accountsStore.get()),
   );
-  return {
+  spies = {
     switchAccount: vi.spyOn(accounts, 'switchAccount').mockResolvedValue(true),
     signOutOf: vi.spyOn(accounts, 'signOutOf').mockResolvedValue(undefined),
     removeSavedAccount: vi.spyOn(accounts, 'removeSavedAccount').mockResolvedValue(undefined),
   };
+});
+afterAll(() => vi.restoreAllMocks());
+beforeEach(() => {
+  for (const spy of Object.values(spies)) spy.mockClear();
+});
+
+function spyActions() {
+  return spies;
 }
 
 const home: Session = {
@@ -74,7 +91,6 @@ function saved(): void {
 
 describe('the account switcher', () => {
   afterEach(() => {
-    vi.restoreAllMocks();
     void setLanguage('en');
   });
 
@@ -138,7 +154,6 @@ describe('the account switcher', () => {
 
 describe('Servers and accounts in Settings', () => {
   afterEach(() => {
-    vi.restoreAllMocks();
     void setLanguage('en');
   });
 
@@ -163,8 +178,12 @@ describe('Servers and accounts in Settings', () => {
     const mom = within(section).getByRole('group', { name: 'Actions for Mom on jf.family.net' });
     await user.click(within(mom).getByRole('button', { name: 'Switch' }));
     expect(switchAccount).toHaveBeenCalledWith(accountId(family));
-    await user.click(within(mom).getByRole('button', { name: 'Sign out this account' }));
+    // The buttons wait while an action runs.
+    const signOutButton = within(mom).getByRole('button', { name: 'Sign out this account' });
+    await waitFor(() => expect(signOutButton).toBeEnabled());
+    await user.click(signOutButton);
     await waitFor(() => expect(signOutOf).toHaveBeenCalledWith(accountId(family)));
+    await waitFor(() => expect(within(mom).getByRole('button', { name: 'Remove' })).toBeEnabled());
     // Remove asks once more, and Cancel leaves it.
     await user.click(within(mom).getByRole('button', { name: 'Remove' }));
     expect(screen.getByText('Remove Mom on jf.family.net from this browser?')).toBeInTheDocument();
