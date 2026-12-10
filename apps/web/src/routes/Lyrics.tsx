@@ -1,15 +1,37 @@
+import { useQuery } from '@tanstack/react-query';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import type { Lyrics } from '@renaissance/core';
 
 import { useMode } from '../lib/mode';
-import { useLyrics } from '../lib/queries';
+import { queryKeys, retryUnlessNotFound } from '../lib/queries';
+import { sessionStore } from '../lib/session';
 import { useCurrentTrack } from '../lib/usePlayer';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { PlainLyrics, SyncedLyrics } from '../components/LyricsView';
 import { focusRing } from '../components/focus';
+
+/**
+ * A song's lyrics from the server (F39, F40): synced lines, plain text, or null when it has none.
+ * Lyrics files change rarely, so an answer stays fresh for the session; a failure is retried twice.
+ * Here rather than in lib/queries.ts, so it loads with this screen and not in the app shell.
+ */
+function useLyrics(trackId: string | undefined) {
+  return useQuery<Lyrics | null>({
+    queryKey: queryKeys.lyrics(trackId ?? ''),
+    queryFn: () => {
+      const { adapter, session } = sessionStore.get();
+      if (!adapter || !session) throw new Error('signed out');
+      return adapter.lyrics(session, trackId ?? '');
+    },
+    enabled: !!trackId && sessionStore.get().status === 'signedIn',
+    staleTime: 30 * 60_000,
+    retry: retryUnlessNotFound,
+  });
+}
 
 /**
  * Lyrics for the song in the player (F39, F40), opened from the now-playing screen. Synced lyrics
