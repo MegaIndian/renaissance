@@ -191,5 +191,8 @@
     "bar": "Sample of {{title}}",
     "label": "Sample",
     "close": "Stop the sample"
+  },
+  "float": {
+    "open": "Float on top of other windows"
   }
 }

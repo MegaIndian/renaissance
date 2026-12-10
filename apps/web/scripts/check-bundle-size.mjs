@@ -19,6 +19,9 @@ import { fileURLToPath } from 'node:url';
 // moved to its own chunk and the vibes' station numbers to the hub-only `discover-vibes.ts`.
 // 2026-12-10: the catalogs load per screen (only English `shell` is in the first load), 217.6 to
 // 214.0 kB; the budget stays.
+// The floating mini player (2026-12-10): its button and opener and the sample list held around an
+// added song are in the bar from the first second (0.9 kB); marking zod's builders pure takes 0.4 kB
+// of that back; the budget stays.
 const BUDGET = 218 * 1024;
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const html = readFileSync(`${dist}index.html`, 'utf8');

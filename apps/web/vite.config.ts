@@ -115,6 +115,9 @@ export default defineConfig({
   build: {
     sourcemap: false,
     rollupOptions: {
+      // zod's builders have no side effects: a schema the web never uses (the hub's request bodies,
+      // most of core's) is left out of the bundle instead of being built at start for nothing.
+      treeshake: { manualPureFunctions: ['z'] },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) {

@@ -19,6 +19,7 @@ import { sessionStore } from './session';
 import { settingsStore } from './settings';
 import { reportError } from './errors';
 import { onPreviewStart, setPreviewVolume, stopPreview } from './preview';
+import { previousTrack } from './sample-hold';
 import { toast } from './toast';
 
 /** A 1-sample silent WAV: enough for a play() that unlocks an element on iPhone Safari. */
@@ -693,7 +694,7 @@ function attachMediaSession(p: Player): void {
   const ms = navigator.mediaSession;
   ms.setActionHandler('play', () => void p.play());
   ms.setActionHandler('pause', () => p.pause());
-  ms.setActionHandler('previoustrack', () => p.previous());
+  ms.setActionHandler('previoustrack', () => previousTrack(p));
   ms.setActionHandler('nexttrack', () => p.next());
   ms.setActionHandler('seekto', (details) => {
     if (typeof details.seekTime === 'number') p.seek(details.seekTime);

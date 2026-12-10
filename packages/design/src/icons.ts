@@ -51,6 +51,8 @@ export const iconPaths = {
   filter: 'M4 5h16l-6 7v6l-4 2v-8L4 5Z',
   /** Session mood: a sparkle. */
   mood: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8ZM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7Z',
+  /** Floating mini player: a small window coming out of a large one. */
+  popOut: 'M10 5H5a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5M13 9h7V4h-7Zm-2 7 3-3',
   wifi: 'M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01',
 } as const;
 

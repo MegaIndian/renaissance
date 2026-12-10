@@ -22,7 +22,8 @@ import { playNext, playNow } from './actions';
 import { libraryStore, refreshLibrary } from './library';
 import { getPlayer, unlockAudio } from './player';
 import { setErrorSender } from './errors';
-import { playSample, setPreviewHub, stopPreview } from './preview';
+import { playSample, sampleStore, setPreviewHub, stopPreview, toggleSample } from './preview';
+import { holdSampleList } from './sample-hold';
 import { swallow } from './log';
 import { sessionStore } from './session';
 import type { SessionState } from './session';
@@ -219,10 +220,11 @@ function putRequest(request: MusicRequest): void {
  * it too, with an Undo while nothing has been downloaded (DESIGN.md rule 10).
  */
 /**
- * Requests this tab added, by id: when one is Ready its song plays at once (nothing playing) or
- * goes next in the queue, so a tap on + ends with the song playing, not with a search for it.
+ * Requests this tab added, by id, with the catalogue song each came from: when one is Ready its
+ * song plays at once (nothing playing) or goes next in the queue, so a tap on + ends with the song
+ * playing, not with a search for it.
  */
-const playWhenReady = new Set<string>();
+const playWhenReady = new Map<string, string | undefined>();
 
 /** A title without "(feat. …)" and edition brackets, for matching a library song to a request. */
 function baseTitle(title: string): string {
@@ -263,7 +265,11 @@ function playOrQueue(track: Track, t: TFunction): void {
   }
 }
 
-async function playWhenListed(request: MusicRequest, t: TFunction): Promise<void> {
+async function playWhenListed(
+  request: MusicRequest,
+  songId: string | undefined,
+  t: TFunction,
+): Promise<void> {
   await refreshLibrary().catch(swallow('library refresh after Ready'));
   const name = request.matched ?? { title: request.title, artist: request.artist };
   let track = findLibraryTrack(name.title, name.artist);
@@ -272,14 +278,48 @@ async function playWhenListed(request: MusicRequest, t: TFunction): Promise<void
     await refreshLibrary().catch(swallow('library refresh after Ready'));
     track = findLibraryTrack(name.title, name.artist);
   }
-  if (track) playOrQueue(track, t);
+  if (!track) return;
+  const sample = sampleStore.get();
+  if (!sample.song) playOrQueue(track, t);
+  // The added song's sample is on: the full song takes its place, inside the same list.
+  else if (sample.song.id === songId) swapSampleForSong(track, sample.song, sample.list);
+  // The user moved on to another sample: it plays on, the song waits in the library.
 }
 
-/** While a song downloads, its 30-second preview plays, unless the player is already playing. */
+/**
+ * The full song plays where its sample was, at the end of the queue so the queue already there is
+ * kept, and the sample's list stays around it: the song ending, or Next, plays the next sample.
+ */
+function swapSampleForSong(
+  track: Track,
+  song: CatalogueSong,
+  list: readonly CatalogueSong[],
+): void {
+  stopPreview();
+  const player = getPlayer();
+  if (player.snapshot.queue.index < 0) playNow([track]);
+  else {
+    player.addToEnd([track]);
+    player.jumpTo(player.snapshot.queue.items.length - 1);
+  }
+  holdSampleList(player, track.id, song, list);
+}
+
+/**
+ * While a song downloads, its 30-second preview plays, unless the player is already playing. The
+ * sample already loaded for this song is kept with its list, so next and previous still move
+ * through Discover or the search results after an add.
+ */
 function previewWhileFetching(row: CatalogueRow): void {
   if (row.kind !== 'song' || !row.item.preview) return;
   if (getPlayer().snapshot.status === 'playing') return;
-  void playSample(row.item);
+  const sample = sampleStore.get();
+  if (sample.song?.id === row.item.id) {
+    if (!sample.playing) toggleSample();
+    return;
+  }
+  const inList = sample.list.some((s) => s.id === row.item.id);
+  void playSample(row.item, inList ? sample.list : undefined);
 }
 
 export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState> {
@@ -316,12 +356,12 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
         name: result.request.requestedByName,
         mine: result.request.requestedBy === userId,
       };
-      playWhenReady.add(result.request.id);
+      playWhenReady.set(result.request.id, id);
       toast(t('catalogue.toastWatching', { title }));
     } else {
       putRequest(result);
       state = { kind: 'requested', requestId: result.id };
-      playWhenReady.add(result.id);
+      playWhenReady.set(result.id, id);
       toast(t('catalogue.toastRequested', { title }), {
         undo: () => void cancelRow(row, result.id, t),
       });
@@ -413,7 +453,7 @@ export async function retryRequest(request: MusicRequest, t: TFunction): Promise
   unlockAudio();
   try {
     putRequest(await client.retryRequest(request.id));
-    playWhenReady.add(request.id);
+    playWhenReady.set(request.id, undefined);
     toast(t('catalogue.toastRequested', { title: request.title }));
   } catch {
     toast(t('catalogue.toastFailed', { title: request.title }), { tone: 'danger' });
@@ -455,8 +495,10 @@ export function applyEvent(event: HubEvent, t: TFunction): void {
     );
     // The new song is on the server: the library picks it up now, not at the next refresh, and a
     // song this tab asked for plays (or goes next in the queue).
-    if (event.request.kind === 'track' && playWhenReady.delete(event.request.id))
-      void playWhenListed(event.request, t);
+    const asked = playWhenReady.has(event.request.id);
+    const songId = playWhenReady.get(event.request.id);
+    playWhenReady.delete(event.request.id);
+    if (event.request.kind === 'track' && asked) void playWhenListed(event.request, songId, t);
     else void refreshLibrary().catch(swallow('library refresh after Ready'));
   }
 }

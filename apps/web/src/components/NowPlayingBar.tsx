@@ -11,6 +11,7 @@ import { useStoreValue } from '../lib/useStore';
 import { useIsDesktop } from '../lib/media';
 import { useMode } from '../lib/mode';
 import { getPlayer } from '../lib/player';
+import { floatStore, floatSupported, openFloat } from '../lib/float';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from './Artwork';
 import { Button } from './Button';
@@ -101,6 +102,7 @@ export function NowPlayingBar() {
         <div className="flex shrink-0 flex-nowrap items-center gap-1">
           {desktop ? <FavoriteButton kind="track" item={track} /> : null}
           {desktop ? <VolumeControl from={wideFrom} /> : null}
+          {desktop ? <FloatButton /> : null}
           {desktop ? (
             <Link
               to="/queue"
@@ -207,6 +209,7 @@ function SampleBar({ sample, song }: { sample: SampleState; song: CatalogueSong 
             <Icon name="next" className="size-4" />
           </button>
           {desktop ? <VolumeControl from={mode === 'simple' ? 'xl' : 'lg'} /> : null}
+          {desktop ? <FloatButton /> : null}
           {canAdd ? (
             <Button
               tone="secondary"
@@ -231,5 +234,28 @@ function SampleBar({ sample, song }: { sample: SampleState; song: CatalogueSong 
         <div className="h-full bg-info" style={{ width: `${pct}%` }} />
       </div>
     </footer>
+  );
+}
+
+/**
+ * Opens the floating mini player (lib/float.ts): a small window above every other app with the
+ * sample's Add, so a sample is kept without coming back to this tab. Only where the browser has such
+ * a window (Chrome and Edge on a computer); pressed while open, it brings the window back.
+ */
+function FloatButton() {
+  const { t } = useTranslation();
+  const open = useStoreValue(floatStore);
+  if (!floatSupported()) return null;
+  return (
+    <button
+      type="button"
+      aria-label={t('float.open')}
+      title={t('float.open')}
+      aria-pressed={!!open}
+      onClick={() => void openFloat()}
+      className={`grid size-8 min-h-6 min-w-6 place-items-center rounded-pill hover:text-foreground ${focusRing} ${open ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
+    >
+      <Icon name="popOut" className="size-4" />
+    </button>
   );
 }
