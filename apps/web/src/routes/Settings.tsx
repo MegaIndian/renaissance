@@ -1,28 +1,36 @@
 import { supportedLanguages } from '@renaissance/core/i18n';
 import type { Language } from '@renaissance/core/i18n';
 import type { Settings as SettingsValue, StreamingQuality } from '@renaissance/core';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
+import { appCommit, appVersion, exportDiagnostics } from '../lib/diagnostics';
+import { reportError } from '../lib/errors';
 import { setLanguage } from '../lib/i18n';
 import { refreshLibrary } from '../lib/library';
 import { useSettings } from '../lib/mode';
 import { networkFor } from '../lib/network';
+import { getPlayer } from '../lib/player';
 import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
+import { toast } from '../lib/toast';
+import { usePlayer } from '../lib/usePlayer';
+import { setRememberVolume } from '../lib/volume';
 import { Button } from '../components/Button';
 import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
 import { focusRing } from '../components/focus';
 
-declare const __APP_VERSION__: string;
-
 /**
- * Settings (F67 shape, F84 switch, F27 quality, F5 token note): mode, appearance, language, playback
- * quality per network, album-aware shuffle, account and sign-out, library refresh, about.
+ * Settings (F67, F84 switch, F27 quality, F66 language, F5 token note), one card per section:
+ * appearance (mode, theme, language), playback (volume, remembered volume, album-aware shuffle),
+ * audio and downloads (rows for what is coming later, so the layout is whole), network (quality per
+ * network and the override), server and account, library, diagnostics (version, build, figures,
+ * export log, error log) and about. The page is its own chunk (router.tsx).
  */
 export function Settings() {
   const { t, i18n } = useTranslation();
@@ -36,6 +44,30 @@ export function Settings() {
     !(sync.status === 'syncing' && !snapshot.syncedAt) &&
     !(sync.status === 'error' && !snapshot.syncedAt);
   const navigate = useNavigate();
+  const { volume } = usePlayer();
+  const [exporting, setExporting] = useState(false);
+  const signedIn = session.status === 'signedIn' && !!session.session;
+  const lastRefresh = snapshot.syncedAt
+    ? new Date(snapshot.syncedAt).toLocaleString(i18n.language, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
+    : t('settings.diagnosticsNever');
+  const counts = [
+    t('library.tracksCount', { count: snapshot.tracks.length }),
+    t('library.albumsCount', { count: snapshot.albums.length }),
+    t('library.artistsCount', { count: snapshot.artists.length }),
+  ];
+  const exportLog = (): void => {
+    setExporting(true);
+    exportDiagnostics()
+      .then((name) => toast(t('settings.exportLogDone', { name })))
+      .catch((error: unknown) => {
+        reportError('diagnostics', 'the log export failed', {}, error);
+        toast(t('settings.exportLogFailed'), { tone: 'danger' });
+      })
+      .finally(() => setExporting(false));
+  };
   const language = (supportedLanguages as readonly string[]).includes(i18n.language)
     ? (i18n.language as Language)
     : 'en';
@@ -81,20 +113,20 @@ export function Settings() {
     <div className="mx-auto flex max-w-xl flex-col gap-6">
       <h1 className="text-heading font-semibold">{t('settings.title')}</h1>
 
-      <Section title={t('settings.mode')}>
-        <SegmentedControl
-          label={t('settings.mode')}
-          value={settings.mode}
-          options={[
-            { value: 'simple', label: t('settings.modeSimple') },
-            { value: 'advanced', label: t('settings.modeAdvanced') },
-          ]}
-          onChange={(mode: SettingsValue['mode']) => updateSettings({ mode })}
-        />
-        <p className="text-caption text-muted-foreground">{t('settings.modeHelp')}</p>
-      </Section>
-
       <Section title={t('settings.appearance')}>
+        <Captioned id="mode-label" label={t('settings.mode')}>
+          <SegmentedControl
+            label={t('settings.mode')}
+            labelledBy="mode-label"
+            value={settings.mode}
+            options={[
+              { value: 'simple', label: t('settings.modeSimple') },
+              { value: 'advanced', label: t('settings.modeAdvanced') },
+            ]}
+            onChange={(mode: SettingsValue['mode']) => updateSettings({ mode })}
+          />
+        </Captioned>
+        <p className="text-caption text-muted-foreground">{t('settings.modeHelp')}</p>
         <Captioned id="theme-label" label={t('settings.theme')}>
           <SegmentedControl
             label={t('settings.theme')}
@@ -125,6 +157,61 @@ export function Settings() {
       </Section>
 
       <Section title={t('settings.playback')}>
+        <div className="flex flex-col gap-1">
+          <label className="text-label font-medium" htmlFor="settings-volume">
+            {t('player.volume')}
+          </label>
+          <span className="flex items-center gap-3">
+            <input
+              id="settings-volume"
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(volume * 100)}
+              onChange={(e) => getPlayer().setVolume(Number(e.target.value) / 100)}
+              className={`h-6 min-w-0 flex-1 accent-primary ${focusRing}`}
+            />
+            <output
+              htmlFor="settings-volume"
+              className="w-10 shrink-0 text-right text-caption text-muted-foreground tabular-nums"
+            >
+              {volume.toLocaleString(i18n.language, {
+                style: 'percent',
+                maximumFractionDigits: 0,
+                numberingSystem: 'latn',
+              })}
+            </output>
+          </span>
+        </div>
+        <Toggle
+          id="remember-volume"
+          label={t('settings.rememberVolume')}
+          help={t('settings.rememberVolumeHelp')}
+          checked={settings.rememberVolume}
+          onChange={setRememberVolume}
+        />
+        <Toggle
+          id="album-aware"
+          label={t('settings.albumAwareShuffle')}
+          help={t('settings.albumAwareShuffleHelp')}
+          checked={settings.albumAwareShuffle}
+          onChange={(albumAwareShuffle) => updateSettings({ albumAwareShuffle })}
+        />
+      </Section>
+
+      <Section title={t('settings.audio')}>
+        <Later id="audio-eq" label={t('settings.audioEqualizer')} />
+        <Later id="audio-loudness" label={t('settings.audioLoudness')} />
+        <Later id="audio-crossfade" label={t('settings.audioCrossfade')} />
+      </Section>
+
+      <Section title={t('settings.downloads')}>
+        <Later id="downloads-quality" label={t('settings.downloadsQuality')} />
+        <Later id="downloads-wifi" label={t('settings.downloadsWifiOnly')} />
+      </Section>
+
+      <Section title={t('settings.network')}>
         {select(
           'wifi-quality',
           t('settings.wifiQuality'),
@@ -140,9 +227,9 @@ export function Settings() {
           (v) => updateSettings({ cellularQuality: v as StreamingQuality }),
         )}
         <p className="text-caption text-muted-foreground">{t('settings.qualityHelp')}</p>
-        <Captioned id="network-label" label={t('settings.network')}>
+        <Captioned id="network-label" label={t('settings.connection')}>
           <SegmentedControl
-            label={t('settings.network')}
+            label={t('settings.connection')}
             labelledBy="network-label"
             value={settings.network}
             options={[
@@ -156,27 +243,10 @@ export function Settings() {
         <p className="text-caption text-muted-foreground">
           {t('settings.networkNow', { kind: networkName })}
         </p>
-        <label className="flex items-start gap-3 text-body" htmlFor="album-aware">
-          <span className="grid size-6 shrink-0 place-items-center">
-            <input
-              id="album-aware"
-              type="checkbox"
-              checked={settings.albumAwareShuffle}
-              onChange={(e) => updateSettings({ albumAwareShuffle: e.target.checked })}
-              className={`size-4 accent-primary ${focusRing}`}
-            />
-          </span>
-          <span className="flex flex-col">
-            <span className="font-medium">{t('settings.albumAwareShuffle')}</span>
-            <span className="text-caption text-muted-foreground">
-              {t('settings.albumAwareShuffleHelp')}
-            </span>
-          </span>
-        </label>
       </Section>
 
-      <Section title={t('settings.account')}>
-        {session.status === 'signedIn' && session.session ? (
+      <Section title={t('settings.servers')}>
+        {signedIn && session.session ? (
           <>
             <p className="text-body">
               {t('signIn.signedInAs', { name: session.session.userName })}
@@ -212,16 +282,10 @@ export function Settings() {
         )}
       </Section>
 
-      {session.status === 'signedIn' ? (
+      {signedIn ? (
         <Section title={t('settings.library')}>
           {showCount ? (
-            <p className="text-caption text-muted-foreground">
-              {[
-                t('library.tracksCount', { count: snapshot.tracks.length }),
-                t('library.albumsCount', { count: snapshot.albums.length }),
-                t('library.artistsCount', { count: snapshot.artists.length }),
-              ].join(' · ')}
-            </p>
+            <p className="text-caption text-muted-foreground">{counts.join(' · ')}</p>
           ) : null}
           <div className="flex items-center gap-3">
             <Button tone="secondary" onClick={() => void refreshLibrary({ full: true })}>
@@ -232,22 +296,41 @@ export function Settings() {
         </Section>
       ) : null}
 
-      {session.status === 'signedIn' ? (
-        <Section title={t('settings.errorLog')}>
-          <ErrorLog />
-        </Section>
-      ) : null}
+      <Section title={t('settings.diagnostics')}>
+        <p className="text-body">{t('settings.version', { version: appVersion })}</p>
+        <dl className="flex flex-col gap-1 text-caption">
+          <Fact
+            label={t('settings.diagnosticsCommit')}
+            value={appCommit ?? t('settings.diagnosticsUnknown')}
+          />
+          <Fact
+            label={t('settings.server')}
+            value={
+              signedIn && session.session
+                ? session.session.server.url
+                : t('settings.diagnosticsUnknown')
+            }
+          />
+          {signedIn && showCount ? (
+            <Fact label={t('settings.library')} value={counts.join(' · ')} />
+          ) : null}
+          {signedIn ? (
+            <Fact label={t('settings.diagnosticsLastRefresh')} value={lastRefresh} />
+          ) : null}
+        </dl>
+        <p className="text-caption text-muted-foreground">{t('settings.exportLogHelp')}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button tone="secondary" disabled={exporting} onClick={exportLog}>
+            {t('settings.exportLog')}
+          </Button>
+        </div>
+        <h3 className="text-label font-medium">{t('settings.errorLog')}</h3>
+        <ErrorLog />
+      </Section>
 
       <Section title={t('settings.about')}>
-        <p className="text-body">
-          {t('settings.version', {
-            version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0',
-          })}
-        </p>
+        <p className="text-body">{t('settings.version', { version: appVersion })}</p>
         <p className="text-caption text-muted-foreground">{t('settings.licence')}</p>
-        {settings.mode === 'advanced' ? (
-          <p className="text-caption text-muted-foreground">{t('settings.diagnosticsLater')}</p>
-        ) : null}
       </Section>
     </div>
   );
@@ -261,6 +344,73 @@ function Captioned({ id, label, children }: { id: string; label: string; childre
         {label}
       </span>
       {children}
+    </div>
+  );
+}
+
+/** A checkbox row: the label in body-strong, what it does in a caption under it. */
+function Toggle({
+  id,
+  label,
+  help,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  help: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex items-start gap-3 text-body" htmlFor={id}>
+      <span className="grid size-6 shrink-0 place-items-center">
+        <input
+          id={id}
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          className={`size-4 accent-primary ${focusRing}`}
+        />
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="font-medium">{label}</span>
+        <span className="text-caption text-muted-foreground">{help}</span>
+      </span>
+    </label>
+  );
+}
+
+/** A setting that is not built yet: shown so the layout is whole, switched off, never blue (rule 1). */
+function Later({ id, label }: { id: string; label: string }) {
+  const { t } = useTranslation();
+  return (
+    <label className="flex items-start gap-3 text-body text-muted-foreground" htmlFor={id}>
+      <span className="grid size-6 shrink-0 place-items-center">
+        <input
+          id={id}
+          type="checkbox"
+          disabled
+          aria-describedby={`${id}-later`}
+          className="size-4 cursor-not-allowed"
+        />
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="font-medium">{label}</span>
+        <span id={`${id}-later`} className="text-caption">
+          {t('settings.comingLater')}
+        </span>
+      </span>
+    </label>
+  );
+}
+
+/** One line of Diagnostics: the name, then the figure, which may wrap (a long server address). */
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex min-w-0 flex-wrap gap-x-2">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-all text-foreground">{value}</dd>
     </div>
   );
 }

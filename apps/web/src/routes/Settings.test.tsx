@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LibraryIndex, buildSnapshot } from '@renaissance/core';
 
+import { localErrorsStore } from '../lib/errors';
 import { setLanguage } from '../lib/i18n';
 import { libraryStore } from '../lib/library';
 import { settingsStore, updateSettings } from '../lib/settings';
@@ -18,8 +19,128 @@ describe('Settings', () => {
       theme: 'system',
       wifiQuality: 'lossless',
       albumAwareShuffle: false,
+      rememberVolume: true,
     });
     setLanguage('en');
+    vi.restoreAllMocks();
+  });
+
+  it('shows every section as its own card, with what is not built yet switched off and marked', async () => {
+    setLanguage('en');
+    signInFake();
+    renderApp('/settings');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    for (const name of [
+      'Appearance',
+      'Playback',
+      'Audio',
+      'Downloads',
+      'Network',
+      'Server and account',
+      'Library',
+      'Diagnostics',
+      'About',
+    ]) {
+      const card = screen.getByRole('region', { name });
+      expect(within(card).getByRole('heading', { level: 2, name })).toBeInTheDocument();
+    }
+    for (const name of ['Audio', 'Downloads']) {
+      const boxes = within(screen.getByRole('region', { name })).getAllByRole('checkbox');
+      expect(boxes.length).toBeGreaterThan(0);
+      for (const box of boxes) {
+        expect(box).toBeDisabled();
+        expect(box).toHaveAccessibleDescription('Coming later');
+      }
+    }
+    const servers = within(screen.getByRole('region', { name: 'Server and account' }));
+    expect(servers.getByText('Signed in as Sahil')).toBeInTheDocument();
+    expect(servers.getByText(/http:\/\/demo\.local/)).toBeInTheDocument();
+    const diagnostics = within(screen.getByRole('region', { name: 'Diagnostics' }));
+    expect(diagnostics.getByText(/^Version \d/)).toBeInTheDocument();
+    expect(diagnostics.getByText('Server')).toBeInTheDocument();
+    expect(diagnostics.getByText('Build')).toBeInTheDocument();
+    expect(diagnostics.getByText('http://demo.local')).toBeInTheDocument();
+    expect(diagnostics.getByText(/^\d+ songs? · \d+ albums? · \d+ artists?$/)).toBeInTheDocument();
+    expect(diagnostics.getByText('Last refresh')).toBeInTheDocument();
+    expect(diagnostics.queryByText('Not yet')).not.toBeInTheDocument();
+    // One blue at most: signed in, nothing on the page is the primary.
+    expect(document.querySelectorAll('main .bg-primary')).toHaveLength(0);
+  });
+
+  it('the volume slider moves the player, and remembering the volume is a switch that persists', async () => {
+    setLanguage('en');
+    const { player } = signInFake();
+    renderApp('/settings');
+    const playback = within(await screen.findByRole('region', { name: 'Playback' }));
+    const slider = playback.getByRole('slider', { name: 'Volume' });
+    expect(slider).toHaveValue('100');
+    fireEvent.change(slider, { target: { value: '40' } });
+    expect(player.snapshot.volume).toBeCloseTo(0.4);
+    expect(await playback.findByText('40%')).toBeInTheDocument();
+    const user = userEvent.setup();
+    const remember = playback.getByRole('checkbox', { name: /Remember the volume/ });
+    expect(remember).toBeChecked();
+    await user.click(remember);
+    expect(settingsStore.get().rememberVolume).toBe(false);
+    expect(JSON.parse(localStorage.getItem('renaissance.settings') ?? '{}').rememberVolume).toBe(
+      false,
+    );
+    expect(remember).not.toBeChecked();
+  });
+
+  it('Export log saves one JSON file with the version, server, library figures and the log', async () => {
+    setLanguage('en');
+    signInFake();
+    localErrorsStore.set([
+      {
+        at: '2026-12-10T08:00:00.000Z',
+        kind: 'playback',
+        message: 'a song would not play',
+        detail: { id: 't1', token: 'secret' },
+      },
+    ]);
+    let saved: Blob | null = null;
+    const create = vi.fn((blob: Blob) => {
+      saved = blob;
+      return 'blob:diagnostics';
+    });
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: create });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download);
+    });
+    try {
+      renderApp('/settings');
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Export log' }));
+      await waitFor(() => expect(downloads).toHaveLength(1));
+      expect(downloads[0]).toMatch(/^renaissance-log-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.json$/);
+      expect(await screen.findByText(`Saved ${downloads[0]}`)).toBeInTheDocument();
+      expect(create).toHaveBeenCalledTimes(1);
+      const blob = saved as Blob | null;
+      expect(blob?.type).toBe('application/json');
+      const text = await blob!.text();
+      const data = JSON.parse(text);
+      expect(data.format).toBe('renaissance-diagnostics');
+      expect(data.app.version).toMatch(/^\d/);
+      expect(data.app.platform).toBe('web');
+      expect(data.server).toEqual({ url: 'http://demo.local', userName: 'Sahil' });
+      expect(data.library.tracks).toBeGreaterThan(0);
+      expect(data.library.lastRefresh).toBe('2026-11-17T21:00:00.000Z');
+      expect(data.log.source).toBe('device');
+      expect(data.log.entries).toEqual([
+        expect.objectContaining({ kind: 'playback', detail: { id: 't1' } }),
+      ]);
+      expect(text).not.toContain('secret');
+      expect(text).not.toContain('"tok"');
+    } finally {
+      localErrorsStore.set([]);
+      Reflect.deleteProperty(URL, 'createObjectURL');
+      Reflect.deleteProperty(URL, 'revokeObjectURL');
+    }
   });
 
   it('switches mode, theme and quality, persists them, and sets data attributes', async () => {
@@ -40,7 +161,9 @@ describe('Settings', () => {
     expect(settingsStore.get().albumAwareShuffle).toBe(true);
     expect(screen.getByText('Signed in as Sahil')).toBeInTheDocument();
     expect(screen.getByText(/Encrypted in this browser/)).toBeInTheDocument();
-    expect(screen.getByText(/Version \d/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'About' })).getByText(/Version \d/),
+    ).toBeInTheDocument();
     // Two library buttons, two names: the full rebuild and the quick refresh.
     expect(screen.getByRole('button', { name: 'Rebuild library' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Refresh library' })).toHaveLength(1);
@@ -78,18 +201,20 @@ describe('Settings', () => {
       ready: true,
       sync: { status: 'idle', progress: null, mode: null, error: null },
     });
-    expect(await screen.findByText('0 songs · 0 albums · 0 artists')).toBeInTheDocument();
+    const library = within(screen.getByRole('region', { name: 'Library' }));
+    expect(await library.findByText('0 songs · 0 albums · 0 artists')).toBeInTheDocument();
   });
 
-  it('the theme, language and network groups have a visible caption, not only an aria-label (design AC)', async () => {
+  it('the mode, theme, language and connection groups have a visible caption, not only an aria-label (design AC)', async () => {
     setLanguage('en');
     renderApp('/settings');
     const theme = await screen.findByRole('radiogroup', { name: 'Theme' });
     const main = within(screen.getByRole('main'));
     for (const [name, group] of [
+      ['Mode', main.getByRole('radiogroup', { name: 'Mode' })],
       ['Theme', theme],
       ['Language', main.getByRole('radiogroup', { name: 'Language' })],
-      ['Network', main.getByRole('radiogroup', { name: 'Network' })],
+      ['Connection', main.getByRole('radiogroup', { name: 'Connection' })],
     ] as const) {
       const labelId = group.getAttribute('aria-labelledby');
       expect(labelId, name).toBeTruthy();
