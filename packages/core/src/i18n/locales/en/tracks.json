@@ -38,5 +38,9 @@
   },
   "error": {
     "unreachable": "The server could not be reached. Try again when it is back."
+  },
+  "radio": {
+    "songRadio": "Song radio",
+    "stop": "Stop radio"
   }
 }

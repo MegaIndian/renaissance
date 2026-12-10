@@ -5,10 +5,12 @@ import { useNavigate } from 'react-router';
 import { titleOf } from '../lib/names';
 import { addToQueue, playNext, toggleFavorite } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
+import { useMode } from '../lib/mode';
+import { startSongRadio } from '../lib/radio';
 import { Menu } from './Menu';
 import type { MenuItem } from './Menu';
 
-/** The "more" menu every track row shares: queue, playlist, favourite and navigation actions. */
+/** The "more" menu every track row shares: queue, song radio (F43), playlist, favourite and navigation actions. */
 export function TrackMenu({
   track,
   extra = [],
@@ -23,6 +25,7 @@ export function TrackMenu({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const mode = useMode();
   const items: MenuItem[] = [
     { key: 'next', label: t('queue.playNext'), icon: 'next', onSelect: () => playNext([track], t) },
     {
@@ -30,6 +33,12 @@ export function TrackMenu({
       label: t('queue.addToQueue'),
       icon: 'queue',
       onSelect: () => addToQueue([track], t),
+    },
+    {
+      key: 'radio',
+      label: mode === 'simple' ? t('radio.moreLikeThis') : t('radio.songRadio'),
+      icon: 'radio',
+      onSelect: () => void startSongRadio(track, t),
     },
     {
       key: 'playlist',

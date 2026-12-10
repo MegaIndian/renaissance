@@ -5,16 +5,19 @@ import { useTranslation } from 'react-i18next';
 
 import { titleOf } from '../lib/names';
 import { getPlayer } from '../lib/player';
+import { radioName, radioStore, stopRadio } from '../lib/radio';
+import { useStoreValue } from '../lib/useStore';
 import { toast } from '../lib/toast';
 import { usePlayer } from '../lib/usePlayer';
 import { Button } from './Button';
 import { EmptyState } from './EmptyState';
+import { Icon } from './Icon';
 import { useTrackRowHeight } from './TrackList';
 import { TrackRow } from './TrackRow';
 import { VirtualList } from './VirtualList';
 
 /**
- * The queue (F22): now playing, up next with drag to reorder (and Move up / Move down in each row's
+ * The queue (F22): the radio playing, when one is (F43), with Stop radio; now playing, up next with drag to reorder (and Move up / Move down in each row's
  * menu for the keyboard), remove, clear with undo, and what played earlier. Up next renders only
  * the rows in view, as the songs list does: a shuffle of a 20,000-song library is a few dozen rows
  * in the DOM, not twenty thousand (func AI).
@@ -24,6 +27,7 @@ export function QueueList() {
   const snapshot = usePlayer();
   const player = getPlayer();
   const rowHeight = useTrackRowHeight();
+  const radio = useStoreValue(radioStore);
   const { queue, status } = snapshot;
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -56,8 +60,29 @@ export function QueueList() {
     moveWithUndo(from, toQueueIndex);
   };
 
+  const radioLabel = radio
+    ? t(radio.source.kind === 'artist' ? 'radio.sourceArtist' : 'radio.sourceSong', {
+        name: radioName(radio.source, t),
+      })
+    : null;
+
   return (
     <div className="flex flex-col gap-6">
+      {radioLabel ? (
+        <section
+          aria-label={radioLabel}
+          className="flex items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-2"
+          data-testid="queue-radio"
+        >
+          <p className="flex min-w-0 items-center gap-2 text-body">
+            <Icon name="radio" className="size-4 text-muted-foreground" />
+            <span className="truncate">{radioLabel}</span>
+          </p>
+          <Button tone="secondary" className="shrink-0" onClick={() => stopRadio(t)}>
+            {t('radio.stop')}
+          </Button>
+        </section>
+      ) : null}
       <section className="flex flex-col gap-2" aria-label={t('queue.nowPlaying')}>
         <h2 className="text-label font-medium text-muted-foreground">{t('queue.nowPlaying')}</h2>
         <TrackRow

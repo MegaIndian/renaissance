@@ -11,5 +11,8 @@
   "mood": {
     "button": "Mood",
     "on": "Mood on"
+  },
+  "radio": {
+    "short": "Radio"
   }
 }

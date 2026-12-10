@@ -367,6 +367,19 @@ describe('JellyfinAdapter calls', () => {
     );
   });
 
+  it('asks the server for an artist mix and a song mix with the user data the radio scores (F43)', async () => {
+    const { adapter, calls } = make({
+      'GET /Artists/ar%201/InstantMix': () => items([jfAudio('t1', 'One')]),
+      'GET /Items/t1/InstantMix': () => items([jfAudio('t2', 'Two')]),
+    });
+    const lib = adapter.library(session);
+    expect((await lib.artistMix('ar 1', 30)).map((t) => t.id)).toEqual(['t1']);
+    expect(calls.at(-1)?.url.searchParams.get('limit')).toBe('30');
+    expect(calls.at(-1)?.url.searchParams.get('userId')).toBe('u1');
+    expect(calls.at(-1)?.url.searchParams.get('Fields')).toContain('MediaStreams');
+    expect((await lib.instantMix('t1')).map((t) => t.id)).toEqual(['t2']);
+  });
+
   it('pages through every id without images or user data', async () => {
     const { adapter, calls } = make({
       'GET /Items': (url) => {

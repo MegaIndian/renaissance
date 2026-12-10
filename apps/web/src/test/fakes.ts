@@ -135,17 +135,24 @@ export interface FakeAdapterCalls {
   favorites: { id: string; favorite: boolean }[];
   reports: PlaybackReport[];
   playlists: string[];
+  /** Mixes asked for (F43): `artist <id> <limit>` or `song <id> <limit>`. */
+  mixes: string[];
 }
 
 export interface FakeAdapterOptions {
   fail?: { favorites?: boolean };
   /** Awaited before a favourite call answers, so a test can hold the server's answer back. */
   favoritesGate?: () => Promise<void>;
+  /** What the server mixes around an artist or a song (radio, F43); nothing when left out. */
+  mixes?: {
+    artist?: (id: string, limit: number) => Track[];
+    song?: (id: string, limit: number) => Track[];
+  };
 }
 
 export function fakeAdapter(options: FakeAdapterOptions = {}) {
   const fail = options.fail ?? {};
-  const calls: FakeAdapterCalls = { favorites: [], reports: [], playlists: [] };
+  const calls: FakeAdapterCalls = { favorites: [], reports: [], playlists: [], mixes: [] };
   const page = <T>(items: T[]): Promise<{ items: T[]; total: number }> =>
     Promise.resolve({ items, total: items.length });
   const adapter = {
@@ -214,6 +221,14 @@ export function fakeAdapter(options: FakeAdapterOptions = {}) {
           : Promise.reject(new ServerError(404, `/Items/${id}`)),
       artist: () => Promise.resolve(artists[0]),
       similarArtists: () => Promise.resolve([]),
+      artistMix: (id: string, limit = 50) => {
+        calls.mixes.push(`artist ${id} ${limit}`);
+        return Promise.resolve(options.mixes?.artist?.(id, limit) ?? []);
+      },
+      instantMix: (id: string, limit = 50) => {
+        calls.mixes.push(`song ${id} ${limit}`);
+        return Promise.resolve(options.mixes?.song?.(id, limit) ?? []);
+      },
       playlistTracks: () => Promise.resolve([{ ...tracks[2], entryId: 'e3' }]),
       recentlyPlayed: () => Promise.resolve([tracks[1]]),
     }),

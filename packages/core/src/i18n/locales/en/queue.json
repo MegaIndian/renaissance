@@ -15,5 +15,9 @@
     "dragHandle": "Drag to reorder",
     "count": "{{count, number}} songs",
     "count_one": "{{count, number}} song"
+  },
+  "radio": {
+    "sourceArtist": "Artist radio: {{name}}",
+    "sourceSong": "Song radio: {{name}}"
   }
 }

@@ -5,6 +5,7 @@ import { useParams } from 'react-router';
 
 import { playNow } from '../lib/actions';
 import { artistNameOf } from '../lib/names';
+import { startArtistRadio } from '../lib/radio';
 import {
   isNotFound,
   useArtist,
@@ -26,7 +27,7 @@ import { TrackList } from './Library';
 
 /**
  * Artist page (F10): art, name, biography, albums (full length) and singles/EPs, songs the artist
- * appears on, similar artists from the server. All lists come from the cache except the biography
+ * appears on, similar artists from the server, and artist radio (F43). All lists come from the cache except the biography
  * and similar artists. The route id may be any id the server uses for this artist (the `/Artists`
  * one or the one tracks carry); songs and albums are matched by every id known for the name, and by
  * the name itself, so a server with two entities for one artist shows one full page (and works with
@@ -105,6 +106,10 @@ export function ArtistPage() {
             >
               <Icon name="shuffle" className="size-4" />
               {t('artist.shuffleAll')}
+            </Button>
+            <Button tone="secondary" onClick={() => void startArtistRadio(artist, t)}>
+              <Icon name="radio" className="size-4" />
+              {mode === 'simple' ? t('radio.moreLikeThis') : t('radio.artistRadio')}
             </Button>
             <FavoriteButton kind="artist" item={artist} />
           </div>

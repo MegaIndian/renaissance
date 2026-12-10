@@ -11,5 +11,8 @@
     "playAll": "Play all",
     "shuffleAll": "Shuffle",
     "notFound": "This artist is not on the server any more"
+  },
+  "radio": {
+    "artistRadio": "Artist radio"
   }
 }
