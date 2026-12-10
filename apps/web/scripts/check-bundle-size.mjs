@@ -19,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 // moved to its own chunk and the vibes' station numbers to the hub-only `discover-vibes.ts`.
 // 2026-12-10: the catalogs load per screen (only English `shell` is in the first load), 217.6 to
 // 214.0 kB; the budget stays.
+// The hand-off to other devices (2026-12-10): `handoff.ts` loads in its own chunk and zod's builders
+// are marked pure, so schemas the web never uses are left out (0.4 kB).
 const BUDGET = 218 * 1024;
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const html = readFileSync(`${dist}index.html`, 'utf8');

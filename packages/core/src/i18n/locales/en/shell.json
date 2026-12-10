@@ -103,7 +103,8 @@
     "startedPlaying": "Playing {{title}}",
     "startedPlayingCount": "Playing {{count, number}} songs",
     "startedPlayingCount_one": "Playing {{count, number}} song",
-    "saveFailed": "The queue could not be saved in this browser. It lasts until this tab closes."
+    "saveFailed": "The queue could not be saved in this browser. It lasts until this tab closes.",
+    "playingElsewhere": "Playing on {{device}} now, so it paused here."
   },
   "library": {
     "albums": "Albums",

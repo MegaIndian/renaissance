@@ -4,6 +4,7 @@ import { cacheStore } from './cache.js';
 import { openDatabase } from './database.js';
 import { errorLog } from './errors.js';
 import { hiddenItems } from '../discover/hidden.js';
+import { nowPlayingStore } from './now-playing.js';
 import { profileStore } from './profiles.js';
 import { requestStore } from './requests.js';
 
@@ -20,6 +21,8 @@ export interface Stores {
   hidden: ReturnType<typeof hiddenItems>;
   /** Problems the player reported and the hub's own warnings and errors. */
   errors: ReturnType<typeof errorLog>;
+  /** What each profile is listening to, for the next device opened. */
+  nowPlaying: ReturnType<typeof nowPlayingStore>;
   close(): void;
 }
 
@@ -32,6 +35,7 @@ export function createStores(path: string): Stores {
     cache: cacheStore(db),
     hidden: hiddenItems(db),
     errors: errorLog(db),
+    nowPlaying: nowPlayingStore(db),
     close: () => db.close(),
   };
 }

@@ -124,6 +124,13 @@ export const migrations: readonly string[] = [
      detail TEXT
    );
    CREATE INDEX error_log_by_at ON error_log (at);`,
+  // What each profile is listening to, so another device picks up at the same song and second.
+  `CREATE TABLE now_playing (
+     profile TEXT PRIMARY KEY,
+     device TEXT NOT NULL,
+     state TEXT NOT NULL,
+     at TEXT NOT NULL
+   );`,
 ];
 
 /** The database file cannot be opened, written or migrated: a read-only volume, a full disk, a bad path. */

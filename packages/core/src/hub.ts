@@ -427,6 +427,38 @@ export type InstantResults = z.infer<typeof InstantResults>;
 
 // Events (SSE)
 
+/**
+ * What a user is listening to, kept on the hub so another device picks up at the same song and
+ * second (F22 across devices). `queue` is the web player's saved-queue record (song ids, order,
+ * shuffle, repeat); the hub keeps it as it is.
+ */
+export const NowPlayingInput = z.object({
+  /** A random id per browser, so a device can tell its own writes from another's. */
+  device: z.string().min(1).max(64),
+  /** "iPhone", "Mac", "Windows": what the other device says it is playing on. */
+  deviceName: z.string().max(40).optional(),
+  queue: z.looseObject({ ids: z.array(z.string().max(64)).max(25_000) }),
+  position: z.number().min(0).max(1_000_000),
+  playing: z.boolean(),
+});
+export type NowPlayingInput = z.infer<typeof NowPlayingInput>;
+
+/** The position and play state alone, from the device that holds the session. */
+export const NowPlayingPosition = z.object({
+  device: z.string().min(1).max(64),
+  position: z.number().min(0).max(1_000_000),
+  playing: z.boolean(),
+});
+export type NowPlayingPosition = z.infer<typeof NowPlayingPosition>;
+
+export const NowPlaying = NowPlayingInput.extend({
+  /** When the hub took it. */
+  at: z.iso.datetime(),
+  /** Milliseconds since `at` when the hub answered: a device works out the second from it, whatever its clock says. */
+  age: z.number().min(0),
+});
+export type NowPlaying = z.infer<typeof NowPlaying>;
+
 export const HubEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('request'), request: MusicRequest }),
   z.object({ type: z.literal('ready'), request: MusicRequest }),
@@ -436,6 +468,15 @@ export const HubEvent = z.discriminatedUnion('type', [
    */
   z.object({ type: z.literal('catalogue'), result: CatalogueSearch }),
   z.object({ type: z.literal('ping'), at: z.iso.datetime() }),
+  /** Another device (or tab) took over or changed the queue: the whole state. */
+  z.object({ type: z.literal('now-playing'), state: NowPlaying }),
+  /** The device that holds the session moved on, paused or played: position and state alone. */
+  z.object({
+    type: z.literal('now-playing-position'),
+    device: z.string(),
+    position: z.number(),
+    playing: z.boolean(),
+  }),
 ]);
 export type HubEvent = z.infer<typeof HubEvent>;
 

@@ -103,7 +103,8 @@
     "startedPlaying": "{{title}} વાગે છે",
     "startedPlayingCount": "{{count, number}} ગીતો વાગે છે",
     "startedPlayingCount_one": "{{count, number}} ગીત વાગે છે",
-    "saveFailed": "કતાર આ બ્રાઉઝરમાં સાચવી શકાઈ નહીં. આ ટૅબ બંધ થાય ત્યાં સુધી રહેશે."
+    "saveFailed": "કતાર આ બ્રાઉઝરમાં સાચવી શકાઈ નહીં. આ ટૅબ બંધ થાય ત્યાં સુધી રહેશે.",
+    "playingElsewhere": "હવે {{device}} પર વાગી રહ્યું છે, એટલે અહીં થોભાવ્યું."
   },
   "library": {
     "albums": "આલ્બમ",
