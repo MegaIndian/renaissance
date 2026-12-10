@@ -3,6 +3,7 @@ import type { Track } from '@renaissance/core';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { AddToMine } from './AddToMine';
 import { Artwork, colorIndex } from './Artwork';
 import { FavoriteButton } from './FavoriteButton';
 import { Icon } from './Icon';
@@ -125,6 +126,7 @@ export function TrackRow({
       <span className="hidden shrink-0 font-mono text-caption text-muted-foreground sm:inline">
         {formatDuration(track.duration)}
       </span>
+      <AddToMine id={track.id} title={title} through={[track.albumId, ...track.artistIds]} />
       <FavoriteButton kind="track" item={track} />
       <TrackMenu
         track={track}

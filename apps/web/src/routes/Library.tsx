@@ -1,4 +1,4 @@
-import { filterAlbums, filterTracks, sortItems } from '@renaissance/core';
+import { filterAlbums, filterTracks, mineOf, sortItems } from '@renaissance/core';
 import type { Album, Artist, SortKey, SortOrder } from '@renaissance/core';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,9 +6,12 @@ import { Link, useSearchParams } from 'react-router';
 
 import { playNow } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
+import { collectionStore } from '../lib/hub';
 import { useMode } from '../lib/mode';
 import { artistNameOf, titleOf } from '../lib/names';
 import { useLibrary, useSession } from '../lib/queries';
+import { useStoreSlice } from '../lib/useStore';
+import { AddToMine } from '../components/AddToMine';
 import { Button } from '../components/Button';
 import { AlbumCard, ArtistCard, LabelCard, PlaylistCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
@@ -74,6 +77,9 @@ export function Library() {
         : 'desc';
   const view: View =
     params.get('view') === 'list' ? 'list' : section === 'tracks' ? 'list' : 'grid';
+  // F86: the profile's collection, once the hub has answered; "Mine" waits for it.
+  const index = useStoreSlice(collectionStore, (s) => s.index);
+  const mineOnly = params.get('mine') === '1' && !!index;
   const favoritesOnly = params.get('favorites') === '1';
   const genre = params.get('genre');
   const yearParam = Number(params.get('year'));
@@ -89,10 +95,34 @@ export function Library() {
     setParams(next, { replace: true });
   };
 
+  // Mine narrows every section to what this profile holds (songs, albums, their artists).
+  const scoped = useMemo(
+    () =>
+      mineOnly && index
+        ? mineOf(index, {
+            tracks: snapshot.tracks,
+            albums: snapshot.albums,
+            artists: section === 'albumArtists' ? snapshot.albumArtists : snapshot.artists,
+          })
+        : {
+            tracks: snapshot.tracks,
+            albums: snapshot.albums,
+            artists: section === 'albumArtists' ? snapshot.albumArtists : snapshot.artists,
+          },
+    [
+      mineOnly,
+      index,
+      section,
+      snapshot.tracks,
+      snapshot.albums,
+      snapshot.artists,
+      snapshot.albumArtists,
+    ],
+  );
   const tracks = useMemo(
     () =>
       sortItems(
-        filterTracks(snapshot.tracks, {
+        filterTracks(scoped.tracks, {
           favorites: favoritesOnly,
           ...(genre ? { genre } : {}),
           ...(year ? { year } : {}),
@@ -101,12 +131,12 @@ export function Library() {
         order,
         seed,
       ),
-    [snapshot.tracks, favoritesOnly, genre, year, sort, order, seed],
+    [scoped.tracks, favoritesOnly, genre, year, sort, order, seed],
   );
   const albums = useMemo(
     () =>
       sortItems(
-        filterAlbums(snapshot.albums, {
+        filterAlbums(scoped.albums, {
           favorites: favoritesOnly,
           ...(genre ? { genre } : {}),
           ...(year ? { year } : {}),
@@ -115,19 +145,17 @@ export function Library() {
         order,
         seed,
       ),
-    [snapshot.albums, favoritesOnly, genre, year, sort, order, seed],
+    [scoped.albums, favoritesOnly, genre, year, sort, order, seed],
   );
   const artists = useMemo(
     () =>
       sortItems(
-        (section === 'albumArtists' ? snapshot.albumArtists : snapshot.artists).filter(
-          (a) => !favoritesOnly || a.isFavorite,
-        ),
+        scoped.artists.filter((a) => !favoritesOnly || a.isFavorite),
         sort,
         order,
         seed,
       ),
-    [section, snapshot.albumArtists, snapshot.artists, favoritesOnly, sort, order, seed],
+    [scoped.artists, favoritesOnly, sort, order, seed],
   );
   const playlists = useMemo(
     () => sortItems(snapshot.playlists, sort, order, seed),
@@ -155,7 +183,7 @@ export function Library() {
     years: t('library.years'),
     playlists: t('library.playlists'),
   };
-  const hasFilters = favoritesOnly || !!genre || !!year;
+  const hasFilters = mineOnly || favoritesOnly || !!genre || !!year;
   // The cache is still being read, or the first sync over an empty cache is running: no count line
   // (it would say 0) and no empty sentence (nothing is known yet).
   const firstSync =
@@ -171,7 +199,13 @@ export function Library() {
         <EmptyState title={t('library.firstSyncFailed')} quiet />
       ) : (
         <EmptyState
-          title={hasFilters ? t('library.nothingMatches') : t('library.nothingHere')}
+          title={
+            mineOnly && !favoritesOnly && !genre && !year
+              ? t('library.mineEmpty')
+              : hasFilters
+                ? t('library.nothingMatches')
+                : t('library.nothingHere')
+          }
           quiet
         />
       )
@@ -194,6 +228,7 @@ export function Library() {
               sort: null,
               order: null,
               view: null,
+              // Mine is whose music, not a filter of one section: it stays across sections.
               favorites: null,
               genre: null,
               year: null,
@@ -210,9 +245,12 @@ export function Library() {
             update({ sort: s, order: o, seed: s === 'random' ? String(Date.now()) : null })
           }
           allowedSorts={sortKeysFor[section]}
-          onClear={() => update({ favorites: null, genre: null, year: null })}
+          onClear={() => update({ mine: null, favorites: null, genre: null, year: null })}
           {...(section !== 'tracks' && section !== 'playlists'
             ? { view, onView: (v: View) => update({ view: v }) }
+            : {})}
+          {...(index && section !== 'playlists'
+            ? { mineOnly, onMineOnly: (v: boolean) => update({ mine: v ? '1' : null }) }
             : {})}
           {...(section !== 'playlists'
             ? {
@@ -380,11 +418,11 @@ function AlbumGrid({ albums, view }: { albums: Album[]; view: View }) {
         rowHeight={rowHeight}
         keyOf={(a) => a.id}
         renderItem={(album) => (
-          <Link
-            to={`/album/${encodeURIComponent(album.id)}`}
-            className="flex h-14 items-center gap-3 border-b border-border px-2 hover:bg-muted/40"
-          >
-            <span className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-14 items-center gap-2 border-b border-border px-2 hover:bg-muted/40">
+            <Link
+              to={`/album/${encodeURIComponent(album.id)}`}
+              className={`flex min-w-0 flex-1 flex-col rounded-sm ${focusRing}`}
+            >
               <span className="truncate text-body font-medium">{titleOf(album, t)}</span>
               <span className="truncate text-caption text-muted-foreground">
                 {[
@@ -395,8 +433,9 @@ function AlbumGrid({ albums, view }: { albums: Album[]; view: View }) {
                   .filter(Boolean)
                   .join(' · ')}
               </span>
-            </span>
-          </Link>
+            </Link>
+            <AddToMine id={album.id} title={titleOf(album, t)} through={album.artistIds} />
+          </div>
         )}
       />
     );

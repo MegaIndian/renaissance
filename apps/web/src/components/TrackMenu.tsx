@@ -3,6 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { titleOf } from '../lib/names';
+import { removeFromMine } from '../lib/collection-actions';
+import { collectionStore } from '../lib/hub';
+import { useStoreSlice } from '../lib/useStore';
 import { addToQueue, playNext, toggleFavorite } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
 import { Menu } from './Menu';
@@ -23,6 +26,8 @@ export function TrackMenu({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  // Filed in this profile's collection itself (F86): it can be taken out here.
+  const entry = useStoreSlice(collectionStore, (s) => s.items?.find((i) => i.item === track.id));
   const items: MenuItem[] = [
     { key: 'next', label: t('queue.playNext'), icon: 'next', onSelect: () => playNext([track], t) },
     {
@@ -61,6 +66,16 @@ export function TrackMenu({
             icon: 'person' as const,
             onSelect: () =>
               void navigate(`/artist/${encodeURIComponent(track.artistIds[0] ?? '')}`),
+          },
+        ]
+      : []),
+    ...(entry
+      ? [
+          {
+            key: 'mine',
+            label: t('collection.remove'),
+            icon: 'close' as const,
+            onSelect: () => void removeFromMine(entry, t),
           },
         ]
       : []),

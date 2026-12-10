@@ -6,8 +6,10 @@ import { setLanguage } from '../lib/i18n';
 import { updateSettings } from '../lib/settings';
 import { LibraryIndex, buildSnapshot } from '@renaissance/core';
 
+import { collectionStore, setHubForTests } from '../lib/hub';
 import { libraryStore } from '../lib/library';
 import { signInFake } from '../test/fakes';
+import { entry, fakeHub } from '../test/hub';
 import { renderApp } from '../test/render';
 
 describe('Library', () => {
@@ -179,5 +181,84 @@ describe('Library', () => {
       await screen.findByText('Your library appears here after you sign in'),
     ).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Sign in' }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Library: Mine (F86)', () => {
+  afterEach(() => {
+    updateSettings({ mode: 'simple' });
+    setHubForTests(null);
+  });
+
+  it('filters every section to what this profile holds, next to the other filters', async () => {
+    setLanguage('en');
+    updateSettings({ mode: 'advanced' });
+    signInFake();
+    setHubForTests(fakeHub().client);
+    // Kevin added one song, Fluffing a Duck, and nothing else.
+    collectionStore.load([entry('t3', { title: 'Fluffing a Duck' })]);
+    renderApp('/library?section=tracks');
+    const user = userEvent.setup();
+    await screen.findByRole('radiogroup', { name: 'Library section' });
+    expect(screen.getByText('4 songs')).toBeInTheDocument();
+    const mine = screen.getByRole('button', { name: 'Mine' });
+    expect(mine).toHaveAttribute('aria-pressed', 'false');
+    await user.click(mine);
+    expect(screen.getByRole('button', { name: 'Mine' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('1 song')).toBeInTheDocument();
+    expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Play Fluffing a Duck' })).toBeInTheDocument();
+    // The album it is not on is not "mine"; the artist of the song is.
+    await user.click(screen.getByRole('radio', { name: 'Albums' }));
+    expect(screen.getByText('Nothing in your collection here yet')).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Artists' }));
+    expect(screen.getByText('1 artist')).toBeInTheDocument();
+  });
+
+  it('offers no Mine filter while the collection is unknown', async () => {
+    setLanguage('en');
+    updateSettings({ mode: 'advanced' });
+    signInFake();
+    renderApp('/library?section=tracks&mine=1');
+    await screen.findByRole('radiogroup', { name: 'Library section' });
+    expect(screen.queryByRole('button', { name: 'Mine' })).not.toBeInTheDocument();
+    // The URL asked for Mine, but nothing is known: everything shows.
+    expect(screen.getByText('4 songs')).toBeInTheDocument();
+  });
+
+  it('the row "+" files a library song in the collection at once and the "+" goes', async () => {
+    setLanguage('en');
+    signInFake();
+    const hub = fakeHub({ collection: [] });
+    setHubForTests(hub.client);
+    collectionStore.load([]);
+    renderApp('/library?section=tracks');
+    const user = userEvent.setup();
+    await screen.findByRole('radiogroup', { name: 'Library section' });
+    expect(screen.getAllByRole('button', { name: /to my collection$/ })).toHaveLength(4);
+    await user.click(screen.getByRole('button', { name: 'Add Carefree to my collection' }));
+    expect(hub.client.addToCollection).toHaveBeenCalledWith('t2');
+    expect(hub.created).toEqual([]);
+    expect(screen.getByRole('status')).toHaveTextContent('Added Carefree to your collection');
+    expect(
+      screen.queryByRole('button', { name: 'Add Carefree to my collection' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /to my collection$/ })).toHaveLength(3);
+  });
+
+  it('a song held through its album shows no "+"', async () => {
+    setLanguage('en');
+    signInFake();
+    setHubForTests(fakeHub().client);
+    collectionStore.load([entry('al1', { kind: 'album', title: 'Royalty Free' })]);
+    renderApp('/library?section=tracks');
+    await screen.findByRole('radiogroup', { name: 'Library section' });
+    // Sneaky Snitch and Carefree are on Royalty Free.
+    expect(
+      screen.getAllByRole('button', { name: /to my collection$/ }).map((b) => b.ariaLabel),
+    ).toEqual([
+      'Add Fluffing a Duck to my collection',
+      'Add Monkeys Spinning Monkeys to my collection',
+    ]);
   });
 });

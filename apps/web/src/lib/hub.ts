@@ -7,10 +7,12 @@
  */
 import {
   HubClientError,
+  createCollectionCache,
   createHubClient,
   createStore,
   newerRequest,
   normalize,
+  plusAction,
 } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
 import type {
@@ -64,6 +66,21 @@ hubStore.subscribe(({ client }) => {
 /** Requests this profile can see, by id, as the hub last reported them. */
 export const requestsStore = createStore<ReadonlyMap<string, MusicRequest>>(new Map());
 
+/**
+ * This profile's collection (F86) as the hub last reported it, plus what this device added since;
+ * `index` is `null` until the hub answered (no "+" on library items until then).
+ */
+export const collectionStore = createCollectionCache();
+
+/** Reads the collection again; a failure keeps what was known. */
+export async function loadCollection(client: HubClient): Promise<void> {
+  try {
+    collectionStore.load(await client.collection());
+  } catch {
+    /* an older hub without /collection, or the hub away: the rows offer no instant add */
+  }
+}
+
 /** A full catalogue answer that arrived on the stream after the typeahead could not wait for it. */
 export const lateCatalogueStore = createStore<CatalogueSearch | null>(null);
 
@@ -74,7 +91,7 @@ export type AddState =
   /** Someone in the house is already fetching it; this profile now watches that request. */
   | { kind: 'watching'; requestId: string; name: string; mine: boolean }
   /** Already on the server: nothing to fetch, added at once. */
-  | { kind: 'already' }
+  | { kind: 'already'; mine?: true }
   | { kind: 'failed'; code?: string };
 
 export const addsStore = createStore<ReadonlyMap<string, AddState>>(new Map());
@@ -147,7 +164,8 @@ export type RowStatus =
   | { kind: 'adding' }
   | { kind: 'onItsWay'; request: MusicRequest; watching?: { name: string; mine: boolean } }
   | { kind: 'ready'; request?: MusicRequest }
-  | { kind: 'already' }
+  /** On the server; `mine` when it is in this profile's collection too (F86). */
+  | { kind: 'already'; mine?: boolean }
   | { kind: 'failed'; request?: MusicRequest; code?: string };
 
 export function rowStatus(
@@ -157,12 +175,16 @@ export function rowStatus(
 ): RowStatus {
   const added = adds.get(row.item.id);
   if (added?.kind === 'adding') return { kind: 'adding' };
-  if (added?.kind === 'already') return { kind: 'already' };
+  if (added?.kind === 'already') return { kind: 'already', mine: !!added.mine };
   if (added?.kind === 'failed')
     return added.code ? { kind: 'failed', code: added.code } : { kind: 'failed' };
   const request = requestForRow(row, adds, requests);
   if (!request) {
-    if (row.item.libraryId) return { kind: 'already' };
+    // One "+" (F86): on the server and not this profile's is an instant add; not on the server is
+    // a request; the collection still unknown keeps the plain "in your library".
+    const plus = plusAction(row.item.libraryId, collectionStore.get().index);
+    if (plus === 'mine') return { kind: 'already', mine: true };
+    if (plus === 'unknown') return { kind: 'already' };
     return { kind: 'none' };
   }
   if (request.status === 'ready') return { kind: 'ready', request };
@@ -180,7 +202,7 @@ export function rowStatusText(status: RowStatus, t: TFunction): string {
     case 'adding':
       return t('catalogue.adding');
     case 'already':
-      return t('catalogue.already');
+      return status.mine ? t('catalogue.mine') : t('catalogue.already');
     case 'ready':
       return t('catalogue.ready');
     case 'failed':
@@ -313,9 +335,36 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
   previewWhileFetching(row);
   let state: AddState;
   try {
+    const libraryId = row.item.libraryId;
+    if (libraryId && plusAction(libraryId, collectionStore.get().index) === 'add') {
+      // On the server already: filed in this profile's collection at once, nothing fetched.
+      const entry = await client.addToCollection(libraryId).catch((error: unknown) => {
+        if (error instanceof HubClientError && error.code === 'not_in_library') return null;
+        throw error;
+      });
+      if (entry) {
+        stopPreview();
+        collectionStore.put(entry);
+        state = { kind: 'already', mine: true };
+        setAdd(id, state);
+        toast(t('catalogue.toastAddedMine', { title }), {
+          undo: () =>
+            void client
+              .removeFromCollection(entry.id)
+              .then(() => {
+                collectionStore.drop(entry.item);
+                setAdd(id, null);
+              })
+              .catch(() => toast(t('catalogue.toastUndoFailed'), { tone: 'danger' })),
+        });
+        return state;
+      }
+    }
     const result = await client.createRequest(newRequestFor(row));
     if ('alreadyHere' in result) {
-      state = { kind: 'already' };
+      // The hub found it on the server and filed it in this profile's collection.
+      if (result.item.id > 0) collectionStore.put(result.item);
+      state = { kind: 'already', mine: true };
       // Already on the server: the + plays it (or queues it next), there is nothing to wait for.
       const track = findLibraryTrack(title, row.item.artist);
       if (track) playOrQueue(track, t);
@@ -471,6 +520,9 @@ export function applyEvent(event: HubEvent, t: TFunction): void {
   const becameReady =
     event.request.status === 'ready' && (event.type === 'ready' || previous?.status !== 'ready');
   if (becameReady && previous?.status !== 'ready') {
+    // The hub filed it in the collection of everyone who asked for it.
+    const client = hubStore.get().client;
+    if (client) void loadCollection(client);
     toast(
       t('catalogue.toastReady', { title: event.request.matched?.title ?? event.request.title }),
     );
@@ -508,6 +560,7 @@ async function start(client: HubClient, t: TFunction, key: string): Promise<void
     if (currentKey !== key) return;
     requestsStore.set(new Map(list.map((r) => [r.id, r])));
     hubStore.set((s) => ({ ...s, status: 'ready' }));
+    void loadCollection(client);
     connect(client, t, key);
   } catch (error) {
     if (currentKey !== key) return;
@@ -537,6 +590,7 @@ function follow(state: SessionState, t: TFunction): void {
   stopEvents = null;
   addsStore.set(new Map());
   requestsStore.set(new Map());
+  collectionStore.clear();
   lateCatalogueStore.set(null);
   if (!session || !key) {
     hubStore.set({ client: null, status: 'off', userId: null });
@@ -565,6 +619,7 @@ export function setHubForTests(client: HubClient | null, userId = 'u1', t?: TFun
   stopEvents = null;
   addsStore.set(new Map());
   requestsStore.set(new Map());
+  collectionStore.clear();
   lateCatalogueStore.set(null);
   hubStore.set(
     client ? { client, status: 'ready', userId } : { client: null, status: 'off', userId: null },
