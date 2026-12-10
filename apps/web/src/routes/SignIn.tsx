@@ -1,7 +1,7 @@
 import type { Server } from '@renaissance/core';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 
 import {
   addressHasScheme,
@@ -16,6 +16,7 @@ import {
 } from '../lib/signin';
 import { useSession } from '../lib/queries';
 import { Button } from '../components/Button';
+import { SavedAccounts } from '../components/SavedAccounts';
 import { focusRing } from '../components/focus';
 
 /**
@@ -30,8 +31,17 @@ export function SignIn() {
   const navigate = useNavigate();
   const session = useSession();
   const [lastServer, rememberServer] = useLastServer();
-  const [address, setAddress] = useState(lastServer);
-  const [userName, setUserName] = useState('');
+  // Adding an account (F3), or signing a saved one in again with its address and name filled in.
+  const [params] = useSearchParams();
+  const adding = params.get('add') === '1';
+  const location = useLocation();
+  const prefill = (location.state ?? null) as { server?: unknown; userName?: unknown } | null;
+  const [address, setAddress] = useState(
+    typeof prefill?.server === 'string' ? prefill.server : lastServer,
+  );
+  const [userName, setUserName] = useState(
+    typeof prefill?.userName === 'string' ? prefill.userName : '',
+  );
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +52,15 @@ export function SignIn() {
   const [quick, setQuick] = useState<{ server: Server; code: string; secret: string } | null>(null);
   const [quickError, setQuickError] = useState<string | null>(null);
   const alive = useRef(true);
+
+  // Picked from the switcher while this screen is already open: the fields follow the new pick
+  // (state adjusted while rendering, React's pattern for a value derived from a changed input).
+  const [seenKey, setSeenKey] = useState(location.key);
+  if (seenKey !== location.key) {
+    setSeenKey(location.key);
+    if (typeof prefill?.server === 'string') setAddress(prefill.server);
+    if (typeof prefill?.userName === 'string') setUserName(prefill.userName);
+  }
 
   useEffect(() => {
     alive.current = true;
@@ -186,7 +205,12 @@ export function SignIn() {
 
   return (
     <div className="mx-auto flex max-w-sm flex-col gap-4">
-      <h1 className="text-heading font-semibold">{t('signIn.title')}</h1>
+      <h1 className="text-heading font-semibold">
+        {adding ? t('accounts.signIn.addTitle') : t('signIn.title')}
+      </h1>
+      {adding && session.status === 'signedIn' ? (
+        <p className="text-caption text-muted-foreground">{t('accounts.signIn.addHelp')}</p>
+      ) : null}
       {session.status === 'signedIn' && session.session ? (
         <p className="text-caption text-muted-foreground">
           {t('signIn.signedInAs', { name: session.session.userName })}
@@ -249,6 +273,7 @@ export function SignIn() {
           {t('signIn.quickConnect')}
         </Button>
       </form>
+      <SavedAccounts />
       <p className="text-caption text-muted-foreground">{t('signIn.perPerson')}</p>
     </div>
   );

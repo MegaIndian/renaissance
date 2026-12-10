@@ -14,6 +14,7 @@ import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
 import { Button } from '../components/Button';
 import { ErrorLog } from '../components/ErrorLog';
+import { ServersSection } from '../components/ServersSection';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
 import { focusRing } from '../components/focus';
@@ -211,6 +212,9 @@ export function Settings() {
           </Button>
         )}
       </Section>
+
+      {/* Servers and accounts (F3); a self-contained section for whichever Settings page holds it. */}
+      <ServersSection />
 
       {session.status === 'signedIn' ? (
         <Section title={t('settings.library')}>

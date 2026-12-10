@@ -213,7 +213,7 @@ function channel(): BroadcastChannel | null {
 }
 
 /** Tell the other tabs of this browser that this user's session ended, and why. */
-function broadcastSignedOut(session: Session, reason: SessionState['reason']): void {
+export function broadcastSignedOut(session: Session, reason: SessionState['reason']): void {
   const bc = channel();
   if (!bc) return;
   const message: SignedOutMessage = { type: 'signed-out', key: sessionKey(session), reason };
@@ -249,8 +249,11 @@ export function expireSession(): void {
   broadcastSignedOut(session, 'expired');
 }
 
-/** Adopt a session that just signed in: an adapter that watches for 401, the token in the vault. */
-async function adopt(server: Server, session: Session): Promise<void> {
+/**
+ * Adopt a session that just signed in, or a saved account switched to (F3): an adapter that watches
+ * for 401, the token in the vault.
+ */
+export async function adopt(server: Server, session: Session): Promise<void> {
   const adapter = createAdapter(server, expireSession);
   const vault = await saveSession(session).catch<VaultMode>(() => 'none');
   sessionStore.set({ status: 'signedIn', session, adapter, vault, reason: null });

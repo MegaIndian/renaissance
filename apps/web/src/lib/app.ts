@@ -1,11 +1,11 @@
 /**
- * Startup wiring: restore the session from the vault, then follow it. Signed in: open this user's
- * library cache, refresh it, restore the saved queue, follow the chosen language. Signed out: stop
- * the library, clear the player and the per-user queries so nothing of one person shows for the
- * next; a sign-out the user asked for also deletes that user's library database and saved queue from
- * this browser (F86). An expired token keeps them for the same person's next sign-in. The hub (F61)
- * follows the same session. A sign-out in
- * another tab is followed here, with the same reason, so no tab keeps a dead token alive.
+ * Startup wiring: restore the session from the vault, then follow it. Any change of session (a
+ * sign-out, or a switch between saved accounts, F3) first stops the song and clears the per-user
+ * queries and Discover. Signed in: open this user's library cache, refresh it, restore the saved
+ * queue, follow the chosen language. Signed out: stop the library; a sign-out the user asked for
+ * also deletes that user's library database and saved queue from this browser (F86). An expired
+ * token keeps them for the same person's next sign-in. The hub (F61) follows the same session. A
+ * sign-out in another tab is followed here, with the same reason, so no tab keeps a dead token alive.
  */
 import type { QueryClient } from '@tanstack/react-query';
 import type { Session } from '@renaissance/core';
@@ -40,6 +40,16 @@ export function startApp(queryClient: QueryClient): void {
     const key = state.session ? `${state.session.server.id}:${state.session.userId}` : null;
     if (key === lastUserKey) return;
     lastUserKey = key;
+    const left = lastSession;
+    // Leaving a session, signed out or switched to another saved account (F3): the song stops
+    // (`accounts.ts` keeps where it was first) and nothing of this person stays for the next.
+    if (left) {
+      cancelResume();
+      getPlayer().clear();
+      queryClient.clear();
+      // Discover's answers in this tab were built from this person's library.
+      void import('./discover').then((m) => m.resetDiscover());
+    }
     if (state.status === 'signedIn' && state.session && state.adapter) {
       lastSession = state.session;
       rememberServer(state.session.server.url);
@@ -47,15 +57,10 @@ export function startApp(queryClient: QueryClient): void {
       restoreQueue(state.session.userId);
     } else if (state.status === 'signedOut') {
       stopLibrary();
-      cancelResume();
-      getPlayer().clear();
-      queryClient.clear();
-      // Discover's answers in this tab were built from this person's library.
-      void import('./discover').then((m) => m.resetDiscover());
-      if (lastSession && state.reason !== 'expired') {
+      if (left && state.reason !== 'expired') {
         rememberServer(null);
-        void deleteLibrary(lastSession);
-        forgetQueue(lastSession.userId);
+        void deleteLibrary(left);
+        forgetQueue(left.userId);
       }
       lastSession = null;
     }

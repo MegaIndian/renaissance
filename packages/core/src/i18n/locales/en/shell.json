@@ -57,9 +57,7 @@
     "shuffleAll": "Shuffle"
   },
   "signIn": {
-    "submit": "Sign in",
-    "perPerson": "Each person in the house signs in as their own Jellyfin user, so favourites, playlists and play counts are their own.",
-    "signedInAs": "Signed in as {{name}}"
+    "submit": "Sign in"
   },
   "nav": {
     "home": "Home",

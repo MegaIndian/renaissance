@@ -67,10 +67,13 @@ async function sessionKey(db: IDBPDatabase<VaultSchema>): Promise<CryptoKey> {
   return key;
 }
 
-export async function saveSession(session: Session): Promise<VaultMode> {
+/**
+ * Write one record of the vault, encrypted when this origin can: the session, and the saved
+ * accounts with their tokens (F3, ADR 0015), the same way.
+ */
+export async function writeRecord(id: string, json: string): Promise<VaultMode> {
   const db = await open();
   try {
-    const json = JSON.stringify(StoredSession.parse(session));
     if (vaultMode() === 'encrypted') {
       const key = await sessionKey(db);
       const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -79,22 +82,28 @@ export async function saveSession(session: Session): Promise<VaultMode> {
         key,
         new TextEncoder().encode(json),
       );
-      await db.put('sessions', { mode: 'encrypted', iv: iv.buffer, data }, SESSION_ID);
+      await db.put('sessions', { mode: 'encrypted', iv: iv.buffer, data }, id);
       return 'encrypted';
     }
-    await db.put('sessions', { mode: 'plain', data: json }, SESSION_ID);
+    await db.put('sessions', { mode: 'plain', data: json }, id);
     return 'plain';
   } finally {
     db.close();
   }
 }
 
-/** The stored session, or null when there is none or it cannot be read (then it is cleared). */
-export async function loadSession(): Promise<{ session: Session; mode: VaultMode } | null> {
+/**
+ * One record, checked by `parse`; null when there is none, or it cannot be read or does not parse
+ * (then it is cleared).
+ */
+export async function readRecord<T>(
+  id: string,
+  parse: (value: unknown) => T,
+): Promise<{ value: T; mode: VaultMode } | null> {
   if (typeof indexedDB === 'undefined') return null;
   const db = await open();
   try {
-    const record = await db.get('sessions', SESSION_ID);
+    const record = await db.get('sessions', id);
     if (!record) return null;
     let json: string;
     if (record.mode === 'encrypted') {
@@ -110,18 +119,23 @@ export async function loadSession(): Promise<{ session: Session; mode: VaultMode
     } else {
       json = typeof record.data === 'string' ? record.data : '';
     }
-    const parsed = StoredSession.safeParse(JSON.parse(json));
-    if (!parsed.success) {
-      await db.delete('sessions', SESSION_ID);
-      return null;
-    }
-    return { session: parsed.data, mode: record.mode };
+    return { value: parse(JSON.parse(json)), mode: record.mode };
   } catch {
-    await db.delete('sessions', SESSION_ID).catch(swallow('vault delete failed'));
+    await db.delete('sessions', id).catch(swallow('vault delete failed'));
     return null;
   } finally {
     db.close();
   }
+}
+
+export function saveSession(session: Session): Promise<VaultMode> {
+  return writeRecord(SESSION_ID, JSON.stringify(StoredSession.parse(session)));
+}
+
+/** The stored session, or null when there is none or it cannot be read (then it is cleared). */
+export async function loadSession(): Promise<{ session: Session; mode: VaultMode } | null> {
+  const record = await readRecord(SESSION_ID, StoredSession.parse);
+  return record && { session: record.value, mode: record.mode };
 }
 
 export async function clearSession(): Promise<void> {

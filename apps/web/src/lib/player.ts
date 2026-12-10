@@ -9,7 +9,14 @@ import {
   parseQueue,
   playbackSettingsFrom,
 } from '@renaissance/core';
-import type { AudioEvent, AudioPort, QueueState, RepeatMode, Track } from '@renaissance/core';
+import type {
+  AudioEvent,
+  AudioPort,
+  QueueState,
+  RepeatMode,
+  Session,
+  Track,
+} from '@renaissance/core';
 
 import { i18n } from './i18n';
 import { libraryStore, noteSongStarting } from './library';
@@ -546,7 +553,7 @@ function attachPersistence(p: Player): void {
   let positionTimer: ReturnType<typeof setTimeout> | undefined;
   // The queue the player starts with is not a change to save (it is empty until the restore).
   let lastQueue: QueueState = p.snapshot.queue;
-  let lastUserId: string | undefined = sessionStore.get().session?.userId;
+  let lastSession: Session | null = sessionStore.get().session;
   const clearTimer = (): void => {
     if (positionTimer) clearTimeout(positionTimer);
     positionTimer = undefined;
@@ -554,21 +561,23 @@ function attachPersistence(p: Player): void {
   // A sign-out or a change of user ends the tick: it must not write the previous user's key back
   // after `forgetQueue` removed it (prod AL).
   sessionStore.subscribe((state) => {
-    const userId = state.session?.userId;
-    if (userId === lastUserId) return;
-    lastUserId = userId;
+    if (state.session === lastSession) return;
+    lastSession = state.session;
     // Only a change made after this point is saved for the new user: a volume change or a tick
     // before their queue is restored must not write the queue on screen over theirs.
     lastQueue = p.snapshot.queue;
     clearTimer();
   });
   p.subscribe((snapshot) => {
-    const userId = sessionStore.get().session?.userId;
-    if (!userId || leaving) return;
+    const session = sessionStore.get().session;
+    // `session !== lastSession`: the session changed and the player is being cleared for a switch
+    // of account (F3; the same user under another address too) before this saver heard of it; the
+    // cleared queue belongs to no one.
+    if (!session || session !== lastSession || leaving) return;
     if (snapshot.queue !== lastQueue) {
       // A queue change is saved at once; a reload a moment later must find it.
       lastQueue = snapshot.queue;
-      persist(userId, snapshot.queue, Math.floor(snapshot.position));
+      persist(session.userId, snapshot.queue, Math.floor(snapshot.position));
       return;
     }
     // The position alone, at most every five seconds, without postponing itself (prod AK). An empty
