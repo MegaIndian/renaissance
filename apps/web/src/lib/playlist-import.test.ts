@@ -27,7 +27,9 @@ describe('importFile', () => {
     expect(result.name).toBe('big one');
     expect(result.rows).toHaveLength(5000);
     expect(result.rows.every((r) => r.status === 'missing')).toBe(true);
-    expect(progress).toHaveLength(26);
+    // Once with the total before the library is read, then once per 200 rows.
+    expect(progress).toHaveLength(27);
+    expect(progress.slice(0, 3)).toEqual([0, 0, 200]);
     expect(progress.at(-1)).toBe(5000);
     expect(pause).toHaveBeenCalledTimes(24);
   });
@@ -63,6 +65,26 @@ describe('importFile', () => {
     const without = new File([`${header}\nspotify:track:x,Carefree,,Kevin MacLeod,,`], 'y.csv');
     await importFile(without, options);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('signs out when the server has revoked the token, as every other request does', async () => {
+    signInFake();
+    const adapter = new JellyfinAdapter(session.server, {
+      deviceName: 'test',
+      deviceId: 'test',
+      version: '0',
+    });
+    sessionStore.set((s) => ({ ...s, adapter }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('', { status: 401 }))),
+    );
+    const file = new File(
+      [`${header}\nspotify:track:x,Carefree,,Kevin MacLeod,,GBAYE0601498`],
+      'x.csv',
+    );
+    await importFile(file, { signal: new AbortController().signal, onProgress: () => undefined });
+    expect(sessionStore.get()).toMatchObject({ status: 'signedOut', reason: 'expired' });
   });
 
   it('names a file it cannot read', async () => {

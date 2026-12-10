@@ -76,6 +76,14 @@ describe('parseCsv', () => {
     ]);
   });
 
+  it('takes a quote inside an unquoted field as a character, not as the start of a quoted one', () => {
+    expect(parseCsv('12" Version,Artist A\nNext,B\n')).toEqual([
+      ['12" Version', 'Artist A'],
+      ['Next', 'B'],
+    ]);
+    expect(parseCsv('"a"b,c')).toEqual([['ab', 'c']]);
+  });
+
   it('keeps a last row without a line end, and an empty last field', () => {
     expect(parseCsv('a,b\n1,')).toEqual([
       ['a', 'b'],
@@ -152,6 +160,16 @@ describe('normalisation', () => {
     expect(normalizeTitle('(I Can’t Get No) Satisfaction')).toBe('i cant get no satisfaction');
     // A remix is another recording: it keeps its name.
     expect(normalizeTitle('Despacito - Remix')).toBe('despacito remix');
+  });
+
+  it('keeps the words that name another recording: live, instrumental, acoustic, remix', () => {
+    expect(normalizeTitle('Hello (Instrumental Version)')).toBe('hello instrumental version');
+    expect(normalizeTitle('Hello - Acoustic Version')).toBe('hello acoustic version');
+    expect(normalizeTitle('Song - Live at Wembley')).toBe('song live at wembley');
+    expect(normalizeTitle('Song (Karaoke)')).toBe('song karaoke');
+    expect(normalizeTitle('Song - Original Mix')).toBe('song');
+    expect(normalizeTitle('Song (Single Version)')).toBe('song');
+    expect(normalizeTitle('Song (Mono)')).toBe('song');
   });
 
   it('folds Latin letters only; marks in Gujarati and Hindi are part of the word', () => {
@@ -332,6 +350,22 @@ describe('matching', () => {
     const confidences = row.candidates.map((c) => c.confidence);
     expect([...confidences].sort((a, b) => b - a)).toEqual(confidences);
     expect(Math.min(...confidences)).toBeGreaterThanOrEqual(MATCH_RULES.minConfidence);
+  });
+
+  it('never matches another recording or another part without a pick', () => {
+    const lib = buildMatchIndex([
+      track('inst', { title: 'Hello (Instrumental Version)', artistName: 'Adele', duration: 295 }),
+      track('part2', { title: 'Interlude - Part II', artistName: 'Band', duration: 123 }),
+      track('radio', { title: 'Song (Radio Mix)', artistName: 'Band', duration: 200 }),
+      track('studio', { title: 'Song', artistName: 'Live Band', duration: 250 }),
+    ]);
+    const status = (title: string, artist: string, seconds: number) =>
+      matchTrack(source(title, [artist], { durationMs: seconds * 1000 }), lib).status;
+    expect(status('Hello', 'Adele', 295)).toBe('uncertain');
+    expect(status('Interlude - Part I', 'Band', 121)).toBe('uncertain');
+    expect(status('Song (Remix)', 'Band', 200)).toBe('uncertain');
+    expect(status('Song - Live', 'Live Band', 250)).toBe('uncertain');
+    expect(matchTrack(source('Hello', ['Adele']), lib).status).toBe('uncertain');
   });
 
   it('calls a song by the same artist with a different title missing, not uncertain', () => {
@@ -549,6 +583,25 @@ describe('jellyfinIsrcs', () => {
     expect(calls[0]?.pathname).toBe('/Items');
     expect(calls[0]?.searchParams.get('Fields')).toBe('ProviderIds');
     expect(calls[1]?.searchParams.get('StartIndex')).toBe('2');
+  });
+
+  it('reads in a stable order and keeps paging when the server leaves out the total', async () => {
+    const calls: URL[] = [];
+    const pages = [
+      { Items: [{ Id: 'a', ProviderIds: { ISRC: 'USRC17607839' } }, { Id: 'b' }] },
+      { Items: [{ Id: 'c', ProviderIds: { ISRC: 'GBAYE0601498' } }] },
+    ];
+    const fetchImpl = vi.fn((input: URL | string) => {
+      calls.push(new URL(String(input)));
+      return Promise.resolve(new Response(JSON.stringify(pages[calls.length - 1] ?? {})));
+    });
+    const isrcs = await jellyfinIsrcs(adapter, session, {
+      fetch: fetchImpl as typeof fetch,
+      pageSize: 2,
+    });
+    expect(isrcs.size).toBe(2);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.searchParams.get('SortBy')).toBe('SortName,DateCreated');
   });
 
   it('gives what it has when the server fails', async () => {

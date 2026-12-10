@@ -38,6 +38,7 @@
     "choices": "Songs that could be {{title}}",
     "none": "None of these",
     "useBest": "Use the closest song for each",
+    "checked": "Checked {{count, number}}",
     "toCheck_one": "{{count, number}} song to check is left out until you pick",
     "toCheck_other": "{{count, number}} songs to check are left out until you pick",
     "missingBody": "These songs are not in your library. The list stays here so they can be requested.",

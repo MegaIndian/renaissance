@@ -20,7 +20,7 @@ import type { TFunction } from 'i18next';
 
 import { libraryStore } from './library';
 import { createPlaylist } from './playlist-actions';
-import { sessionStore } from './session';
+import { expireSession, sessionStore } from './session';
 
 export type ImportError = 'notCsv' | 'empty' | 'columns' | 'read';
 
@@ -47,7 +47,13 @@ async function libraryIsrcs(signal: AbortSignal): Promise<Map<string, string>> {
     typeof AbortSignal.timeout === 'function' && typeof AbortSignal.any === 'function'
       ? AbortSignal.any([signal, AbortSignal.timeout(ISRC_TIMEOUT_MS)])
       : signal;
-  return jellyfinIsrcs(adapter, session, { signal: timeout });
+  // A revoked token signs out here as on every other request (`createAdapter`).
+  const checked: typeof fetch = async (input, init) => {
+    const response = await fetch(input, init);
+    if (response.status === 401 && sessionStore.get().adapter === adapter) expireSession();
+    return response;
+  };
+  return jellyfinIsrcs(adapter, session, { signal: timeout, fetch: checked });
 }
 
 export class ImportFileError extends Error {
@@ -87,6 +93,8 @@ export async function importFile(
     if (error instanceof CsvFormatError) throw new ImportFileError(error.reason);
     throw error;
   }
+  // The total shows while the ISRCs are read, so the bar never says "0 of 0".
+  onProgress({ done: 0, total: parsed.tracks.length });
   const isrcs = parsed.tracks.some((t) => t.isrc) ? await libraryIsrcs(signal) : new Map();
   const index = buildMatchIndex(libraryStore.get().snapshot.tracks, isrcs);
   const rows = await matchPlaylist(parsed.tracks, index, {

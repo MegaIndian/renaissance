@@ -9,7 +9,10 @@
  *    on either side).
  * 3. Fuzzy: a confidence from title similarity (Dice on letter pairs, 60 %), artist similarity
  *    (25 %) and duration (15 %; without a duration, 70 % title and 30 % artist). A candidate whose
- *    title is under 0.6 alike is never the song. At 0.9 or more, with an artist in common and the
+ *    title is under 0.6 alike is never the song; titles that agree only without their brackets,
+ *    or differ in a number ("Part II"), score 0.8 at most, so such a row always waits for a pick.
+ *    Version words that name the same recording (remaster, mono, radio edit) are dropped; those
+ *    that name another (live, instrumental, acoustic, remix) are kept. At 0.9 or more, with an artist in common and the
  *    duration within 3 s, the row is matched; from 0.6 it is uncertain and the person picks from
  *    the top three; below 0.6 it is missing.
  *
@@ -71,6 +74,11 @@ export const MATCH_RULES = {
   minConfidence: 0.6,
   /** A candidate whose title is less alike than this is not the song, whatever the artist. */
   minTitle: 0.6,
+  /**
+   * The title score when titles agree only once brackets and ` - ` parts are gone, or differ in a
+   * number ("Part I", "Part II"): low enough that the row is never matched without a pick.
+   */
+  looseTitle: 0.8,
   /** Candidates shown for an uncertain row. */
   candidates: 3,
 } as const;
@@ -87,10 +95,13 @@ export function parseCsv(text: string): string[][] {
   let row: string[] = [];
   let field = '';
   let quoted = false;
+  /** A quote opens a quoted field only as its first character; elsewhere it is a character. */
+  let atStart = true;
   let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const endRow = (): void => {
     row.push(field);
     field = '';
+    atStart = true;
     if (row.length > 1 || row[0] !== '') rows.push(row);
     row = [];
   };
@@ -103,14 +114,20 @@ export function parseCsv(text: string): string[][] {
           i++;
         } else quoted = false;
       } else field += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ',') {
+    } else if (c === '"' && atStart) {
+      quoted = true;
+      atStart = false;
+    } else if (c === ',') {
       row.push(field);
       field = '';
+      atStart = true;
     } else if (c === '\r' || c === '\n') {
       if (c === '\r' && text[i + 1] === '\n') i++;
       endRow();
-    } else field += c;
+    } else {
+      field += c;
+      atStart = false;
+    }
   }
   if (field !== '' || row.length) endRow();
   return rows;
@@ -237,21 +254,41 @@ export function normalizeText(value: string): string {
     .trim();
 }
 
-const VERSION_WORDS =
-  'remaster(?:ed)?|\\d{4}\\s+remaster(?:ed)?|re-?recorded|mono|stereo|single|album|radio|edit|version|live|deluxe|bonus|explicit|clean|original mix';
-/** A bracket that names a featured artist or a version: `(feat. X)`, `[Remastered 2011]`. */
-const BRACKET = new RegExp(
-  `\\s*[([](?:feat\\.?|ft\\.?|featuring|with)\\s[^)\\]]*[)\\]]|\\s*[([][^)\\]]*\\b(?:${VERSION_WORDS})\\b[^)\\]]*[)\\]]`,
-  'gi',
-);
+/**
+ * Words that name a release of the same recording: a remaster, a mono mix, the single or album
+ * version, a radio edit. A bracket or ` - ` suffix made of these goes; the duration check still
+ * tells an edit from the full length.
+ */
+const SAME_RECORDING =
+  /\b(?:remaster(?:ed)?|re-?master(?:ed)?|re-?recorded|mono|stereo|single|album|radio edit|edit|version|deluxe|bonus(?: track)?|explicit|clean|original|\d{4})\b/i;
+/**
+ * Words that name another recording: these stay in the title, so a live take, an instrumental or a
+ * remix is never the same song as the studio vocal.
+ */
+const OTHER_RECORDING =
+  /\b(?:live|instrumental|karaoke|acoustic|remix(?:ed)?|(?<!original\s)mix|extended|demo|unplugged|orchestral|piano|acapella|a cappella|cover|sped up|slowed|reverb|nightcore|session|take|rehearsal)\b/i;
+/** A bracket that names a featured artist: `(feat. X)`, `[with Y]`. */
+const FEAT_BRACKET = /\s*[([](?:feat\.?|ft\.?|featuring|with)\s[^)\]]*[)\]]/gi;
+const BRACKET = /\s*[([]([^)\]]*)[)\]]/g;
 /** A ` - Remastered 2011` style suffix (Spotify's way of naming a version). */
-const SUFFIX = new RegExp(`\\s+[-–—]\\s+[^-–—]*\\b(?:${VERSION_WORDS})\\b.*$`, 'i');
+const SUFFIX = /\s+[-–—]\s+([^-–—]*)$/;
+
+function sameRecording(words: string): boolean {
+  return SAME_RECORDING.test(words) && !OTHER_RECORDING.test(words);
+}
+
 /** `Song feat. X` without brackets. */
 const FEAT = /\s+(?:feat\.?|ft\.?|featuring)\s.*$/i;
 
 /** The title with featured artists and version names removed, then `normalizeText`. */
 export function normalizeTitle(title: string): string {
-  return normalizeText(title.replace(BRACKET, '').replace(SUFFIX, '').replace(FEAT, ''));
+  return normalizeText(
+    title
+      .replace(FEAT_BRACKET, '')
+      .replace(BRACKET, (whole, words: string) => (sameRecording(words) ? '' : whole))
+      .replace(SUFFIX, (whole, words: string) => (sameRecording(words) ? '' : whole))
+      .replace(FEAT, ''),
+  );
 }
 
 /** Looser still: anything in brackets and anything after ` - ` goes too. */
@@ -326,6 +363,8 @@ interface Entry {
   /** Title bigrams, made on first use. */
   grams?: Grams;
   looseGrams?: Grams;
+  /** The title's numbers and part numerals, made on first use. */
+  markers?: string;
 }
 
 /** The library prepared for matching; build it once per import. */
@@ -408,10 +447,22 @@ function durationDelta(source: CsvTrack, track: Track): number | null {
   return Math.abs(source.durationMs / 1000 - track.duration);
 }
 
+/**
+ * The numbers and part numerals in a normalised title ("part ii", "no 5", "1999"). Two titles that
+ * differ only there are different songs, however alike the letters: never more than uncertain.
+ */
+function markers(title: string): string {
+  return title
+    .split(' ')
+    .filter((word) => /^(?:\d+|ii|iii|iv|v|vi|vii|viii|ix|x)$/.test(word))
+    .join(' ');
+}
+
 /** The normalised forms of one CSV song, made once and compared with every candidate. */
 interface Probe {
   source: CsvTrack;
   title: string;
+  markers: string;
   loose: string;
   grams: Grams;
   looseGrams: Grams;
@@ -425,6 +476,7 @@ function probe(source: CsvTrack): Probe {
   return {
     source,
     title,
+    markers: markers(title),
     loose,
     grams: bigrams(title),
     looseGrams: bigrams(loose),
@@ -435,9 +487,14 @@ function probe(source: CsvTrack): Probe {
 
 function titleScore(p: Probe, entry: Entry): number {
   if (p.title === entry.title) return 1;
+  const cap = p.markers === (entry.markers ??= markers(entry.title)) ? 1 : MATCH_RULES.looseTitle;
   if (p.loose && (p.loose === entry.loose || p.loose === entry.title || p.title === entry.loose)) {
-    return 0.95;
+    return MATCH_RULES.looseTitle;
   }
+  return Math.min(cap, fuzzyTitle(p, entry));
+}
+
+function fuzzyTitle(p: Probe, entry: Entry): number {
   let best = 0;
   if (diceCeiling(p.title.length, entry.title.length) >= MATCH_RULES.minTitle) {
     entry.grams ??= bigrams(entry.title);

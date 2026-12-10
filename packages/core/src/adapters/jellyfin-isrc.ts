@@ -30,7 +30,8 @@ function isrcOf(providerIds: unknown): string | undefined {
 
 /**
  * Song id to ISRC for every song that has one. Any failure (an older server, a timeout) gives what
- * was read so far: the import then matches by artist and title alone.
+ * was read so far: the import then matches by artist and title alone. `fetch` is the caller's, so
+ * the app's own handling of a revoked token (sign out on 401) applies here too.
  */
 export async function jellyfinIsrcs(
   adapter: Pick<JellyfinAdapter, 'server' | 'authorizationHeader'>,
@@ -46,6 +47,9 @@ export async function jellyfinIsrcs(
         IncludeItemTypes: 'Audio',
         Recursive: 'true',
         Fields: 'ProviderIds',
+        // A stable order, so pages neither overlap nor skip songs.
+        SortBy: 'SortName,DateCreated',
+        SortOrder: 'Ascending',
         EnableUserData: 'false',
         EnableImages: 'false',
         StartIndex: String(start),
@@ -67,8 +71,10 @@ export async function jellyfinIsrcs(
         const isrc = isrcOf(item.ProviderIds);
         if (isrc && typeof item.Id === 'string') isrcs.set(item.Id, isrc);
       }
-      const total = typeof page.TotalRecordCount === 'number' ? page.TotalRecordCount : 0;
-      if (items.length < pageSize || start + pageSize >= total) break;
+      if (items.length < pageSize) break;
+      if (typeof page.TotalRecordCount === 'number' && start + pageSize >= page.TotalRecordCount) {
+        break;
+      }
     }
   } catch {
     /* matched by artist and title alone */

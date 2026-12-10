@@ -104,6 +104,9 @@ describe('Spotify import', () => {
     await user.click(screen.getByRole('radio', { name: 'To check 1' }));
     await user.click(screen.getByRole('radio', { name: 'None of these' }));
     expect(groups()).toEqual(['Matched 3', 'To check 0', 'Missing 22']);
+    // The answered row moves under Checked, still there to change.
+    expect(screen.getByRole('heading', { name: 'Checked 1' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'None of these' })).toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Use the closest song for each' }));
     // A row already answered keeps its answer.
     expect(groups()).toEqual(['Matched 3', 'To check 0', 'Missing 22']);
@@ -153,6 +156,14 @@ describe('Spotify import', () => {
     expect(bar).toHaveAttribute('aria-valuenow', '0');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByTestId('import-drop')).toBeInTheDocument();
+  });
+
+  it('asks a signed-out visitor to sign in first', async () => {
+    void setLanguage('en');
+    renderApp('/import');
+    expect(await screen.findByRole('heading', { name: 'Import a Spotify playlist' })).toBeVisible();
+    expect(screen.getByText('Your library appears here after you sign in')).toBeVisible();
+    expect(screen.queryByTestId('import-drop')).not.toBeInTheDocument();
   });
 
   it('waits for the first library load before it takes a file', async () => {

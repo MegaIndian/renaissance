@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router';
 
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { SignedOut } from '../components/SignedOut';
 import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { focusRing } from '../components/focus';
@@ -20,7 +21,7 @@ import {
   withChoices,
 } from '../lib/playlist-import';
 import type { ImportError, ImportResult } from '../lib/playlist-import';
-import { useLibrary } from '../lib/queries';
+import { useLibrary, useSession } from '../lib/queries';
 
 type Group = 'matched' | 'uncertain' | 'missing';
 
@@ -46,6 +47,7 @@ export function ImportPage() {
     document.title = `${title} · ${t('app.name')}`;
   }, [title, t]);
 
+  const session = useSession();
   const { ready, sync, snapshot } = useLibrary();
   const firstSync =
     !ready || sync.status === 'loading' || (sync.status === 'syncing' && !snapshot.syncedAt);
@@ -82,9 +84,10 @@ export function ImportPage() {
     setState({ phase: 'idle' });
   };
 
+  if (session.status === 'signedOut') return <SignedOut title={title} />;
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
-      <h1 className="text-heading font-semibold">{t('import.title')}</h1>
+      <h1 className="text-heading font-semibold">{title}</h1>
       {state.phase === 'review' ? (
         <Review result={state.result} onAnother={() => setState({ phase: 'idle' })} />
       ) : (
@@ -233,11 +236,21 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
     });
   };
 
+  // To check lists the rows still waiting first; the ones answered follow, so an answer can change.
+  const checked = toCheck.filter((r) => choices.has(r.source.index));
   const groupRows: Record<Group, ImportRow[]> = {
     matched: rows.filter((r) => r.status === 'matched'),
-    uncertain: toCheck,
+    uncertain: toCheck.filter((r) => !choices.has(r.source.index)),
     missing: rows.filter((r) => r.status === 'missing'),
   };
+  const uncertainRow = (row: ImportRow): ReactNode =>
+    row.status === 'uncertain' ? (
+      <UncertainRow
+        row={row}
+        choice={choices.get(row.source.index)}
+        onChoose={(id) => choose(row.source.index, id)}
+      />
+    ) : null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -288,18 +301,15 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
               </Button>
             </div>
           ) : null}
-          <RowList
-            rows={groupRows.uncertain}
-            render={(row) =>
-              row.status === 'uncertain' ? (
-                <UncertainRow
-                  row={row}
-                  choice={choices.get(row.source.index)}
-                  onChoose={(id) => choose(row.source.index, id)}
-                />
-              ) : null
-            }
-          />
+          <RowList rows={groupRows.uncertain} render={uncertainRow} />
+          {checked.length ? (
+            <>
+              <h2 className="text-label font-medium text-muted-foreground">
+                {t('import.checked', { count: checked.length })}
+              </h2>
+              <RowList rows={checked} render={uncertainRow} />
+            </>
+          ) : null}
         </>
       ) : (
         <>
@@ -371,7 +381,11 @@ function RowList({ rows, render }: { rows: ImportRow[]; render: (row: ImportRow)
 }
 
 function trackLine(track: Track): string {
-  return [track.artistName, track.albumTitle, formatDuration(track.duration)]
+  return [
+    track.artistName,
+    track.albumTitle,
+    track.duration > 0 ? formatDuration(track.duration) : '',
+  ]
     .filter(Boolean)
     .join(' · ');
 }
