@@ -1,0 +1,14 @@
+{
+  "newInLibrary": {
+    "row": "New this week",
+    "seeAll": "See all",
+    "thisWeek": "This week",
+    "lastWeek": "Last week",
+    "weekOf": "Week of {{date}}",
+    "single": "Single",
+    "addToQueue": "Add {{title}} to the queue",
+    "empty": "Nothing new in the last {{weeks}} weeks",
+    "emptyBody": "Albums and singles added to the server appear here, week by week.",
+    "rowEmpty": "Nothing new this week"
+  }
+}
