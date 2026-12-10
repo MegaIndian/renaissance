@@ -33,7 +33,8 @@ export function startOfWeek(date: Date, weekStart: WeekStartDay): Date {
 }
 
 /**
- * One card on the page. An album with one song is a single; a song whose album is not in the cache
+ * One card on the page. An album is new when it, or a song added to it later, arrived inside the
+ * window. An album with one song is a single; a song whose album is not in the cache
  * (no album at all, or the album list is behind) is a single too. Songs that share an album the
  * cache does not hold are gathered into one album card built from what the songs carry.
  */
@@ -85,13 +86,20 @@ export function newByWeek(
 
   const albumsById = new Map(library.albums.map((a) => [a.id, a]));
   const songsPerAlbum = new Map<string, number>();
+  // The newest song added to each cached album inside the window: songs added to an album the
+  // library already had bring that album back as new.
+  const freshSongs = new Map<string, Track>();
   const loose = new Map<string, { track: Track; time: number }[]>();
   for (const track of library.tracks) {
     if (track.albumId)
       songsPerAlbum.set(track.albumId, (songsPerAlbum.get(track.albumId) ?? 0) + 1);
     const time = timeOf(track.dateAdded);
     if (time < oldest) continue;
-    if (track.albumId && albumsById.has(track.albumId)) continue;
+    if (track.albumId && albumsById.has(track.albumId)) {
+      const seen = freshSongs.get(track.albumId);
+      if (!seen || time > timeOf(seen.dateAdded)) freshSongs.set(track.albumId, track);
+      continue;
+    }
     const key = track.albumId ? `album:${track.albumId}` : `track:${track.id}`;
     const list = loose.get(key);
     if (list) list.push({ track, time });
@@ -100,7 +108,11 @@ export function newByWeek(
 
   const entries: { entry: NewEntry; time: number }[] = [];
   for (const album of library.albums) {
-    const time = timeOf(album.dateAdded);
+    // An album sits in the week of its latest arrival: itself, or a song added to it later.
+    const fresh = freshSongs.get(album.id);
+    const albumTime = timeOf(album.dateAdded);
+    const songTime = timeOf(fresh?.dateAdded);
+    const time = Math.max(albumTime, songTime);
     if (time < oldest) continue;
     const trackCount = album.trackCount ?? songsPerAlbum.get(album.id) ?? 0;
     entries.push({
@@ -111,7 +123,7 @@ export function newByWeek(
         album,
         trackCount,
         single: trackCount === 1,
-        dateAdded: album.dateAdded!,
+        dateAdded: (songTime > albumTime ? fresh!.dateAdded : album.dateAdded)!,
       },
     });
   }
@@ -136,7 +148,8 @@ export function newByWeek(
         kind: 'album',
         id: first.albumId!,
         album: albumFromTracks(list.map((x) => x.track)),
-        trackCount: list.length,
+        // Every cached song of the album, which is what play and add to queue send.
+        trackCount: songsPerAlbum.get(first.albumId!) ?? list.length,
         single: false,
         dateAdded: newest.track.dateAdded!,
       },
@@ -186,7 +199,6 @@ function albumFromTracks(tracks: Track[]): Album {
     artistName,
     ...(first.year === undefined ? {} : { year: first.year }),
     genres: [],
-    trackCount: tracks.length,
     ...(first.imageId === undefined ? {} : { imageId: first.imageId }),
     isFavorite: false,
     playCount: 0,

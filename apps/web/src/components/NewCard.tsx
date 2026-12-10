@@ -1,14 +1,31 @@
 import { entryTracks } from '@renaissance/core';
-import type { NewEntry } from '@renaissance/core';
+import type { NewEntry, Track } from '@renaissance/core';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { addToQueue, playNow } from '../lib/actions';
 import { libraryStore } from '../lib/library';
 import { titleOf } from '../lib/names';
+import { sessionStore } from '../lib/session';
+import { toast } from '../lib/toast';
 import { Artwork, colorIndex } from './Artwork';
 import { focusRing } from './focus';
 import { Icon } from './Icon';
+
+/**
+ * Every song behind a card, read when tapped so it is never stale: the cache first, the server when
+ * the cache holds the album but not yet its songs (a first sync still paging them in).
+ */
+async function songsOf(entry: NewEntry): Promise<Track[]> {
+  const cached = entryTracks(entry, libraryStore.get().snapshot.tracks);
+  if (cached.length || entry.kind === 'track') return cached;
+  const { adapter, session } = sessionStore.get();
+  if (!adapter || !session) return [];
+  return adapter
+    .library(session)
+    .albumTracks(entry.album.id)
+    .catch(() => []);
+}
 
 const iconButton = `inline-flex size-6 items-center justify-center rounded-sm border border-border bg-secondary text-secondary-foreground hover:bg-muted ${focusRing}`;
 
@@ -25,17 +42,22 @@ export function NewCard({ entry }: { entry: NewEntry }) {
   const detail =
     entry.kind === 'track' || entry.single
       ? t('newInLibrary.single')
-      : t('library.tracksCount', { count: entry.trackCount });
+      : entry.trackCount
+        ? t('library.tracksCount', { count: entry.trackCount })
+        : null;
   const albumId = entry.kind === 'album' ? entry.album.id : entry.track.albumId;
-  // The songs are read when tapped, so a card never holds a stale list after a refresh.
-  const songs = () => entryTracks(entry, libraryStore.get().snapshot.tracks);
+  // Nothing to send (the server is down too) says so rather than emptying the queue.
+  const withSongs = (act: (songs: Track[]) => void) => () =>
+    void songsOf(entry).then((songs) =>
+      songs.length ? act(songs) : toast(t('error.failed'), { tone: 'danger' }),
+    );
   const body = (
     <>
       <Artwork imageId={item.imageId} label={title} index={colorIndex(item.id)} />
       <span className="flex min-w-0 flex-col">
         <span className="truncate text-body font-medium text-foreground">{title}</span>
         <span className="truncate text-caption text-muted-foreground">
-          {[artist, detail].join(' · ')}
+          {[artist, detail].filter(Boolean).join(' · ')}
         </span>
       </span>
     </>
@@ -57,7 +79,7 @@ export function NewCard({ entry }: { entry: NewEntry }) {
           type="button"
           className={iconButton}
           aria-label={t('actions.play', { title })}
-          onClick={() => playNow(songs(), 0)}
+          onClick={withSongs((songs) => playNow(songs, 0))}
         >
           <Icon name="play" className="size-3.5" />
         </button>
@@ -65,7 +87,7 @@ export function NewCard({ entry }: { entry: NewEntry }) {
           type="button"
           className={iconButton}
           aria-label={t('newInLibrary.addToQueue', { title })}
-          onClick={() => addToQueue(songs(), t)}
+          onClick={withSongs((songs) => addToQueue(songs, t))}
         >
           <Icon name="queue" className="size-3.5" />
         </button>

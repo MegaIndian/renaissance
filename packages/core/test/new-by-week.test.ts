@@ -221,7 +221,6 @@ describe('newByWeek', () => {
         albums: [album('known', at(2026, 9, 1))],
         tracks: [
           track('alone', at(2026, 12, 9)),
-          track('old-album-song', at(2026, 12, 9), { albumId: 'known' }),
           track('m1', at(2026, 12, 8), {
             albumId: 'missing',
             albumTitle: 'Missing',
@@ -250,13 +249,56 @@ describe('newByWeek', () => {
         artistName: 'Various',
         year: 2026,
         imageId: 'img',
-        trackCount: 2,
       },
     });
     expect(groups[0]!.entries).toHaveLength(2);
     expect(groups[1]!.entries).toEqual([
       expect.objectContaining({ kind: 'track', id: 'lone', dateAdded: at(2026, 12, 1) }),
     ]);
+  });
+
+  it('brings back an older album when songs are added to it, in the week of the newest song', () => {
+    const groups = newByWeek(
+      {
+        albums: [album('old', at(2026, 9, 1), { trackCount: 4 }), album('undated', undefined)],
+        tracks: [
+          track('o1', at(2026, 9, 1), { albumId: 'old' }),
+          track('o2', at(2026, 12, 1), { albumId: 'old' }),
+          track('o3', at(2026, 12, 2), { albumId: 'old' }),
+          track('u1', at(2026, 12, 9), { albumId: 'undated' }),
+        ],
+      },
+      { now, weekStart: 1 },
+    );
+    expect(groups.map((g) => [g.label, g.entries.map((e) => e.id)])).toEqual([
+      ['thisWeek', ['undated']],
+      ['lastWeek', ['old']],
+    ]);
+    expect(groups[1]!.entries[0]).toMatchObject({ trackCount: 4, dateAdded: at(2026, 12, 2) });
+    // An album added inside the window keeps its own date when its songs are older.
+    const [own] = newByWeek(
+      {
+        albums: [album('new', at(2026, 12, 8))],
+        tracks: [track('n1', at(2026, 12, 1), { albumId: 'new' })],
+      },
+      { now, weekStart: 1 },
+    );
+    expect(own!.entries[0]).toMatchObject({ id: 'new', dateAdded: at(2026, 12, 8), single: true });
+  });
+
+  it('counts every cached song of an album the cache lacks, since play sends them all', () => {
+    const [group] = newByWeek(
+      {
+        albums: [],
+        tracks: [
+          track('y0', at(2026, 6, 1), { albumId: 'y' }),
+          track('y1', at(2026, 12, 8), { albumId: 'y' }),
+          track('y2', at(2026, 12, 9), { albumId: 'y' }),
+        ],
+      },
+      { now },
+    );
+    expect(group!.entries[0]).toMatchObject({ kind: 'album', id: 'y', trackCount: 3 });
   });
 
   it('lists the songs behind an entry in disc and track order', () => {

@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -7,6 +7,7 @@ import type { Album, Track } from '@renaissance/core';
 
 import { setLanguage } from '../lib/i18n';
 import { libraryStore } from '../lib/library';
+import { sessionStore } from '../lib/session';
 import { settingsStore } from '../lib/settings';
 import { dateLocale, weekHeading } from '../lib/weeks';
 import { artists, playlists, signInFake, track } from '../test/fakes';
@@ -113,6 +114,27 @@ describe('New in your library (F46)', () => {
     await user.click(screen.getByRole('button', { name: 'Add Stray Song to the queue' }));
     expect(player.snapshot.queue.items.map((x) => x.id)).toEqual(['w1', 'w2', 'solo']);
     expect(screen.getByRole('status')).toHaveTextContent('Added Stray Song to the queue');
+  });
+
+  it('asks the server for an album whose songs the cache has not got yet, and never empties the queue', async () => {
+    setLanguage('en');
+    const { player } = signInFake();
+    const today = new Date().toISOString();
+    seed([album('bare', 'Bare Album', today, { trackCount: 2 })], []);
+    renderApp('/new');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Play Bare Album' }));
+    // The fake server answers with its own album's two songs.
+    await waitFor(() => expect(player.snapshot.queue.items.map((x) => x.id)).toEqual(['t1', 't2']));
+    const { adapter } = sessionStore.get();
+    const down = {
+      ...adapter!,
+      library: () => ({ albumTracks: () => Promise.reject(new Error('down')) }),
+    };
+    sessionStore.set({ ...sessionStore.get(), adapter: down as never });
+    await user.click(screen.getByRole('button', { name: 'Add Bare Album to the queue' }));
+    expect(await screen.findByText('That did not work. Try again.')).toBeInTheDocument();
+    expect(player.snapshot.queue.items.map((x) => x.id)).toEqual(['t1', 't2']);
   });
 
   it('starts the week on Sunday for en-US and writes the date the American way', () => {
