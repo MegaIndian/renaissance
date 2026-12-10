@@ -18,6 +18,7 @@ import { z } from 'zod';
 
 import type { Track } from './models';
 import type { PlayEvent, Player } from './playback';
+import { SKIP_SECONDS } from './mood';
 
 /**
  * Where a play came from (F47): the screen or feature that queued it, and the id of the album,
@@ -94,8 +95,7 @@ export const ListenEvent = z.object({
 });
 export type ListenEvent = z.infer<typeof ListenEvent>;
 
-/** Under this many seconds heard, moving away from a track is a skip. */
-export const SKIP_SECONDS = 30;
+// Under SKIP_SECONDS heard (mood.ts, the same skip the session mood counts), moving away is a skip.
 /** A play heard for at least this share of the track counts as completed even if it did not end. */
 export const COMPLETED_SHARE = 0.9;
 /** Plays heard for less than this are not logged at all (a rapid run through the queue). */
