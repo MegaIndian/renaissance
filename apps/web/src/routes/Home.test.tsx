@@ -108,4 +108,17 @@ describe('Home', () => {
     expect(screen.getByText('Mixes arrive in phase 4.')).toBeInTheDocument();
     settingsStore.set({ ...settingsStore.get(), mode: 'simple' });
   });
+
+  it('from 1 December, a card opens the year in review (F48)', () => {
+    setLanguage('en');
+    signInFake();
+    const view = renderWithI18n(<Home now={new Date(2026, 11, 1, 9)} />);
+    expect(screen.getByRole('link', { name: /Your 2026 in music/ })).toHaveAttribute(
+      'href',
+      '/year/2026',
+    );
+    view.unmount();
+    renderWithI18n(<Home now={new Date(2026, 10, 30, 9)} />);
+    expect(screen.queryByRole('link', { name: /in music/ })).not.toBeInTheDocument();
+  });
 });

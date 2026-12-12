@@ -2,6 +2,7 @@ import { greetingKey, sortItems } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
 import { playNow } from '../lib/actions';
 import { useStrings } from '../lib/i18n';
@@ -10,6 +11,7 @@ import { useLibrary, useRecentlyPlayed, useSession } from '../lib/queries';
 import { Button, LinkButton } from '../components/Button';
 import { AlbumCard, TrackCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
+import { focusRing } from '../components/focus';
 import { Icon } from '../components/Icon';
 import { Row, RowItem } from '../components/Row';
 import { SyncStatus } from '../components/SyncStatus';
@@ -130,6 +132,22 @@ export function Home({ now = new Date() }: { now?: Date }) {
         <h1 className="text-display font-semibold tracking-tight">{greeting}</h1>
         {mode === 'advanced' ? <SyncStatus /> : null}
       </div>
+      {/* Year in review (F48) from 1 December. */}
+      {now.getMonth() === 11 ? (
+        <Link
+          to={`/year/${now.getFullYear()}`}
+          className={`flex items-center gap-3 rounded-md border border-border bg-card px-4 py-3 hover:bg-muted ${focusRing}`}
+        >
+          <Icon name="history" className="size-6 shrink-0 text-muted-foreground" />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-title font-semibold">
+              {t('home.yearCard', { year: now.getFullYear() })}
+            </span>
+            <span className="text-caption text-muted-foreground">{t('home.yearCardBody')}</span>
+          </span>
+          <Icon name="chevronRight" className="ml-auto size-5 shrink-0 text-muted-foreground" />
+        </Link>
+      ) : null}
       <Row
         title={t('home.mySongs')}
         to="/favorites"
