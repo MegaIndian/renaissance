@@ -44,6 +44,7 @@
     "offlineOn": "Offline mode is on. Only downloaded music plays.",
     "offlineUnreachable": "Can't reach your server. Only downloaded music plays.",
     "goOnline": "Go online",
-    "tryAgain": "Try again"
+    "tryAgain": "Try again",
+    "needsServer": "Not available offline"
   }
 }

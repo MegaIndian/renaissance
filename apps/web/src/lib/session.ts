@@ -98,6 +98,9 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
       // so the switch never locks anyone out.
       if (offlineStore.get().manual && (carriesToken(init) || !SIGN_IN.test(requestUrl(input))))
         throw new TypeError('offline mode');
+      // A server that takes the connection and never answers: check it while this waits, rather than
+      // after the request's own timeout (Q19). The check decides; a slow answer is no verdict.
+      const slow = setTimeout(checkServer, SLOW_ANSWER_MS);
       let response: Response;
       try {
         response = await fetch(input, init);
@@ -107,6 +110,8 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
         const timedOut = reason instanceof DOMException && reason.name === 'TimeoutError';
         if (!init?.signal?.aborted || timedOut) checkServer();
         throw error;
+      } finally {
+        clearTimeout(slow);
       }
       // A proxy in front of a stopped server answers for it: that is no answer from the server.
       if (NO_SERVER.has(response.status)) checkServer();
@@ -125,6 +130,12 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
   });
   return adapter;
 }
+
+/**
+ * A request with no answer by then starts a check of the server (Q19); with the check's own 5 s
+ * (`CHECK_TIMEOUT_MS`), a server that never answers shows as unreachable within 8 s.
+ */
+export const SLOW_ANSWER_MS = 3_000;
 
 /** What a proxy in front of the server says when the server behind it is not there. */
 export const NO_SERVER: ReadonlySet<number> = new Set([502, 504]);

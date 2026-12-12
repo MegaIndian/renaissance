@@ -172,7 +172,7 @@
   "error": {
     "title": "Something went wrong on this page",
     "body": "Nothing was changed. Go home and try again.",
-    "offline": "You seem to be offline. Your library still works from the last refresh; playing needs the server.",
+    "offline": "This screen needs your server. Downloaded music still plays.",
     "failed": "That did not work. Try again."
   },
   "time": {

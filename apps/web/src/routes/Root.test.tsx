@@ -203,9 +203,7 @@ describe('a screen whose chunk cannot load offline', () => {
       </I18nextProvider>,
     );
     expect(
-      await screen.findByText(
-        /You seem to be offline. Your library still works from the last refresh/,
-      ),
+      await screen.findByText('This screen needs your server. Downloaded music still plays.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Something went wrong on this page')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go home' })).toHaveAttribute('href', '/');

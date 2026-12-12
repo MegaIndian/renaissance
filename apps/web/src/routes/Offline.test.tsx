@@ -1,18 +1,20 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Artwork } from '../components/Artwork';
 import { MANIFEST_DB } from '../lib/download-storage';
 import { downloadedStore } from '../lib/downloaded';
 import { download, downloadsStore, resetDownloads } from '../lib/downloads';
 import { setLanguage } from '../lib/i18n';
-import { offlineStore, setOfflineMode, startOffline } from '../lib/offline';
-import { check, keepOffline, resetWatchForTests } from '../lib/offline-watch';
-import { createAdapter } from '../lib/session';
+import { libraryStore } from '../lib/library';
+import { offlineHint, offlineStore, setOfflineMode, startOffline } from '../lib/offline';
+import { OFFLINE_SCREENS, check, keepOffline, resetWatchForTests } from '../lib/offline-watch';
+import { SLOW_ANSWER_MS, createAdapter } from '../lib/session';
 import { updateSettings } from '../lib/settings';
 import { session, signInFake, tracks } from '../test/fakes';
 import { fakeDownloadServer, installOpfs } from '../test/opfs';
-import { renderApp } from '../test/render';
+import { renderApp, renderWithI18n } from '../test/render';
 
 let opfs: ReturnType<typeof installOpfs>;
 
@@ -32,6 +34,11 @@ beforeEach(async () => {
 
 afterEach(async () => {
   resetWatchForTests();
+  vi.useRealTimers();
+  act(() => {
+    offlineStore.set({ manual: false, unreachable: false });
+    offlineHint.set('');
+  });
   updateSettings({ mode: 'simple' });
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -88,6 +95,62 @@ describe('offline mode, turned on by the person', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Play Carefree' }));
     expect(player.snapshot.queue.items[player.snapshot.queue.index]?.id).toBe('t2');
+  });
+
+  it('Home shows a song that is not downloaded dimmed, and a tap on it does nothing', async () => {
+    const { player } = signInFake();
+    act(() => {
+      downloadedStore.set(new Set(['t3']));
+      setOfflineMode(true);
+    });
+    renderApp('/');
+    const cards = await screen.findAllByRole('button', { name: 'Play Carefree' });
+    for (const card of cards) expect(card).toBeDisabled();
+    await userEvent.setup().click(cards[0]!);
+    expect(player.snapshot.queue.items).toHaveLength(0);
+  });
+
+  it('the heart and Download are off, with the reason as their tooltip', async () => {
+    signInFake();
+    updateSettings({ mode: 'advanced' });
+    act(() => setOfflineMode(true));
+    renderApp('/album/al1');
+    const download = await screen.findByRole('button', { name: 'Download' });
+    expect(download).toBeDisabled();
+    const hearts = screen.getAllByRole('button', { name: 'Add to favourites' });
+    for (const heart of hearts) expect(heart).toBeDisabled();
+    await waitFor(() => expect(download).toHaveAttribute('title', 'Not available offline'));
+    expect(hearts[0]).toHaveAttribute('title', 'Not available offline');
+  });
+
+  it('art is only what this visit already showed: nothing is asked of the server', () => {
+    signInFake();
+    act(() => setOfflineMode(true));
+    const { container } = renderWithI18n(<Artwork imageId="al1" label="Royalty Free" index={0} />);
+    expect(container.querySelector('img')).toBeNull();
+    act(() => setOfflineMode(false));
+    const img = container.querySelector('img');
+    expect(img).not.toBeNull();
+    act(() => {
+      img?.dispatchEvent(new Event('load'));
+      setOfflineMode(true);
+    });
+    expect(container.querySelector('img')).not.toBeNull();
+  });
+
+  it('the Songs count shows from the library on this device while a start waits', async () => {
+    signInFake();
+    act(() => {
+      downloadedStore.set(new Set(['t2']));
+      setOfflineMode(true);
+      libraryStore.set((s) => ({ ...s, sync: { ...s.sync, status: 'loading' } }));
+    });
+    renderApp('/library?section=tracks');
+    expect(await screen.findByText('1 song')).toBeInTheDocument();
+  });
+
+  it('Search and Favourites, which work from the library on this device, are kept for offline', () => {
+    expect(OFFLINE_SCREENS).toEqual(expect.arrayContaining(['search', 'favorites']));
   });
 
   it('still lets a person sign in, which carries no token', async () => {
@@ -194,6 +257,27 @@ describe('offline because the server does not answer', () => {
     expect(offlineStore.get().unreachable).toBe(false);
   });
 
+  it('a server that takes the request and never answers is checked without waiting for its timeout', async () => {
+    signInFake();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const fetch = vi.fn((url: string | URL) =>
+      String(url).endsWith('/System/Ping')
+        ? Promise.reject(new DOMException('no answer', 'TimeoutError'))
+        : new Promise<Response>(() => undefined),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const adapter = createAdapter(session.server);
+    void adapter.me(session).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(SLOW_ANSWER_MS - 1);
+    expect(fetch.mock.calls.map((c) => String(c[0]))).not.toContain(
+      'http://demo.local/System/Ping',
+    );
+    await vi.advanceTimersByTimeAsync(1);
+    vi.useRealTimers();
+    await waitFor(() => expect(offlineStore.get().unreachable).toBe(true));
+    expect(fetch.mock.calls.map((c) => String(c[0]))).toContain('http://demo.local/System/Ping');
+  });
+
   it('the browser going offline is offline at once', () => {
     startOffline();
     act(() => {
@@ -225,6 +309,52 @@ describe('a downloaded playlist without the server', () => {
     await user.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByRole('menuitem', { name: 'Delete playlist' })).toBeDisabled();
     expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeDisabled();
+  });
+});
+
+describe('a playlist with some of its songs downloaded', () => {
+  it('offline lists the songs kept for it: the downloaded one plays, the other is dimmed', async () => {
+    const server = fakeDownloadServer();
+    vi.stubGlobal('fetch', server.fetch);
+    const { adapter, player } = signInFake();
+    await download({ kind: 'album', id: 'al1', name: 'Royalty Free' }, [tracks[1]!]);
+    await waitFor(() => expect(downloadsStore.get().done.size).toBe(1));
+    const library = adapter.library.bind(adapter);
+    let listing: Promise<unknown> = Promise.resolve([
+      { ...tracks[0], entryId: 'e1' },
+      { ...tracks[1], entryId: 'e2' },
+    ]);
+    adapter.library = (s) => ({ ...library(s), playlistTracks: () => listing as never });
+    // Opened once online: the page keeps which songs the playlist holds.
+    const online = renderApp('/playlist/p1');
+    expect(await screen.findByRole('button', { name: 'Play Sneaky Snitch' })).toBeEnabled();
+    online.unmount();
+    listing = Promise.reject(new TypeError('Failed to fetch'));
+    listing.catch(() => undefined);
+    act(() => setOfflineMode(true));
+    renderApp('/playlist/p1');
+    expect(await screen.findByRole('button', { name: 'Play Carefree' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Play Sneaky Snitch' })).toBeDisabled();
+    expect(screen.queryByText('This playlist is empty')).not.toBeInTheDocument();
+    await userEvent
+      .setup()
+      .click(within(screen.getByRole('main')).getByRole('button', { name: 'Play' }));
+    expect(player.snapshot.queue.items.map((t) => t.id)).toContain('t2');
+  });
+
+  it('offline with nothing kept for it, says none of its songs are here instead of "empty"', async () => {
+    const { adapter } = signInFake();
+    const library = adapter.library.bind(adapter);
+    adapter.library = (s) => ({
+      ...library(s),
+      playlistTracks: () => Promise.reject(new TypeError('Failed to fetch')),
+    });
+    act(() => setOfflineMode(true));
+    renderApp('/playlist/p1');
+    expect(
+      await screen.findByText("None of this playlist's songs are on this device"),
+    ).toBeInTheDocument();
+    expect(within(screen.getByRole('main')).getByRole('button', { name: 'Play' })).toBeDisabled();
   });
 });
 

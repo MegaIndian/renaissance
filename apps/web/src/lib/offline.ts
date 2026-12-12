@@ -39,6 +39,19 @@ export function useOffline(): boolean {
   return useSyncExternalStore(offlineStore.subscribe, () => isOffline());
 }
 
+/**
+ * Why a control that needs the server is off while offline, for its tooltip. The banner's chunk
+ * brings the words (`downloads`) and sets it, so the shell carries no string of its own for it.
+ */
+export const offlineHint = createStore('');
+
+/** Offline: the tooltip for a control that needs the server ('' until its words load). Online: null. */
+export function useOfflineHint(): string | null {
+  const offline = useOffline();
+  const hint = useSyncExternalStore(offlineHint.subscribe, offlineHint.get);
+  return offline ? hint : null;
+}
+
 /** The offline state itself, for the banner and Settings. */
 export function useOfflineState(): OfflineState {
   return useSyncExternalStore(offlineStore.subscribe, offlineStore.get);

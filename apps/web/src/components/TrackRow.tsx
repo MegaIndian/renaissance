@@ -8,8 +8,7 @@ import { FavoriteButton } from './FavoriteButton';
 import { Icon } from './Icon';
 import { TrackMenu } from './TrackMenu';
 import type { MenuItem } from './Menu';
-import { useDownloaded } from '../lib/downloaded';
-import { useOffline } from '../lib/offline';
+import { useDownloaded, useUnplayable } from '../lib/downloaded';
 import { titleOf } from '../lib/names';
 import { focusRing } from './focus';
 
@@ -68,8 +67,7 @@ export function TrackRow({
   const title = titleOf(track, t);
   // Offline (Q19) a song that is not downloaded cannot play: dimmed, and its Play is off (the row
   // would start the list again, which passes over it; the bar's Pause still pauses it).
-  const downloaded = useDownloaded(track.id);
-  const unavailable = useOffline() && !downloaded;
+  const unavailable = useUnplayable(track.id);
   const sub =
     subtitle ??
     [track.artistName || t('library.unknownArtist'), track.albumTitle].filter(Boolean).join(' · ');

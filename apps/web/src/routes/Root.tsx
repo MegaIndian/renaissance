@@ -19,6 +19,7 @@ import { useMode } from '../lib/mode';
 import {
   checkServer,
   isOffline,
+  offlineHint,
   offlineStore,
   setOfflineMode,
   useOfflineState,
@@ -135,6 +136,7 @@ export function Root({ children }: { children?: ReactNode }) {
               manual={offlineState.manual}
               onOnline={() => setOfflineMode(false)}
               onRetry={checkServer}
+              onHint={offlineHint.set}
             />
           </Suspense>
         ) : null}

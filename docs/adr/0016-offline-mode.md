@@ -19,22 +19,34 @@ connection opened only the screens the service worker had happened to keep.
    any other answer clears `unreachable`.
 2. **The check is its own chunk.** `offline-watch.ts` asks `GET <server>/System/Ping` the way the
    app's requests go (CORS, no token, 5 s); any answer but a 502 or 504 counts. While there is none
-   it asks again every 15 s, on the browser's `online` event and once a session is read.
+   it asks again every 15 s, on the browser's `online` event and once a session is read. A request
+   to the server with no answer after 3 s starts a check without being cancelled, so a server that
+   takes connections and never answers shows as unreachable within 8 s, not after the request's own
+   15 s timeout; a slow answer is no verdict, only the check is.
 3. **The manual switch asks nothing of the server** but what signing in needs (public info, sign-in,
    Quick Connect), so it never locks anyone out. Every other request fails before it leaves, the
    library's socket to the server is closed, the library does not sync and the download queue waits. Turning it off checks the server at once.
-   Pictures are left to the browser, which shows the ones it holds.
+   Art is only what this visit has already shown (the browser holds it); anything else is the
+   placeholder. The heart, Download, Resume, Retry and New playlist are off, with "Not available
+   offline" as their tooltip; its words come with the line's `downloads` strings, which the line hands
+   to the shell (`offlineHint`), so no shell code carries a non-shell string.
 4. **What offline changes.** The core `Player` takes `offline()`: a song without a downloaded file is
    passed over in the direction of travel (Next and the end of a song go forward, Previous goes back),
    nothing is preloaded or reported for it, and with none left it stops with the error `offline`,
    which the bar does not repeat. The Library lists only downloaded songs and their albums, other song
-   rows are dimmed with Play off, and a playlist is read-only, showing its downloaded songs from the
-   manifest when the server cannot list it. The library refreshes and the queue resumes when the app is back online.
+   rows and Home's song cards are dimmed with Play off, and a playlist is read-only. When the server
+   cannot list a playlist, its page lists the songs kept for it (`playlist-songs.ts`), the downloaded
+   ones playable and the rest dimmed, else the songs of its own download. While the browser holds
+   downloads, which songs each playlist holds is kept in localStorage per account: from the playlist's
+   page, and after each library sync for the playlists whose count or length changed. A sign-out that
+   removes the account's downloads removes these too. The library refreshes and the queue resumes
+   when the app is back online.
 5. **A line under the top bar** says which kind of offline it is, with Downloads and Go online or Try
    again. It loads with the `downloads` strings and takes its state as props, so its chunk reaches no
    module outside the shell's own chunks.
 6. **Screens kept on the device.** Once this browser holds downloads, the app loads the screens that
-   work offline (Library, album, artist, playlist, Downloads, queue, now playing, Settings, the line)
+   work offline (Library, album, artist, playlist, Downloads, Favourites, Search, queue, now
+   playing, Settings, the line)
    with their strings and posts `{ type: 'keep', urls }` to the service worker: the page and every
    `/assets/` file the page has loaded, the first visit's included, which the worker did not see
    because it did not control that page yet. The worker keeps only this origin's page and `/assets/`
@@ -45,6 +57,8 @@ connection opened only the screens the service worker had happened to keep.
 ## Consequences
 
 A reload without a connection opens the app from the device, signed in, on the downloaded music. The
-check costs one small request per 15 s while the server is away. Screens that need the server (Home's
-server rows, Search, Discover, Requests) say they cannot reach it as before. Mobile offline mode comes
+check costs one small request per 15 s while the server is away, and one per request that waits
+over 3 s. Screens that need the server (Discover, Requests) say "This screen needs your server.
+Downloaded music still plays." when they cannot load. A playlist never listed while this browser held
+downloads shows that none of its songs are on the device. Mobile offline mode comes
 with mobile downloads.

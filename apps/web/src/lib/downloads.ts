@@ -32,6 +32,7 @@ import type {
   DownloadRecord,
   DownloadRequest,
   DownloadsSnapshot,
+  Playlist,
   StreamQuality,
   Track,
 } from '@renaissance/core';
@@ -47,7 +48,9 @@ import {
 } from './downloaded';
 import { reportError } from './errors';
 import { isOffline, offlineStore } from './offline';
+import { libraryStore } from './library';
 import { getPlayer } from './player';
+import { forgetPlaylistSongs, refreshPlaylistSongs } from './playlist-songs';
 import { sessionStore } from './session';
 import { settingsStore } from './settings';
 
@@ -93,7 +96,8 @@ function newId(): string {
 /** This tab, for the songs its player uses. */
 const TAB = newId();
 
-function accountOf(): string | undefined {
+/** The signed-in account's key for downloads (and the playlists kept with them). */
+export function accountOf(): string | undefined {
   const { session } = sessionStore.get();
   return session ? downloadAccount(session.server.id, session.userId) : undefined;
 }
@@ -452,6 +456,26 @@ function inUse(): Set<string> {
 }
 
 let following = false;
+let keepingPlaylists = false;
+
+/** Keep the song ids of the signed-in account's playlists, one fetch at a time (Q19). */
+async function keepPlaylists(playlists: readonly Playlist[]): Promise<void> {
+  const { session, adapter } = sessionStore.get();
+  const account = accountOf();
+  if (!session || !adapter || !account) return;
+  const library = adapter.library(session);
+  keepingPlaylists = true;
+  try {
+    await refreshPlaylistSongs(
+      account,
+      playlists,
+      async (id) => (await library.playlistTracks(id)).map((entry) => entry.id),
+      () => accountOf() === account && !isOffline(),
+    );
+  } finally {
+    keepingPlaylists = false;
+  }
+}
 
 /** Start at sign-in: the queue carries on, and follows the session and the connection. */
 export function startDownloads(): Promise<void> {
@@ -465,6 +489,15 @@ export function startDownloads(): Promise<void> {
     // Back online (Q19): the songs that waited for a connection start.
     offlineStore.subscribe(() => {
       if (!isOffline()) current?.manager.kick();
+    });
+    // Offline a playlist page lists the playlist's downloaded songs (Q19): after each library sync,
+    // keep which songs each playlist holds.
+    let syncedAt: string | undefined;
+    libraryStore.subscribe(({ snapshot, sync }) => {
+      if (sync.status !== 'idle' || !snapshot.syncedAt || snapshot.syncedAt === syncedAt) return;
+      if (isOffline() || keepingPlaylists) return;
+      syncedAt = snapshot.syncedAt;
+      void keepPlaylists(snapshot.playlists);
     });
     // The screens that play downloads are kept on the device for a visit without a connection.
     void import('./offline-watch').then((m) => m.keepOffline()).catch(() => undefined);
@@ -560,6 +593,7 @@ export async function removeDownload(
 export async function wipeDownloads(serverId: string, userId: string): Promise<void> {
   const rt = await ensureDownloads();
   if (rt) await act({ op: 'removeAccount', account: downloadAccount(serverId, userId) });
+  forgetPlaylistSongs(downloadAccount(serverId, userId));
   for (const url of localUrls.values()) URL.revokeObjectURL(url);
   localUrls.clear();
   downloadedStore.set(new Set());

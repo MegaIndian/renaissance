@@ -16,7 +16,7 @@ import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SignedOut } from '../components/SignedOut';
 import { downloadsSupported, useDownloadedIds } from '../lib/downloaded';
-import { useOffline } from '../lib/offline';
+import { useOffline, useOfflineHint } from '../lib/offline';
 import { SortBar } from '../components/SortBar';
 import type { View } from '../components/SortBar';
 import { SyncStatus } from '../components/SyncStatus';
@@ -80,6 +80,7 @@ export function Library() {
   const canDownload = downloadsSupported();
   // Offline (Q19) only downloaded songs play, so only they and their albums are listed.
   const offline = useOffline();
+  const offlineHint = useOfflineHint();
   const downloadedOnly = canDownload && (offline || params.get('downloaded') === '1');
   const downloadedIds = useDownloadedIds();
   const genre = params.get('genre');
@@ -180,8 +181,10 @@ export function Library() {
   const hasFilters = favoritesOnly || downloadedOnly || !!genre || !!year;
   // The cache is still being read, or the first sync over an empty cache is running: no count line
   // (it would say 0) and no empty sentence (nothing is known yet).
+  // A library on disk counts at once, while a start waits or a sync cannot reach the server (Q19).
   const firstSync =
-    !ready || sync.status === 'loading' || (sync.status === 'syncing' && !snapshot.syncedAt);
+    (!ready && !snapshot.syncedAt) ||
+    ((sync.status === 'loading' || sync.status === 'syncing') && !snapshot.syncedAt);
   // The first sync failed and there is no last time to fall back on.
   const firstSyncFailed = sync.status === 'error' && !snapshot.syncedAt;
   const showCount = !firstSync && !firstSyncFailed;
@@ -349,6 +352,8 @@ export function Library() {
             <Button
               tone="secondary"
               className="ml-auto min-h-6 py-1"
+              disabled={offline}
+              title={offlineHint || undefined}
               onClick={() => openDialog({ kind: 'newPlaylist' })}
             >
               <Icon name="plus" className="size-3.5" />

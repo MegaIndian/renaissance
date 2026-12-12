@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { formatDuration, sortItems } from '@renaissance/core';
-import { useMemo, useState } from 'react';
+import type { Track } from '@renaissance/core';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
@@ -9,8 +10,12 @@ import { addToQueue, playNext, playNow } from '../lib/actions';
 import { movePlaylistEntry, removeFromPlaylist } from '../lib/playlist-actions';
 import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
+import { hasDownloads, useDownloadedIds } from '../lib/downloaded';
 import { useOffline } from '../lib/offline';
-import { useDownloadedTracks } from '../lib/downloads';
+import { accountOf, useDownloadedTracks, useDownloads } from '../lib/downloads';
+import { playlistSongIds, rememberPlaylistSongs } from '../lib/playlist-songs';
+import { sessionStore } from '../lib/session';
+import { useStoreValue } from '../lib/useStore';
 import { usePlaylistTracks, useLibrary } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
@@ -47,17 +52,44 @@ export function PlaylistPage() {
   const rowHeight = useTrackRowHeight();
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
-  // The server cannot list it (offline, Q19): the downloaded songs, in the playlist's order.
+  const { session } = useStoreValue(sessionStore);
+  const account = session ? accountOf() : undefined;
+  // While this browser holds downloads, which songs the playlist holds is kept on it (Q19).
+  useEffect(() => {
+    if (entries.data && playlist && account && hasDownloads())
+      rememberPlaylistSongs(
+        account,
+        playlist,
+        entries.data.map((entry) => entry.id),
+      );
+  }, [entries.data, playlist, account]);
+  // The server cannot list it (offline, Q19): the songs kept for it, from the library or their
+  // downloads, the ones not downloaded dimmed; else those of the playlist's own download.
   const kept = useDownloadedTracks('playlist', id);
+  const { done } = useDownloads();
+  const remembered = useMemo(() => {
+    const ids = !entries.data && id && account ? playlistSongIds(account, id) : undefined;
+    if (!ids) return undefined;
+    const byId = new Map<string, Track>(snapshot.tracks.map((track) => [track.id, track]));
+    for (const record of done.values())
+      if (!byId.has(record.trackId)) byId.set(record.trackId, record.track);
+    return ids.flatMap((trackId) => byId.get(trackId) ?? []);
+  }, [entries.data, id, account, snapshot.tracks, done]);
+  const known = remembered ?? kept;
   // Then the rows are not the server's entries; offline the server cannot take a change either:
   // nothing that changes the playlist is offered.
-  const fromDownloads = !entries.data && !!kept;
+  const fromDownloads = !entries.data && !!known;
   const offline = useOffline();
   const readOnly = fromDownloads || offline;
   const tracks = useMemo(
-    () => entries.data ?? kept?.map((track, i) => ({ ...track, entryId: `download-${i}` })) ?? [],
-    [entries.data, kept],
+    () => entries.data ?? known?.map((track, i) => ({ ...track, entryId: `download-${i}` })) ?? [],
+    [entries.data, known],
   );
+  const downloadedIds = useDownloadedIds();
+  // Offline only downloaded songs play: Play needs one (it passes over the others).
+  const playable = offline
+    ? tracks.some((track) => downloadedIds.has(track.id))
+    : tracks.length > 0;
   const currentId = player.queue.items[player.queue.index]?.id;
   const paused = player.status !== 'playing' && player.status !== 'loading';
 
@@ -102,13 +134,13 @@ export function PlaylistPage() {
               .join(' · ')}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <Button tone="primary" disabled={!tracks.length} onClick={() => playNow(tracks, 0)}>
+            <Button tone="primary" disabled={!playable} onClick={() => playNow(tracks, 0)}>
               <Icon name="play" className="size-4" />
               {t('album.play')}
             </Button>
             <Button
               tone="secondary"
-              disabled={!tracks.length}
+              disabled={!playable}
               onClick={() => playNow(sortItems(tracks, 'random', 'asc', Date.now()), 0)}
             >
               <Icon name="shuffle" className="size-4" />
@@ -167,8 +199,12 @@ export function PlaylistPage() {
           </div>
         </div>
       </header>
-      {entries.isLoading ? null : tracks.length === 0 ? (
-        <EmptyState title={t('playlist.noTracks')} description={t('playlist.noTracksBody')} />
+      {entries.isLoading && !offline ? null : tracks.length === 0 ? (
+        offline && !entries.data ? (
+          <EmptyState title={t('playlist.offlineEmpty')} quiet />
+        ) : (
+          <EmptyState title={t('playlist.noTracks')} description={t('playlist.noTracksBody')} />
+        )
       ) : (
         <VirtualList
           items={tracks}

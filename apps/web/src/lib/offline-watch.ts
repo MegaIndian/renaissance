@@ -13,13 +13,18 @@ export const RETRY_MS = 15_000;
 /** A check that has no answer by then counts as no answer. */
 export const CHECK_TIMEOUT_MS = 5_000;
 
-/** The screens that work from downloads alone, kept on the device with their strings. */
+/**
+ * The screens that work without the server (from downloads, or the library on this device, as Search
+ * and Favourites do), kept on the device with their strings.
+ */
 export const OFFLINE_SCREENS = [
   'library',
   'album/:id',
   'artist/:id',
   'playlist/:id',
   'downloads',
+  'favorites',
+  'search',
   'queue',
   'now-playing',
   'settings',

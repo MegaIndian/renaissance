@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button, LinkButton } from './Button';
@@ -13,13 +14,17 @@ export function OfflineBanner({
   manual,
   onOnline,
   onRetry,
+  onHint,
 }: {
   /** Offline mode is on (otherwise the server does not answer). */
   manual: boolean;
   onOnline: () => void;
   onRetry: () => void;
+  /** Takes the tooltip of the controls that need the server (the heart, Download), in this language. */
+  onHint: (hint: string) => void;
 }) {
   const { t } = useTranslation();
+  useEffect(() => onHint(t('downloads.needsServer')), [t, onHint]);
   return (
     <div
       role="status"
