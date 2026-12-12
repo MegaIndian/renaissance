@@ -444,6 +444,25 @@ one per tool plus a refusal, malformed input, an invented id, a tool outside the
 `remainingUsd`, `dailyCalls`, `off` and per-day `calls`, tokens and cost. `GET /rules` lists the
 caller's rules; `DELETE /rules/:id` removes one of the caller's own (`404` for anyone else's).
 
+## The talking DJ (F85)
+
+`POST /dj/intro` with the song about to play (`DjIntroRequest` in `packages/core/src/dj.ts`:
+`trackId`, `title`, `artist`, `album?`, `year?`, `genres?` (up to 3), `reason?`, `partOfDay?`,
+`language`) answers `{ text, language, source: "model" | "template", cached, reason? }`. The hub adds
+the song's mood words from its tags (F77) and sends nothing else to the model
+(`ANTHROPIC_DJ_MODEL`, default `claude-haiku-5-5`); the words must pass `introProblem` (two sentences,
+about 30 words, no figure that was not in the facts, no markup) or the template answers instead
+("Up next, <title> by <artist>, from <album>, <year>." in the asker's language). `reason` says why the
+template answered: `no_key`, `budget`, `daily_limit`, `error`, `not_recorded`, `refusal`,
+`ungrounded`. One intro per song and context (the same facts and language) is kept 30 days
+(`cached: true`). Model calls go through the Ask budget and the daily calls (ADR 0036). Its own limit
+per person: `RENAISSANCE_DJ_RATE_LIMIT` a minute (default 30). With `RENAISSANCE_ASK_RECORDED=<dir>`
+the intros come from `<dir>/dj` (`apps/hub/fixtures/ask/dj`, format in that folder's README).
+
+```sh
+curl -s http://localhost:8787/dj/intro -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json'   -d '{"trackId":"x","title":"Carefree","artist":"Kevin MacLeod","year":2014,"language":"en"}'
+```
+
 ## `GET /events` (Server-Sent Events)
 
 Request status changes and "Ready" for the caller only. Events are
@@ -564,6 +583,8 @@ the TrueNAS layout). Nothing is read from a file except `.env` through Node's ow
 | `RENAISSANCE_ASK_DAILY_CALLS`           | `200`                        | Model calls one person may make a day (UTC); 0 no limit                                               |
 | `RENAISSANCE_ASK_RATE_LIMIT`            | `20`                         | Asks a minute per person; 0 off                                                                       |
 | `ANTHROPIC_ENRICHMENT_MODEL`            | `claude-haiku-5-5`           | Phase 4 enrichment batches                                                                            |
+| `ANTHROPIC_DJ_MODEL`                    | `claude-haiku-5-5`           | The talking DJ's intros (F85)                                                                         |
+| `RENAISSANCE_DJ_RATE_LIMIT`             | `30`                         | DJ intros a minute per person; 0 off                                                                  |
 | `LIDARR_URL`, `LIDARR_API_KEY`          |                              | Artists, albums, `ManualImport`, `RefreshArtist`                                                      |
 | `LIDARR_ROOT_FOLDER`                    | Lidarr's first               | Root folder for new artists                                                                           |
 | `SLSKD_URL`, `SLSKD_API_KEY`            |                              | Soulseek search and downloads                                                                         |
