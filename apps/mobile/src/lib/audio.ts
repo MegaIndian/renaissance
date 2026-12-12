@@ -4,10 +4,16 @@
  * next one, so RNTP buffers the next song and moves onto it by itself when this one ends (as
  * gapless as RNTP's player allows). That move is reported to core as `ended`, and core's `takeOver`
  * then adopts the stream already playing. Every RNTP call is chained, so a fast Next, Next, Pause
- * runs in the order it was pressed. Playback continues in the background (UIBackgroundModes audio).
+ * runs in the order it was pressed. Playback continues in the background (UIBackgroundModes audio),
+ * and each item carries the song's title, artist, album and artwork for the lock screen.
  */
 import type { AudioEvent, AudioPort } from '@renaissance/core';
-import TrackPlayer, { Event, State } from 'react-native-track-player';
+import TrackPlayer, {
+  AppKilledPlaybackBehavior,
+  Capability,
+  Event,
+  State,
+} from 'react-native-track-player';
 import type { AddTrack } from 'react-native-track-player';
 
 import { debug } from './log';
@@ -29,9 +35,35 @@ export function setupPlayer(): Promise<void> {
       // "The player has already been initialized" after a JS reload: carry on with it.
       if (!(error instanceof Error && /already been initialized/i.test(error.message))) throw error;
     })
-    .then(() => TrackPlayer.updateOptions({ progressUpdateEventInterval: 1, capabilities: [] }));
+    .then(() => TrackPlayer.updateOptions(PLAYER_OPTIONS));
   return setup;
 }
+
+/**
+ * What the lock screen, Control Center and the media notification offer (F25): play and pause,
+ * Next, Previous and a seek bar. The compact Android notification shows the three buttons. Closing
+ * the app from recents on Android pauses, and the notification stays to resume from.
+ */
+export const PLAYER_OPTIONS = {
+  progressUpdateEventInterval: 1,
+  capabilities: [
+    Capability.Play,
+    Capability.Pause,
+    Capability.SkipToNext,
+    Capability.SkipToPrevious,
+    Capability.SeekTo,
+    Capability.Stop,
+  ],
+  notificationCapabilities: [
+    Capability.Play,
+    Capability.Pause,
+    Capability.SkipToNext,
+    Capability.SkipToPrevious,
+    Capability.SeekTo,
+  ],
+  compactCapabilities: [Capability.SkipToPrevious, Capability.Play, Capability.SkipToNext],
+  android: { appKilledPlaybackBehavior: AppKilledPlaybackBehavior.PausePlayback },
+};
 
 export class RntpAudioPort implements AudioPort {
   private listeners = new Set<(event: AudioEvent) => void>();

@@ -74,6 +74,28 @@ const Event = {
   PlaybackQueueEnded: 'playback-queue-ended',
   PlaybackActiveTrackChanged: 'playback-active-track-changed',
   PlaybackProgressUpdated: 'playback-progress-updated',
+  RemotePlay: 'remote-play',
+  RemotePause: 'remote-pause',
+  RemoteStop: 'remote-stop',
+  RemoteNext: 'remote-next',
+  RemotePrevious: 'remote-previous',
+  RemoteSeek: 'remote-seek',
+  RemoteDuck: 'remote-duck',
+};
+
+const Capability = {
+  Play: 'play',
+  Pause: 'pause',
+  Stop: 'stop',
+  SeekTo: 'seek-to',
+  SkipToNext: 'skip-to-next',
+  SkipToPrevious: 'skip-to-previous',
+};
+
+const AppKilledPlaybackBehavior = {
+  ContinuePlayback: 'continue-playback',
+  PausePlayback: 'pause-playback',
+  StopPlaybackAndRemoveNotification: 'stop-playback-and-remove-notification',
 };
 
 const State = {
@@ -92,10 +114,26 @@ function emit(event, payload) {
   for (const listener of listeners.get(event) ?? []) listener(payload);
 }
 
+/** How many listeners an event has now (to check a detach removed them). */
+function listenerCount(event) {
+  return listeners.get(event)?.size ?? 0;
+}
+
 function resetMock() {
   state.queue = [];
   state.active = undefined;
   state.calls = [];
 }
 
-module.exports = { __esModule: true, default: TrackPlayer, Event, State, emit, state, resetMock };
+module.exports = {
+  __esModule: true,
+  default: TrackPlayer,
+  Event,
+  State,
+  Capability,
+  AppKilledPlaybackBehavior,
+  emit,
+  listenerCount,
+  state,
+  resetMock,
+};

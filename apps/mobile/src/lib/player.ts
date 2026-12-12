@@ -1,7 +1,7 @@
 /**
  * The phone half of playback: the Player singleton over RNTP (`audio.ts`), wired to the session and
  * settings, with the queue persisted in core's format (F22). Play state reaches Jellyfin through
- * core's reporter (F26). Lock-screen controls come in a later change.
+ * core's reporter (F26). The lock screen and headphones drive this Player through `remote.ts` (F25).
  */
 import { Player, playbackSettingsFrom, readSavedQueue, toSavedQueue } from '@renaissance/core';
 import type { JellyfinAdapter, QueueState, Track } from '@renaissance/core';
