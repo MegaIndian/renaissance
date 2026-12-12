@@ -78,8 +78,9 @@ export function sniffImage(bytes: Buffer): ImageType | undefined {
   return undefined;
 }
 
-function escapeText(text: string): string {
-  return text.replace(/</g, '&lt;');
+/** `&` first, then `<`, so the text cannot close the `<list>` tag and unescapes to itself. */
+export function escapeText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 }
 
 export function createImportExtractor(deps: ExtractorDeps) {

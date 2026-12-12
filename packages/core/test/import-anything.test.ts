@@ -75,6 +75,14 @@ describe('parseLine', () => {
     });
   });
 
+  it('reads a dash before " by ", so a title holding "by" stays whole', () => {
+    expect(parseLine('Ben E. King - Stand by Me')).toMatchObject({
+      title: 'Stand by Me',
+      artist: 'Ben E. King',
+      swappable: true,
+    });
+  });
+
   it('strips quotes and leaves lines with no pattern alone', () => {
     expect(parseLine('"Carefree" by Kevin MacLeod')).toMatchObject({ title: 'Carefree' });
     expect(parseLine('just some words')).toBeNull();
@@ -86,6 +94,7 @@ describe('parseLine', () => {
     const start = performance.now();
     parseLine(`${'1'.repeat(5000)}:${'0'.repeat(5000)} - ${' '.repeat(20_000)}x`);
     parseLine(`${'('.repeat(10_000)}1:00${')'.repeat(10_000)}`);
+    parseLine(`a by ${'"'.repeat(20_000)}x`);
     expect(performance.now() - start).toBeLessThan(500);
   });
 });
@@ -150,6 +159,28 @@ describe('the no-invention check', () => {
     );
     expect(kept.map((e) => e.title)).toEqual(['Carefree']);
     expect(dropped).toBe(2);
+  });
+
+  it('trims and clamps an overlong or out-of-range reading instead of throwing it away', () => {
+    const read = entriesFromReading(
+      {
+        name: 'n'.repeat(300),
+        entries: [
+          {
+            kind: 'song',
+            title: 'Carefree',
+            artist: 'Kevin MacLeod',
+            album: null,
+            confidence: 1.2,
+            seen: `Carefree Kevin MacLeod ${'x'.repeat(400)}`,
+          },
+        ],
+      },
+      'seen',
+    )!;
+    expect(read.name).toHaveLength(200);
+    expect(read.entries[0]).toMatchObject({ confidence: 1 });
+    expect(read.entries[0]!.seen).toHaveLength(300);
   });
 
   it('turns a model reading into entries: invalid is null, unsure is unclear, invented is dropped', () => {

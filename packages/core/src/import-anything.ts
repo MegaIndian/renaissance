@@ -128,21 +128,23 @@ export const ExtractResponse = z.object({
 });
 export type ExtractResponse = z.infer<typeof ExtractResponse>;
 
-/** The JSON a model returns for a picture or a messy text (strict; checked again with zod). */
+/**
+ * The JSON a model returns for a picture or a messy text, checked again with zod. Lengths and the
+ * confidence range are not limits here: one long `seen` or a confidence of 1.2 must not throw the
+ * whole reading away, so `entriesFromReading` trims and clamps them instead.
+ */
 export const ModelReading = z.object({
-  name: z.string().max(200).nullable(),
-  entries: z
-    .array(
-      z.object({
-        kind: z.enum(['song', 'album']),
-        title: z.string().max(200),
-        artist: z.string().max(200),
-        album: z.string().max(200).nullable(),
-        confidence: z.number().min(0).max(1),
-        seen: z.string().max(300),
-      }),
-    )
-    .max(MAX_ENTRIES),
+  name: z.string().nullable(),
+  entries: z.array(
+    z.object({
+      kind: z.enum(['song', 'album']),
+      title: z.string(),
+      artist: z.string(),
+      album: z.string().nullable(),
+      confidence: z.number(),
+      seen: z.string(),
+    }),
+  ),
 });
 export type ModelReading = z.infer<typeof ModelReading>;
 
@@ -175,20 +177,29 @@ export const MODEL_READING_SCHEMA = {
 // ---------------------------------------------------------------------------------------------
 // The no-invention check
 
-/** True when `needle`'s words appear in `haystack` side by side, in order; nothing matches nothing. */
-export function containsWords(haystack: string, needle: string): boolean {
-  const want = normalizeText(needle).split(' ').filter(Boolean);
+const wordsOf = (text: string): string[] => normalizeText(text).split(' ').filter(Boolean);
+
+function hasRun(hay: readonly string[], needle: string): boolean {
+  const want = wordsOf(needle);
   if (want.length === 0) return false;
-  const hay = normalizeText(haystack).split(' ').filter(Boolean);
   for (let i = 0; i + want.length <= hay.length; i++)
     if (want.every((w, j) => hay[i + j] === w)) return true;
   return false;
+}
+
+/** True when `needle`'s words appear in `haystack` side by side, in order; nothing matches nothing. */
+export function containsWords(haystack: string, needle: string): boolean {
+  return hasRun(wordsOf(haystack), needle);
 }
 
 /**
  * Keeps the entries whose title, artist and album are in `source` (or, when `source` is
  * `'seen'`, in the entry's own `seen` words, which in turn must be non-empty). An entry with no
  * artist is fine; one that names an artist the source never names is not.
+ *
+ * For a picture this is a consistency check, not proof: the model writes `seen` as well as the
+ * entry, so a model that both invents a song and claims to have read it passes. It catches a model
+ * that "corrects" or completes what it read; nothing from a picture is requested without a tap.
  */
 export function groundEntries(
   entries: readonly ImportEntry[],
@@ -196,12 +207,14 @@ export function groundEntries(
 ): { kept: ImportEntry[]; dropped: number } {
   const kept: ImportEntry[] = [];
   let dropped = 0;
+  // The source's words once, not once per entry: a 20 kB paste and 500 entries stay quick.
+  const shared = source === 'seen' ? null : wordsOf(source);
   for (const entry of entries) {
-    const hay = source === 'seen' ? (entry.seen ?? '') : source;
+    const hay = shared ?? wordsOf(entry.seen ?? '');
     const ok =
-      containsWords(hay, entry.title) &&
-      (!entry.artist || containsWords(hay, entry.artist)) &&
-      (!entry.album || containsWords(hay, entry.album));
+      hasRun(hay, entry.title) &&
+      (!entry.artist || hasRun(hay, entry.artist)) &&
+      (!entry.album || hasRun(hay, entry.album));
     if (ok) kept.push(entry);
     else dropped += 1;
   }
@@ -220,26 +233,29 @@ export function entriesFromReading(
   if (!parsed.success) return null;
   let unclear = 0;
   const candidates: ImportEntry[] = [];
-  for (const e of parsed.data.entries) {
-    const title = e.title.trim();
+  const all = parsed.data.entries;
+  for (const e of all.slice(0, MAX_ENTRIES)) {
+    const title = e.title.trim().slice(0, 200);
     if (!title) continue;
-    if (e.confidence < MIN_CONFIDENCE) {
+    const confidence = Number.isFinite(e.confidence) ? Math.min(1, Math.max(0, e.confidence)) : 0;
+    if (confidence < MIN_CONFIDENCE) {
       unclear += 1;
       continue;
     }
     const entry: ImportEntry = {
       kind: e.kind,
       title,
-      artist: e.artist.trim(),
-      confidence: e.confidence,
-      seen: e.seen,
+      artist: e.artist.trim().slice(0, 200),
+      confidence,
+      seen: e.seen.slice(0, 300),
     };
-    const album = e.album?.trim();
+    const album = e.album?.trim().slice(0, 200);
     if (album && e.kind === 'song') entry.album = album;
     candidates.push(entry);
   }
+  unclear += Math.max(0, all.length - MAX_ENTRIES);
   const { kept, dropped } = groundEntries(candidates, source);
-  const name = parsed.data.name?.trim();
+  const name = parsed.data.name?.trim().slice(0, 200);
   return { ...(name ? { name } : {}), entries: kept, unclear, dropped };
 }
 
@@ -252,11 +268,15 @@ const LEAD = /^(?:\d{1,4}\s*[.):]|#\d{1,4}|[-*•·▪◦–—])\s*/;
 const DURATION = /[([]?\b\d{1,2}:\d{2}(?::\d{2})?[)\]]?$/;
 const DASHES = [' - ', ' – ', ' — ', ' -- '];
 
+const QUOTES = new Set(['"', "'", '“', '”', '‘', '’']);
+
+/** The part without the quotes around it; a loop, so a run of quotes costs linear time. */
 function clean(part: string): string {
-  return part
-    .replace(/^["'“‘]+/, '')
-    .replace(/["'”’]+$/, '')
-    .trim();
+  let start = 0;
+  let end = part.length;
+  while (start < end && QUOTES.has(part[start]!)) start += 1;
+  while (end > start && QUOTES.has(part[end - 1]!)) end -= 1;
+  return part.slice(start, end).trim();
 }
 
 function durationOf(stamp: string): number | undefined {
@@ -285,14 +305,8 @@ export function parseLine(raw: string): ImportEntry | null {
     const [title = '', artist = ''] = line.split('\t').map(clean);
     if (title && artist) return { ...base, title, artist, swappable: true };
   }
-  // "Title by Artist": the last " by ", so "Stand by Me by Ben E. King" keeps its title.
-  const by = line.toLowerCase().lastIndexOf(' by ');
-  if (by > 0) {
-    const title = clean(line.slice(0, by));
-    const artist = clean(line.slice(by + 4));
-    if (title && artist) return { ...base, title, artist };
-  }
-  // "Artist - Title" (file names, video titles, most lists); either side may be the artist.
+  // "Artist - Title" (file names, video titles, most lists); either side may be the artist. Before
+  // " by ", so "Ben E. King - Stand by Me" keeps its title.
   for (const dash of DASHES) {
     const at = line.indexOf(dash);
     if (at > 0) {
@@ -300,6 +314,13 @@ export function parseLine(raw: string): ImportEntry | null {
       const title = clean(line.slice(at + dash.length));
       if (title && artist) return { ...base, title, artist, swappable: true };
     }
+  }
+  // "Title by Artist": the last " by ", so "Stand by Me by Ben E. King" keeps its title.
+  const by = line.toLowerCase().lastIndexOf(' by ');
+  if (by > 0) {
+    const title = clean(line.slice(0, by));
+    const artist = clean(line.slice(by + 4));
+    if (title && artist) return { ...base, title, artist };
   }
   return null;
 }

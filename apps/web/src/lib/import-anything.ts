@@ -38,6 +38,9 @@ export type AnythingError =
   | 'imageTooLarge'
   | 'unreadableText'
   | 'rateLimited'
+  | 'invalid'
+  | 'unauthorized'
+  | 'unclearOnly'
   | 'offline';
 
 export class AnythingImportError extends Error {
@@ -124,11 +127,18 @@ async function viaHub(input: ExtractRequest, signal: AbortSignal): Promise<Extra
     answer = await client.extract(input, signal);
   } catch (error) {
     if (signal.aborted) throw error;
-    if (error instanceof HubError && error.status === 429)
-      throw new AnythingImportError('rateLimited');
+    if (error instanceof HubError) {
+      if (error.status === 429) throw new AnythingImportError('rateLimited');
+      if (error.status === 401 || error.status === 403)
+        throw new AnythingImportError('unauthorized');
+      if (error.status === 400 || error.status === 413) throw new AnythingImportError('invalid');
+    }
     throw new AnythingImportError('offline');
   }
-  if (answer.extraction && answer.extraction.entries.length > 0) return answer.extraction;
+  const found = answer.extraction;
+  if (found && found.entries.length > 0) return found;
+  // Something was there, but every entry was too unclear or not in the source.
+  if (found && found.unclear + found.dropped > 0) throw new AnythingImportError('unclearOnly');
   throw new AnythingImportError(answer.error ?? 'nothing');
 }
 
@@ -199,15 +209,19 @@ export async function requestMissing(
   const wanted = missingRequests(rows, albums).slice(0, MAX_REQUESTS);
   const created: string[] = [];
   let requested = 0;
+  let already = 0;
   let failed = 0;
   for (const { request } of wanted) {
     try {
       const result = await client.createRequest(request);
-      requested += 1;
-      if (!('alreadyHere' in result)) {
-        const made = 'alreadyRequested' in result ? result.request : result;
-        requestsStore.set((current) => new Map(current).set(made.id, made));
-        if (!('alreadyRequested' in result)) created.push(made.id);
+      if ('alreadyHere' in result) already += 1;
+      else if ('alreadyRequested' in result) {
+        already += 1;
+        requestsStore.set((current) => new Map(current).set(result.request.id, result.request));
+      } else {
+        requested += 1;
+        created.push(result.id);
+        requestsStore.set((current) => new Map(current).set(result.id, result));
       }
     } catch (error) {
       failed += 1;
@@ -216,13 +230,14 @@ export async function requestMissing(
     }
   }
   const message = [
-    t('import.request.done', { count: requested }),
+    requested || !already ? t('import.request.done', { count: requested }) : '',
+    already ? t('import.request.already', { count: already }) : '',
     failed ? t('import.request.failed', { count: failed }) : '',
   ]
     .filter(Boolean)
     .join(' ');
   toast(message, {
-    tone: requested === 0 ? 'danger' : 'info',
+    tone: requested + already === 0 ? 'danger' : 'info',
     ...(created.length
       ? {
           undo: () =>
@@ -242,5 +257,5 @@ export async function requestMissing(
         }
       : {}),
   });
-  return { requested, failed };
+  return { requested: requested + already, failed };
 }

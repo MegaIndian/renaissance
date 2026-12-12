@@ -33,6 +33,7 @@ import {
 } from '../lib/playlist-import';
 import type { ImportError, ImportResult } from '../lib/playlist-import';
 import { MAX_REQUESTS } from '../lib/import-anything';
+import { looksLikeLink } from '@renaissance/core/import-anything';
 import { useLibrary, useSession } from '../lib/queries';
 
 type Group = 'matched' | 'uncertain' | 'missing';
@@ -65,6 +66,7 @@ export function ImportPage() {
   const firstSync =
     !ready || sync.status === 'loading' || (sync.status === 'syncing' && !snapshot.syncedAt);
   const [state, setState] = useState<State>({ phase: 'idle' });
+  const [pasted, setPasted] = useState('');
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
 
@@ -72,12 +74,7 @@ export function ImportPage() {
     run.current?.abort();
     const controller = new AbortController();
     run.current = controller;
-    const what =
-      'file' in source
-        ? 'image'
-        : /^(?:https?:|spotify:)/i.test(source.text.trim())
-          ? 'link'
-          : 'text';
+    const what = 'file' in source ? 'image' : looksLikeLink(source.text) ? 'link' : 'text';
     setState({ phase: 'reading', what });
     readSource(source, controller.signal).then(
       (extraction) => {
@@ -147,6 +144,8 @@ export function ImportPage() {
           ) : (
             <>
               <AnythingBox
+                text={pasted}
+                onChange={setPasted}
                 onText={(text) => read({ text })}
                 onFile={start}
                 error={state.anything}
@@ -222,16 +221,20 @@ function DropZone({
 
 /** The paste box: a list, a link, or a picture pasted from the clipboard. */
 function AnythingBox({
+  text,
+  onChange: setText,
   onText,
   onFile,
   error,
 }: {
+  /** Held by the page, so the words survive the reading step and a failed read. */
+  text: string;
+  onChange: (text: string) => void;
   onText: (text: string) => void;
   onFile: (file: File) => void;
   error?: AnythingError | undefined;
 }) {
   const { t } = useTranslation();
-  const [text, setText] = useState('');
   const boxId = useId();
   const errorId = useId();
   return (

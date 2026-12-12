@@ -25,7 +25,8 @@ export async function importRoutes(
   app.post(
     '/import/extract',
     {
-      preHandler: [requireProfile(deps.authenticator), perProfileLimit(deps.perMinute)],
+      // Before the body is read: a caller with no profile is refused without the hub parsing 6 MB.
+      onRequest: [requireProfile(deps.authenticator), perProfileLimit(deps.perMinute)],
       bodyLimit: IMPORT_BODY_LIMIT,
     },
     async (request, reply) => {

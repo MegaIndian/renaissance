@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ModelClient } from '../src/ask/engine.js';
 import { staticAuthenticator } from '../src/auth/authenticator.js';
 import { loadConfig } from '../src/config.js';
-import { IMPORT_PROMPT, sniffImage } from '../src/import/extract.js';
+import { IMPORT_PROMPT, escapeText, sniffImage } from '../src/import/extract.js';
 import {
   LINK_HOSTS,
   MAX_PAGE_BYTES,
@@ -425,6 +425,29 @@ describe('sniffImage', () => {
     expect(sniffImage(Buffer.from('GIF89a......'))).toBe('image/gif');
     expect(sniffImage(Buffer.from('RIFF\0\0\0\0WEBPVP8 '))).toBe('image/webp');
     expect(sniffImage(Buffer.from('<svg xmlns'))).toBeUndefined();
+  });
+});
+
+describe('the recorded key of a pasted text', () => {
+  it('survives escaping: & and < come back as typed', async () => {
+    const text = 'a &lt;3 & <b> list';
+    const fixture = ImportFixture.parse({
+      kind: 'text',
+      sha256: contentKey(text),
+      reading: { name: null, entries: [] },
+    });
+    const client = recordedImportClient(new Map([[fixture.sha256, fixture]]));
+    const res = await client.messages.create({
+      model: 'x',
+      max_tokens: 1,
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: `x\n<list>\n${escapeText(text)}\n</list>` }],
+        },
+      ],
+    });
+    expect(res.stop_reason).toBe('end_turn');
   });
 });
 

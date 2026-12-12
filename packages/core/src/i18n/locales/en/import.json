@@ -72,19 +72,22 @@
         "budget": "The assistant's budget for this month is spent. Lists with one song per line and links still work.",
         "daily_limit": "You have used today's assistant calls. Lists with one song per line and links still work.",
         "not_recorded": "The hub replays recorded answers and has none for this picture or list.",
-        "model_failed": "The assistant could not read it. Try again in a minute.",
+        "model_failed": "The assistant could not read it.",
         "refused": "The assistant would not read that.",
         "nothing": "No songs or albums were found in it.",
         "link_unsupported": "That link is not a Spotify or Apple Music playlist or album. Song, artist and short links are not read.",
         "link_not_found": "That page has no songs to read. It may be private or removed.",
-        "link_failed": "The page could not be read. Try again in a minute.",
+        "link_failed": "The page could not be read.",
         "bad_image": "That picture could not be read. Use a PNG, JPEG, WebP or GIF.",
         "noHub": "Reading pictures and links needs the hub, and it is not reachable.",
         "imageType": "That picture type cannot be read. Use a PNG, JPEG, WebP or GIF.",
         "imageTooLarge": "That picture is too large to send.",
         "unreadableText": "Write one song per line, as Artist - Title or Title by Artist. Messier lists need the hub, and it is not reachable.",
-        "rateLimited": "Too many imports this minute. Try again in a minute.",
-        "offline": "The hub did not answer. Try again in a minute."
+        "rateLimited": "That is the most imports for this minute.",
+        "offline": "The hub did not answer.",
+        "invalid": "The hub did not take that: the link is too long, or the text or picture is not one it reads.",
+        "unauthorized": "The hub did not accept this sign-in.",
+        "unclearOnly": "Nothing in it could be read clearly enough to list."
       }
     },
     "request": {
@@ -96,7 +99,9 @@
       "undone_other": "Cancelled {{count, number}} requests.",
       "sent": "Requested",
       "noHub": "Requests need the hub, and it is not reachable.",
-      "first": "The first {{count, number}} are requested per tap."
+      "first": "The first {{count, number}} are requested per tap.",
+      "already_one": "{{count, number}} was already here or on its way.",
+      "already_other": "{{count, number}} were already here or on their way."
     }
   }
 }

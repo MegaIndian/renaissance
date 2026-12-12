@@ -77,7 +77,7 @@ export function loadImportFixtures(
 /** The text between `<list>` tags, unescaped, as the extractor framed it. */
 function sentText(text: string): string | undefined {
   const m = /<list>\n([\s\S]*)\n<\/list>/.exec(text);
-  return m?.[1]?.replace(/&lt;/g, '<');
+  return m?.[1]?.replace(/&lt;/g, '<').replace(/&amp;/g, '&');
 }
 
 /** The key of what a request sends: the picture's bytes, else the pasted text. */

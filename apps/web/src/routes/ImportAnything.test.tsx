@@ -69,6 +69,10 @@ describe('Import from anything', () => {
     const user = userEvent.setup();
     await paste(user, 'carefree and that duck one');
     expect(await screen.findByRole('alert')).toHaveTextContent('Write one song per line');
+    // The words are still in the box after the failed read.
+    expect(screen.getByRole('textbox', { name: 'Paste a list, a link or a picture' })).toHaveValue(
+      'carefree and that duck one',
+    );
   });
 
   it('sends a messy list to the hub and says what the no-invention check left out', async () => {
@@ -194,6 +198,62 @@ describe('Import from anything', () => {
     expect(
       await screen.findByText('Requested 1 song. 1 could not be requested.'),
     ).toBeInTheDocument();
+  });
+
+  it('counts songs already here or on their way apart from new requests', async () => {
+    signInFake();
+    useFakeHub({
+      create: (input) =>
+        input.title === 'Song A'
+          ? { alreadyRequested: true as const, request: request({ id: 'r-a', title: 'Song A' }) }
+          : request({ id: 'r-b', title: input.title }),
+    });
+    fakeImport({
+      model: 'off',
+      extraction: {
+        origin: 'text',
+        via: 'parse',
+        entries: ['A', 'B'].map((t) => ({
+          kind: 'song' as const,
+          title: `Song ${t}`,
+          artist: 'Nobody Here',
+          confidence: 1,
+        })),
+        unclear: 0,
+        dropped: 0,
+      },
+    });
+    renderApp('/import');
+    const user = userEvent.setup();
+    await paste(user, 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M');
+    await user.click(await screen.findByRole('radio', { name: 'Missing 2' }));
+    await user.click(screen.getByRole('button', { name: 'Request 2 missing' }));
+    expect(
+      await screen.findByText('Requested 1 song. 1 was already here or on its way.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says when everything read was too unclear, and when the hub refused the sign-in', async () => {
+    signInFake();
+    fakeImport({
+      model: 'recorded',
+      error: 'nothing',
+      extraction: { origin: 'image', via: 'recorded', entries: [], unclear: 3, dropped: 0 },
+    });
+    renderApp('/import');
+    fireEvent.drop(await screen.findByTestId('import-drop'), {
+      dataTransfer: { files: [new File(['x'], 'a.png', { type: 'image/png' })] },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Nothing in it could be read clearly enough to list.',
+    );
+    fakeImport(new HubClientError(401, 'unauthorized'));
+    fireEvent.drop(screen.getByTestId('import-drop'), {
+      dataTransfer: { files: [new File(['x'], 'a.png', { type: 'image/png' })] },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The hub did not accept this sign-in.',
+    );
   });
 
   it('reads a dropped picture of a CD shelf as albums, leaving the unclear one out', async () => {

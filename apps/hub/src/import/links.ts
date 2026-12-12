@@ -164,7 +164,7 @@ export function parseSpotifyEmbed(html: string): PageList | null {
   const entity = data?.props?.pageProps?.state?.data?.entity as
     { type?: unknown; name?: unknown; title?: unknown; trackList?: unknown } | undefined;
   if (!entity || !Array.isArray(entity.trackList)) return null;
-  const name = str(entity.name) || str(entity.title);
+  const name = (str(entity.name) || str(entity.title)).slice(0, 200);
   const album = entity.type === 'album' ? name : undefined;
   const entries: ImportEntry[] = [];
   for (const item of entity.trackList.slice(0, MAX_ENTRIES) as Record<string, unknown>[]) {
@@ -188,7 +188,7 @@ export function parseAppleMusicPage(html: string): PageList | null {
     { data?: { data?: { sections?: AppleSection[] } }[] } | undefined;
   const sections = data?.data?.[0]?.data?.sections;
   const ld = jsonLd(html);
-  const name = str(ld?.name);
+  const name = str(ld?.name).slice(0, 200);
   const album = ld?.['@type'] === 'MusicAlbum' ? name : undefined;
   if (Array.isArray(sections)) {
     const list = sections.find(

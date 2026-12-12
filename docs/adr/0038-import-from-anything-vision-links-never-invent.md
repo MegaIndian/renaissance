@@ -29,7 +29,10 @@ Artist`, tab-separated, numbering, bullets and durations stripped); the app runs
 4. **Never invent (ADR 0007 point 2).** An entry is kept only when its title, artist and album are
    words of its source: the pasted text, or for a picture its own `seen` words. Anything else is
    dropped and counted (`dropped`), and the review screen says how many. The prompt says the same,
-   but the check is in code.
+   but the check is in code. For pasted text that is proof; for a picture it is a consistency check
+   only, because the model writes `seen` as well as the entry: it catches a model that corrects or
+   completes what it read, not one that invents a song and claims to have read it. That is why a
+   picture's list goes through the review screen and nothing is requested without a tap.
 5. **Budget.** Every model call goes through ADR 0010's meter: the household monthly cap and each
    person's daily calls, reserved before the call and billed from the answer's usage. With no key or
    a zero cap the reader is off; pasted lists and links still work.
