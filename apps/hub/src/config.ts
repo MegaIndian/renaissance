@@ -78,6 +78,13 @@ const schema = z.object({
    * instead of calling the model, with or without a key. For tests, e2e and judging.
    */
   RENAISSANCE_ASK_RECORDED: optionalText,
+  /**
+   * A folder of recorded import readings (JSON keyed by the picture's or text's SHA-256): the import
+   * replays them instead of calling the model, with or without a key. For tests, e2e and judging.
+   */
+  RENAISSANCE_IMPORT_RECORDED: optionalText,
+  /** Imports per minute per person (pictures, texts and links); 0 turns it off. */
+  RENAISSANCE_IMPORT_RATE_LIMIT: z.coerce.number().int().min(0).default(10),
   /** The household's model spend cap per calendar month, in US dollars; 0 turns the model off. */
   RENAISSANCE_ASK_BUDGET_USD_MONTH: z.coerce.number().min(0).default(10),
   /** Model calls one person may make a day (UTC); 0 means no daily limit. */
@@ -123,6 +130,11 @@ export interface HubConfig {
     recordedDir: string | undefined;
     budgetUsdPerMonth: number;
     dailyCalls: number;
+    perMinute: number;
+  };
+  import: {
+    /** The recorded-readings folder; when set, the import never calls the model. */
+    recordedDir: string | undefined;
     perMinute: number;
   };
   lidarr: { url: string | undefined; apiKey: string | undefined; rootFolder: string | undefined };
@@ -175,6 +187,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       dailyCalls: e.RENAISSANCE_ASK_DAILY_CALLS,
       perMinute: e.RENAISSANCE_ASK_RATE_LIMIT,
     },
+    import: {
+      recordedDir: e.RENAISSANCE_IMPORT_RECORDED,
+      perMinute: e.RENAISSANCE_IMPORT_RATE_LIMIT,
+    },
     lidarr: { url: e.LIDARR_URL, apiKey: e.LIDARR_API_KEY, rootFolder: e.LIDARR_ROOT_FOLDER },
     slskd: { url: e.SLSKD_URL, apiKey: e.SLSKD_API_KEY },
     navidrome: { url: e.NAVIDROME_URL, user: e.NAVIDROME_USER, password: e.NAVIDROME_PASSWORD },
@@ -199,6 +215,11 @@ export function describe(config: HubConfig): Record<string, string | number | bo
     intentModel: config.anthropic.intentModel,
     enrichmentModel: config.anthropic.enrichmentModel,
     askModel: config.ask.recordedDir
+      ? 'recorded'
+      : config.anthropic.apiKey !== undefined && config.ask.budgetUsdPerMonth > 0
+        ? 'on'
+        : 'off',
+    importModel: config.import.recordedDir
       ? 'recorded'
       : config.anthropic.apiKey !== undefined && config.ask.budgetUsdPerMonth > 0
         ? 'on'

@@ -1,0 +1,63 @@
+{
+  "kind": "text",
+  "sha256": "5aa94db27d43286c981d27ce52337f9f0d47e9f297869e68a8ae77ab4d636610",
+  "text": "saturday drive!!\ncarefree + sneaky snitch, both kevin macleod\nthat fluffing a duck one lol\nlevitating (dua lipa)\nhere comes the sun, beatles",
+  "note": "A messy pasted list the line patterns cannot read. The reading also names a song the text never mentions (Wake Me Up by Avicii): the no-invention check drops it.",
+  "reading": {
+    "name": "saturday drive",
+    "entries": [
+      {
+        "kind": "song",
+        "title": "Carefree",
+        "artist": "Kevin MacLeod",
+        "album": null,
+        "confidence": 0.9,
+        "seen": "carefree + sneaky snitch, both kevin macleod"
+      },
+      {
+        "kind": "song",
+        "title": "Sneaky Snitch",
+        "artist": "Kevin MacLeod",
+        "album": null,
+        "confidence": 0.9,
+        "seen": "carefree + sneaky snitch, both kevin macleod"
+      },
+      {
+        "kind": "song",
+        "title": "Fluffing a Duck",
+        "artist": "",
+        "album": null,
+        "confidence": 0.85,
+        "seen": "that fluffing a duck one lol"
+      },
+      {
+        "kind": "song",
+        "title": "Levitating",
+        "artist": "Dua Lipa",
+        "album": null,
+        "confidence": 0.95,
+        "seen": "levitating (dua lipa)"
+      },
+      {
+        "kind": "song",
+        "title": "Here Comes the Sun",
+        "artist": "Beatles",
+        "album": null,
+        "confidence": 0.9,
+        "seen": "here comes the sun, beatles"
+      },
+      {
+        "kind": "song",
+        "title": "Wake Me Up",
+        "artist": "Avicii",
+        "album": null,
+        "confidence": 0.6,
+        "seen": ""
+      }
+    ]
+  },
+  "usage": {
+    "input_tokens": 420,
+    "output_tokens": 380
+  }
+}

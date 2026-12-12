@@ -1,0 +1,63 @@
+{
+  "kind": "image",
+  "sha256": "94b4e543e0bf56aa1bb55d1f7a897e8481f21ba9850a515992c202884d9cd49d",
+  "file": "playlist-screenshot.png",
+  "note": "A made-up phone screenshot of a six-song playlist: four are in the demo library (Kevin MacLeod), two are not.",
+  "reading": {
+    "name": "Road Trip",
+    "entries": [
+      {
+        "kind": "song",
+        "title": "Monkeys Spinning Monkeys",
+        "artist": "Kevin MacLeod",
+        "album": null,
+        "confidence": 0.97,
+        "seen": "Monkeys Spinning Monkeys Kevin MacLeod"
+      },
+      {
+        "kind": "song",
+        "title": "Carefree",
+        "artist": "Kevin MacLeod",
+        "album": null,
+        "confidence": 0.97,
+        "seen": "Carefree Kevin MacLeod"
+      },
+      {
+        "kind": "song",
+        "title": "Levitating",
+        "artist": "Dua Lipa",
+        "album": null,
+        "confidence": 0.97,
+        "seen": "Levitating Dua Lipa"
+      },
+      {
+        "kind": "song",
+        "title": "Fluffing a Duck",
+        "artist": "Kevin MacLeod",
+        "album": null,
+        "confidence": 0.97,
+        "seen": "Fluffing a Duck Kevin MacLeod"
+      },
+      {
+        "kind": "song",
+        "title": "Blinding Lights",
+        "artist": "The Weeknd",
+        "album": null,
+        "confidence": 0.97,
+        "seen": "Blinding Lights The Weeknd"
+      },
+      {
+        "kind": "song",
+        "title": "Here Comes the Sun",
+        "artist": "The Beatles",
+        "album": null,
+        "confidence": 0.97,
+        "seen": "Here Comes the Sun The Beatles"
+      }
+    ]
+  },
+  "usage": {
+    "input_tokens": 1650,
+    "output_tokens": 520
+  }
+}
