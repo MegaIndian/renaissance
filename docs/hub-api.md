@@ -408,6 +408,36 @@ curl -s -X DELETE http://localhost:8787/requests/<id> -H "Authorization: Bearer 
 curl -s -X POST http://localhost:8787/requests/<id>/retry -H "Authorization: Bearer $TOKEN"
 ```
 
+## `GET /lyrics/:trackId` (F41)
+
+Signed in. LrcLib's lyrics for a library song the server has none for (ADR 0020). The hub reads
+the song from Jellyfin with the caller's token, asks LrcLib's `/api/get` (title, artist, album,
+length) and `/api/search` at once, and keeps the ranked matches a month (three days when there
+are none), one cache for the house.
+
+```json
+{
+  "matches": [
+    {
+      "id": 3396226,
+      "synced": true,
+      "text": "[00:01.00]...",
+      "title": "Carefree",
+      "artist": "Kevin MacLeod"
+    }
+  ],
+  "canSave": true
+}
+```
+
+At most five matches, best first: LrcLib's exact record, then search results with the same title
+(versions such as `(feat. X)` or `- Remastered` set aside), a shared artist and a length within
+2 s; synced before plain. `text` is the LRC when LrcLib has it, else plain text. `canSave` is true
+for an admin; the app then saves to Jellyfin itself (`POST /Audio/{id}/Lyrics?fileName=`).
+`404 not_found` when the caller cannot see a song by that id, `400` for an id that is not one,
+`502 upstream_error` with `service` (`jellyfin` or `lrclib`) when either fails (nothing cached),
+`503 lrclib_off` with `RENAISSANCE_LRCLIB_URL=off`.
+
 ## `GET /events` (Server-Sent Events)
 
 Request status changes and "Ready" for the caller only. Events are
@@ -520,6 +550,7 @@ the TrueNAS layout). Nothing is read from a file except `.env` through Node's ow
 | `RENAISSANCE_LIDARR_DOWNLOADS_DIR`      | `/downloads/complete`        | slskd's completed folder as Lidarr's container sees it                                                |
 | `RENAISSANCE_LIDARR_FAILED_IMPORTS_DIR` | `<downloads>/failed_imports` | Where soularr parks refused files, as Lidarr sees it; the album poll lists this folder, once per tick |
 | `RENAISSANCE_CONTACT`                   | repo URL                     | MusicBrainz `User-Agent` contact                                                                      |
+| `RENAISSANCE_LRCLIB_URL`                | `https://lrclib.net`         | Where `GET /lyrics/:trackId` asks for lyrics (F41); `off` turns the lookup off for the house          |
 | `JELLYFIN_URL`, `JELLYFIN_API_KEY`      |                              | Token checks (`/Users/Me`), library lookups, `Library/Refresh`                                        |
 | `ANTHROPIC_API_KEY`                     |                              | Optional; only the tie pick uses it in F61                                                            |
 | `ANTHROPIC_INTENT_MODEL`                | `claude-opus-5-5`            | The model the tie pick (and later the intent engine) calls                                            |
