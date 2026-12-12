@@ -8,9 +8,16 @@ import {
   DISCOVER_VIBE_IDS,
   HubClientError,
   createStore,
-  primaryArtist,
+  lastDays,
   songKey,
 } from '@renaissance/core';
+import {
+  LOG_ARTIST_SHARE,
+  LOG_SEED_DAYS,
+  artistKey,
+  listeningSeedScores,
+} from '@renaissance/core/discover-deck';
+import type { LogSeedScores } from '@renaissance/core/discover-deck';
 import type {
   Discover,
   DiscoverPick,
@@ -21,6 +28,7 @@ import type {
 } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 
+import { getListeningLog } from './history';
 import { hubStore, requestsStore } from './hub';
 import { libraryStore } from './library';
 import { moodArtistKey, moodAvoidArtists, moodDiscoverSeeds, moodStore } from './mood';
@@ -60,15 +68,18 @@ const SEEDS = 12;
 const DAY_MS = 24 * 60 * 60_000;
 
 /**
- * The songs to start from, most first: each song in the library counts one, each play three, a favourite five, a song added in
- * the last month two, a song asked for three. One song per artist, so twelve seeds reach twelve
- * different corners of the library. `have` is every song in the library or the requests, so the
- * hub leaves them out.
+ * The songs to start from, most first: each song in the library counts one, each play three, a
+ * favourite five, a song added in the last month two, a song asked for three. The listening log
+ * (F47), when there is one, adds each song's recent plays (a full play this week four, halved each
+ * month, a skip three against) and ranks a song up or down by a quarter of its artist's log score.
+ * One song per artist, so twelve seeds reach twelve different corners of the library. `have` is
+ * every song in the library or the requests, so the hub leaves them out.
  */
 export function discoverSeeds(
   tracks: readonly Track[],
   requests: Iterable<MusicRequest>,
   now = Date.now(),
+  log?: LogSeedScores,
 ): { songs: DiscoverSeed[]; have: string[] } {
   const scored = new Map<string, { song: DiscoverSeed; score: number }>();
   const have = new Set<string>();
@@ -94,19 +105,49 @@ export function discoverSeeds(
     // A song Discover fetched by itself is not a sign of taste until someone keeps it.
     bump(r.title, r.artist, r.origin === 'discover' ? 0 : 3);
   }
+  for (const s of log?.songs.values() ?? []) bump(s.title, s.artist, s.score);
+  const rankOf = ({ song, score }: { song: DiscoverSeed; score: number }) =>
+    score + LOG_ARTIST_SHARE * (log?.artists.get(artistKey(song.artist)) ?? 0);
   const songs: DiscoverSeed[] = [];
   const artists = new Set<string>();
-  for (const { song, score } of [...scored.values()].sort(
-    (a, b) => b.score - a.score || a.song.title.localeCompare(b.song.title),
-  )) {
-    if (score <= 0) break;
-    const who = primaryArtist(song.artist).toLowerCase();
+  for (const entry of [...scored.values()]
+    .map((e) => ({ ...e, rank: rankOf(e) }))
+    .sort((a, b) => b.rank - a.rank || a.song.title.localeCompare(b.song.title))) {
+    const { song, score, rank } = entry;
+    // A song skipped more than played, or by an artist skipped that much, is no seed.
+    if (score <= 0 || rank <= 0) continue;
+    const who = artistKey(song.artist);
     if (artists.has(who)) continue;
     artists.add(who);
     songs.push(song);
     if (songs.length >= SEEDS) break;
   }
   return { songs, have: [...have].slice(0, 20_000) };
+}
+
+/** How long Discover waits on the listening log before asking with the library's seeds alone. */
+const LOG_READ_MS = 1500;
+
+/**
+ * The listening log's seed scores for the signed-in user, or none when the log is off, not open
+ * yet, unreadable or slower than `LOG_READ_MS`: Discover then seeds from the library alone.
+ */
+async function listeningScores(): Promise<LogSeedScores | undefined> {
+  const log = getListeningLog();
+  if (!log) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // A read that hangs (another tab upgrading the database) must not hold Discover up.
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), LOG_READ_MS);
+  });
+  try {
+    const events = await Promise.race([log.events(lastDays(LOG_SEED_DAYS)), late]);
+    return events ? listeningSeedScores(events) : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Songs turned down in this tab: an answer already on its way when one was hidden leaves it out. */
@@ -125,20 +166,26 @@ export function loadDiscover(refresh = false): Promise<void> {
   // An ask for this vibe still out (even if the tab went to another vibe and back) is shared.
   const pending = latest.get(vibe ?? '');
   if (pending && !refresh) return pending;
-  const { songs, have } = discoverSeeds(
-    libraryStore.get().snapshot.tracks,
-    requestsStore.get().values(),
-  );
   discoverStore.set((s) => ({ ...s, status: 'loading' }));
-  const run = client
-    .discover({
-      songs,
-      have,
-      ...(refresh ? { refresh: true } : {}),
-      ...(vibe ? { vibe } : {}),
+  let songs: DiscoverSeed[] = [];
+  const run = listeningScores()
+    .then((log) => {
+      const seeds = discoverSeeds(
+        libraryStore.get().snapshot.tracks,
+        requestsStore.get().values(),
+        Date.now(),
+        log,
+      );
+      songs = seeds.songs;
+      return client.discover({
+        songs,
+        have: seeds.have,
+        ...(refresh ? { refresh: true } : {}),
+        ...(vibe ? { vibe } : {}),
+      });
     })
     .then((answer) => {
-      const data = { ...answer, songs: answer.songs.filter((p) => !hiddenHere.has(p.song.id)) };
+      const data = withoutHidden(answer);
       // Only a whole answer is kept for switching back; a part-filled one is asked again.
       const whole =
         (!songs.length || data.songs.length > 0) &&
@@ -180,19 +227,28 @@ export function surpriseVibe(random = Math.random): Promise<void> {
   return setDiscoverVibe(pick);
 }
 
+/**
+ * An answer less the songs turned down in this tab, wherever they sit: the deck's Not for me can
+ * turn down a new release or a chart song too.
+ */
+function withoutHidden(data: Discover): Discover {
+  const keep = (song: { id: string }) => !hiddenHere.has(song.id);
+  return {
+    ...data,
+    songs: data.songs.filter((p) => keep(p.song)),
+    releases: data.releases.filter((r) => keep(r.song)),
+    chart: data.chart.filter(keep),
+  };
+}
+
 /** A thumbs-down: the song leaves the screen at once and the hub keeps it out for good. */
 export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promise<void> {
   const { client } = hubStore.get();
   if (!client) return;
   const { song } = pick;
   hiddenHere.add(song.id);
-  discoverStore.set((s) =>
-    s.data
-      ? { ...s, data: { ...s.data, songs: s.data.songs.filter((p) => p.song.id !== song.id) } }
-      : s,
-  );
-  for (const [key, data] of answers)
-    answers.set(key, { ...data, songs: data.songs.filter((p) => p.song.id !== song.id) });
+  discoverStore.set((s) => (s.data ? { ...s, data: withoutHidden(s.data) } : s));
+  for (const [key, data] of answers) answers.set(key, withoutHidden(data));
   moodDiscoverStore.set((s) => ({ ...s, picks: s.picks.filter((p) => p.song.id !== song.id) }));
   try {
     await client.hideSong({ id: song.id, name: `${song.title} · ${song.artist}` });

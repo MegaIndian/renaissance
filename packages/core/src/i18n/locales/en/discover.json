@@ -8,7 +8,7 @@
     "failed": "Discover couldn't load: the hub isn't answering. Try Refresh in a minute.",
     "nothing": "Nothing new to show right now. Add or play a few songs and this fills up.",
     "songs": "Songs like yours",
-    "like": "Like {{names}}",
+    "like": "Because you play {{names}}",
     "hide": "Not for me",
     "hideLabel": "Hide {{name}} from Discover",
     "releases": "New songs",
@@ -49,6 +49,24 @@
       "jazz": "Jazz",
       "reggae": "Reggae",
       "metal": "Metal"
+    },
+    "deck": {
+      "open": "Swipe through",
+      "role": "swipe deck",
+      "label": "Discover samples, one at a time: right adds, left skips",
+      "add": "Add",
+      "addLabel": "Add {{name}}",
+      "skip": "Skip",
+      "skipLabel": "Skip {{name}}",
+      "play": "Play the sample",
+      "pause": "Pause the sample",
+      "sample": "Sample",
+      "now": "Now playing the sample of {{title}} by {{artist}}",
+      "count": "{{at}} of {{count}}",
+      "keys": "← skip · → add · Space pause",
+      "done": "That's every sample for now.",
+      "back": "Back to the list",
+      "skipped": "Skipped {{name}}"
     }
   }
 }

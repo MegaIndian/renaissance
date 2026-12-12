@@ -1,7 +1,7 @@
 import { DISCOVER_VIBE_IDS } from '@renaissance/core';
 import type { CatalogueSong, DiscoverPick, DiscoverRelease, Track } from '@renaissance/core';
 import type { TFunction } from 'i18next';
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '../components/Button';
@@ -20,11 +20,28 @@ import {
 } from '../lib/discover';
 import { moodStore } from '../lib/mood';
 import { playNow } from '../lib/actions';
-import { findLibraryTrack, hubStore, requestForRow, requestTrack, requestsStore } from '../lib/hub';
+import {
+  addsStore,
+  findLibraryTrack,
+  hubStore,
+  requestForRow,
+  requestTrack,
+  requestsStore,
+} from '../lib/hub';
 import { libraryStore } from '../lib/library';
 import { unlockAudio } from '../lib/player';
 import { playSample } from '../lib/preview';
+import { withStrings } from '../lib/i18n';
 import { useStoreValue } from '../lib/useStore';
+import { dealDeck } from '../lib/deck';
+import type { DeckCard } from '../lib/deck';
+
+/** The swipe deck loads when it is first opened, not with the tab. */
+const DiscoverDeck = lazy(() =>
+  withStrings(() => import('../components/DiscoverDeck'), ['discover'])().then((m) => ({
+    default: m.DiscoverDeck,
+  })),
+);
 
 /**
  * Discover (F88): songs not in the library, one list, never grouped by artist. Songs like the ones
@@ -43,6 +60,10 @@ export function Discover() {
   const libraryLoaded =
     library.ready && library.sync.status !== 'loading' && library.sync.status !== 'syncing';
   const mood = useStoreValue(moodStore);
+  const adds = useStoreValue(addsStore);
+  // The deck's cards, dealt when it opens and kept for the vibe it opened on: another vibe closes it.
+  const [deck, setDeck] = useState<{ vibe: string; cards: DeckCard[] } | null>(null);
+  const deckOpen = deck !== null && deck.vibe === (vibe ?? '');
   const moodPicksState = useStoreValue(moodDiscoverStore);
   useEffect(() => {
     if (hub.client && discoverStore.get().status === 'idle') void loadDiscover();
@@ -95,6 +116,24 @@ export function Discover() {
       request.status !== 'cancelled'
     );
   }).length;
+  const because = (pick: DiscoverPick) =>
+    pick.because.length
+      ? t('discover.like', { names: listOf(pick.because.slice(0, 2), i18n.language) })
+      : undefined;
+  // The deck: every song on the page, in page order (`dealDeck` keeps those with a sample).
+  const cards: DeckCard[] = [
+    ...moodPicks.map((p) => ({ song: p.song, note: because(p), pick: p })),
+    ...picks.map((p) => ({ song: p.song, note: because(p), pick: p })),
+    ...releases.map((r) => ({ song: r.song, note: releaseNote(r, t, i18n.language) })),
+    ...chart.map((song) => ({ song, note: t('discover.chart') })),
+  ];
+  const dealt = dealDeck(cards, adds, requests);
+  function openDeck(): void {
+    // The first sample starts inside the tap: iPhone Safari refuses sound started after a load.
+    const first = dealt[0];
+    if (first) void playSample(first.song, [first.song]);
+    setDeck({ vibe: vibe ?? '', cards: dealt });
+  }
   function playDiscover(): void {
     unlockAudio();
     if (ready.length) playNow(ready);
@@ -142,12 +181,17 @@ export function Discover() {
             ? t('discover.basedOn', { names: listOf(seeds.slice(0, 4), i18n.language) })
             : t('discover.intro')}
       </p>
-      {data && all.length ? (
+      {data && all.length && !deckOpen ? (
         <div className="flex flex-wrap items-center gap-3">
           <Button tone="primary" onClick={playDiscover}>
             <Icon name="play" className="size-4" />
             <span>{ready.length ? t('discover.playAll') : t('discover.playSamples')}</span>
           </Button>
+          {dealt.length ? (
+            <Button tone="secondary" onClick={openDeck}>
+              {t('discover.deck.open')}
+            </Button>
+          ) : null}
           <span className="text-caption text-muted-foreground">
             {[
               ready.length ? t('discover.ready', { count: ready.length }) : '',
@@ -168,7 +212,20 @@ export function Discover() {
         </div>
       ) : null}
       {status === 'failed' && !data ? <EmptyState title={t('discover.failed')} /> : null}
-      {moodPicks.length ? (
+      {deck && deckOpen ? (
+        <Suspense
+          fallback={
+            <div
+              role="progressbar"
+              aria-label={t('discover.loading')}
+              className="h-1 w-full rounded-pill bg-muted"
+            />
+          }
+        >
+          <DiscoverDeck cards={deck.cards} onClose={() => setDeck(null)} />
+        </Suspense>
+      ) : null}
+      {!deckOpen && moodPicks.length ? (
         <Section title={t('discover.forMood')}>
           <p className="text-caption text-muted-foreground">{t('discover.forMoodIntro')}</p>
           <List>
@@ -178,7 +235,7 @@ export function Discover() {
           </List>
         </Section>
       ) : null}
-      {data ? (
+      {data && !deckOpen ? (
         <>
           {picks.length ? (
             <Section
@@ -262,7 +319,7 @@ function List({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** A song like yours: the row says which of your songs it is like, and Not for me hides it. */
+/** A song like yours: the row says which of your songs it is like ("Because you play X and Y"), and Not for me hides it. */
 function PickRow({
   pick,
   position,

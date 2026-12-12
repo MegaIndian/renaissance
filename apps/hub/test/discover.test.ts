@@ -244,6 +244,10 @@ describe('Discover (F88)', () => {
       'Ransom',
       'The Box',
     ]);
+    // Turned down on the swipe deck, a chart song stays out of the chart too.
+    expect(refreshed.chart.map((s) => s.title)).toEqual(['Chart Song']);
+    discover.hide(sahil.id, 'dz:track:9001', 'Chart Song · Somebody');
+    expect((await discover.build(sahil.id, input)).chart).toEqual([]);
   });
 
   it('answers what it can when Deezer fails, and keeps nothing empty in the cache', async () => {
