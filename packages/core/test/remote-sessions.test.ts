@@ -6,6 +6,7 @@ import {
   TICKS_PER_SECOND,
   applyCommand,
   commandRequest,
+  confirms,
   handBackPlan,
   parseRemoteSessions,
   positionAt,
@@ -187,6 +188,22 @@ describe('steady', () => {
   });
 });
 
+describe('confirms', () => {
+  const [s] = parseRemoteSessions([tv], { ownDeviceId: 'me' }) as [RemoteSession];
+
+  it('checks the song, pause, volume and a moving position', () => {
+    expect(confirms({ at: 0, itemId: 't2' }, s, 0)).toBe(true);
+    expect(confirms({ at: 0, itemId: 'x' }, s, 0)).toBe(false);
+    expect(confirms({ at: 0, paused: true }, s, 0)).toBe(false);
+    expect(confirms({ at: 0, volume: 0.41 }, s, 0)).toBe(true);
+    expect(confirms({ at: 0, volume: 0.5 }, s, 0)).toBe(false);
+    expect(confirms({ at: 0, volume: 0.5 }, { ...s, volume: null }, 0)).toBe(false);
+    expect(confirms({ at: 0, paused: false, position: 25 }, s, 3000)).toBe(true);
+    expect(confirms({ at: 0, paused: false, position: 100 }, s, 0)).toBe(false);
+    expect(confirms({ at: 0, paused: true, position: 20 }, s, 9000)).toBe(false);
+  });
+});
+
 describe('hand-back', () => {
   const [s] = parseRemoteSessions([tv], { ownDeviceId: 'me' }) as [RemoteSession];
 
@@ -267,9 +284,14 @@ describe('RemoteControl', () => {
     await stale;
     expect(slow.state.session?.nowPlaying?.id).toBe('n1');
     expect(slow.state.sessions).toHaveLength(1);
-    answers[1]?.([tv]);
+    const playing = {
+      ...tv,
+      NowPlayingItem: { Id: 'n1', Name: 'N one' },
+      PlayState: { PositionTicks: 7 * TICKS_PER_SECOND, IsPaused: false },
+    };
+    answers[1]?.([playing]);
     await second;
-    expect(slow.state.session?.nowPlaying?.id).toBe('t2');
+    expect(slow.state.session?.nowPlaying?.title).toBe('N one');
   });
 
   it('lists sessions and shares a listing already out', async () => {
@@ -294,6 +316,8 @@ describe('RemoteControl', () => {
     expect(h.timers.at(-1)?.ms).toBe(2000);
     h.tick(2000);
     expect(h.control.position()).toBe(44);
+    // The TV never shows the 42 s start: once the grace is over, its report wins.
+    h.tick(6000);
     await h.fire();
     // The poll's answer replaces the guess.
     expect(h.control.position()).toBe(30);
@@ -332,6 +356,49 @@ describe('RemoteControl', () => {
     ).rejects.toThrow();
   });
 
+  it('holds the effect of a control until a report shows it, or for a few seconds', async () => {
+    const h = harness();
+    await h.control.refresh();
+    const target = h.control.state.sessions.find((s) => s.id === 's-tv') as RemoteSession;
+    await h.control.start(target, ['t2'], 0, 30);
+    await h.control.refresh(); // t2 playing at 30: confirmed
+    await h.control.send({ type: 'pause' });
+    h.tick(2000);
+    await h.control.refresh(); // still reports playing
+    expect(h.control.state.session?.paused).toBe(true);
+    h.server.list = [{ ...tv, PlayState: { ...tv.PlayState, IsPaused: true } }];
+    await h.control.refresh();
+    expect(h.control.state.session?.paused).toBe(true);
+    await h.control.send({ type: 'seek', position: 150 });
+    h.tick(2000);
+    await h.control.refresh(); // reports 30
+    expect(h.control.position()).toBe(150);
+    h.tick(5000);
+    await h.control.refresh(); // the grace is over: the report wins
+    expect(h.control.position()).toBe(30);
+    await h.control.send({ type: 'volume', volume: 0.9 });
+    await h.control.refresh();
+    expect(h.control.state.session?.volume).toBe(0.9);
+    h.server.list = [{ ...tv, PlayState: { ...tv.PlayState, VolumeLevel: 90 } }];
+    await h.control.refresh();
+    expect(h.control.state.session?.volume).toBe(0.9);
+    await h.control.send({ type: 'next' });
+    h.server.list = [tv];
+    await h.control.refresh();
+    expect(h.control.state.session?.volume).toBe(0.4);
+  });
+
+  it('rejoin controls a session again without sending it anything', async () => {
+    const h = harness();
+    await h.control.refresh();
+    const target = h.control.state.sessions.find((s) => s.id === 's-tv') as RemoteSession;
+    const before = h.calls.length;
+    h.control.rejoin(target);
+    expect(h.calls).toHaveLength(before);
+    expect(h.control.state).toMatchObject({ mode: 'remote', target: { id: 's-tv' } });
+    expect(h.control.state.session?.nowPlaying?.id).toBe('t2');
+  });
+
   it('a target missing from several polls is lost; it comes back when seen again', async () => {
     const h = harness();
     await h.control.refresh();
@@ -352,6 +419,7 @@ describe('RemoteControl', () => {
     await h.control.refresh();
     const target = h.control.state.sessions.find((s) => s.id === 's-tv') as RemoteSession;
     await h.control.start(target, ['t1', 't2'], 0, 0);
+    h.tick(7000);
     await h.control.refresh(); // now playing t2 at 30 s
     h.tick(3000);
     const plan = await h.control.release(['t1', 't2']);

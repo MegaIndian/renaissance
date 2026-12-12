@@ -289,6 +289,35 @@ export function steady(
   return behind > 0 && behind <= JITTER_SECONDS ? { ...reported, position: counted } : reported;
 }
 
+/** How long a control's shown effect outlives polls that do not show it yet (the app reports late). */
+export const CONFIRM_GRACE_MS = 6000;
+
+/** What a control should make the next reports show; `at` is when it was sent (ms). */
+export interface Expectation {
+  at: number;
+  itemId?: string;
+  paused?: boolean;
+  /** Seconds at `at`; it moves on with the clock unless `paused`. */
+  position?: number;
+  volume?: number;
+}
+
+/** Does this report show what the control asked for? */
+export function confirms(expected: Expectation, reported: RemoteSession, now: number): boolean {
+  if (expected.itemId !== undefined && reported.nowPlaying?.id !== expected.itemId) return false;
+  if (expected.paused !== undefined && reported.paused !== expected.paused) return false;
+  if (expected.volume !== undefined) {
+    if (reported.volume === null || Math.abs(reported.volume - expected.volume) > 0.02)
+      return false;
+  }
+  if (expected.position !== undefined) {
+    const moved = expected.paused ? 0 : Math.max(0, now - expected.at) / 1000;
+    const want = expected.position + moved;
+    if (reported.position < want - JITTER_SECONDS || reported.position > want + 3) return false;
+  }
+  return true;
+}
+
 /**
  * Where "Play here" picks up: the other app's song in this app's queue (the copy nearest where the
  * queue was sent from), or, when it moved to a song this queue does not hold, that song on its own.
@@ -314,6 +343,26 @@ export function handBackPlan(
   return best === -1
     ? { kind: 'item', itemId: item.id, position: at }
     : { kind: 'queue', index: best, position: at };
+}
+
+/** What the reports should show after `command`, from the state it was shown with. */
+function expectationOf(
+  command: RemoteCommand,
+  shown: RemoteSession,
+  now: number,
+): Expectation | null {
+  switch (command.type) {
+    case 'pause':
+    case 'unpause':
+      return { at: now, paused: shown.paused };
+    case 'seek':
+      return { at: now, paused: shown.paused, position: shown.position };
+    case 'volume':
+      return { at: now, volume: shown.volume ?? 0 };
+    default:
+      // Next, previous and stop change the song to one only the other app knows.
+      return null;
+  }
 }
 
 /** Sends one call; resolves with the parsed JSON body (undefined when empty). */
@@ -382,6 +431,8 @@ export class RemoteControl {
   /** Bumped by every call that changes the controlled session; see `refresh`. */
   private generation = 0;
   private listingGeneration = -1;
+  /** What the last control should show; polls that do not show it yet are held off a moment. */
+  private expected: Expectation | null = null;
 
   constructor(deps: RemoteControlDeps) {
     this.deps = {
@@ -431,9 +482,17 @@ export class RemoteControl {
         this.misses = 0;
         const now = this.deps.now();
         next.mode = 'remote';
-        next.session = steady(state.session, state.observedAt, found, now);
-        next.observedAt = now;
         next.target = { id: found.id, deviceName: found.deviceName };
+        const waiting =
+          this.expected !== null &&
+          now - this.expected.at < CONFIRM_GRACE_MS &&
+          !confirms(this.expected, found, now);
+        if (!waiting) {
+          // Confirmed, or given up on: the report is the truth again.
+          this.expected = null;
+          next.session = steady(state.session, state.observedAt, found, now);
+          next.observedAt = now;
+        }
       } else if (++this.misses >= LOST_AFTER_MISSES) {
         next.mode = 'lost';
       }
@@ -509,12 +568,14 @@ export class RemoteControl {
         })
       : known.nowPlaying;
     this.misses = 0;
+    const now = this.deps.now();
+    this.expected = { at: now, paused: false, position, ...(sent ? { itemId: sent } : {}) };
     this.store.set({
       ...this.state,
       mode: 'remote',
       target: { id: target.id, deviceName: target.deviceName },
       session: { ...known, nowPlaying: item, position, paused: false },
-      observedAt: this.deps.now(),
+      observedAt: now,
       sentFrom: index,
     });
     this.schedule(this.deps.fastMs);
@@ -525,15 +586,36 @@ export class RemoteControl {
     const { target, session } = this.state;
     if (!target) throw new Error('not controlling a session');
     this.generation++;
+    const now = this.deps.now();
     if (session) {
-      const now = this.deps.now();
       // Bank the time played so far, so a pause or seek does not jump the shown position back.
       const banked = { ...session, position: positionAt(session, this.state.observedAt, now) };
-      this.store.set({ ...this.state, session: applyCommand(banked, command), observedAt: now });
+      const shown = applyCommand(banked, command);
+      this.expected = expectationOf(command, shown, now);
+      this.store.set({ ...this.state, session: shown, observedAt: now });
     }
     await this.deps.transport(commandRequest(target.id, command));
     // Next and previous change the song: ask soon rather than at the next tick.
     if (command.type === 'next' || command.type === 'previous') this.schedule(500);
+  }
+
+  /**
+   * Control `target` again without sending it anything (the undo of a release that left it
+   * playing): it is shown as it last reported.
+   */
+  rejoin(target: RemoteSession): void {
+    this.generation++;
+    this.misses = 0;
+    this.expected = null;
+    this.store.set({
+      ...this.state,
+      mode: 'remote',
+      target: { id: target.id, deviceName: target.deviceName },
+      session: target,
+      observedAt: this.deps.now(),
+      sentFrom: -1,
+    });
+    this.schedule(this.deps.fastMs);
   }
 
   /** Where the other app is now, by the clock. */
@@ -553,6 +635,7 @@ export class RemoteControl {
     const { target, session, mode, sentFrom } = this.state;
     const plan = handBackPlan(session, this.position(), queueIds, sentFrom);
     this.generation++;
+    this.expected = null;
     this.store.set({ ...this.state, mode: 'idle', target: null, session: null, sentFrom: -1 });
     this.misses = 0;
     this.schedule(this.deps.slowMs);
