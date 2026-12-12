@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
+import { useCareSummary } from '../lib/care';
 import { setLanguage } from '../lib/i18n';
 import { refreshLibrary } from '../lib/library';
 import { useSettings } from '../lib/mode';
@@ -12,7 +13,7 @@ import { networkFor } from '../lib/network';
 import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
-import { Button } from '../components/Button';
+import { Button, LinkButton } from '../components/Button';
 import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
@@ -36,6 +37,8 @@ export function Settings() {
     !(sync.status === 'syncing' && !snapshot.syncedAt) &&
     !(sync.status === 'error' && !snapshot.syncedAt);
   const navigate = useNavigate();
+  // Library care (F83): admins only, so the section shows once the hub says this is an admin.
+  const care = useCareSummary();
   const language = (supportedLanguages as readonly string[]).includes(i18n.language)
     ? (i18n.language as Language)
     : 'en';
@@ -228,6 +231,20 @@ export function Settings() {
               {t('library.rebuild')}
             </Button>
             <SyncStatus />
+          </div>
+        </Section>
+      ) : null}
+
+      {session.status === 'signedIn' && care ? (
+        <Section title={t('settings.care')}>
+          <p className="text-caption text-muted-foreground">{t('settings.careHelp')}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <LinkButton to="/care" tone="secondary">
+              {t('settings.careOpen')}
+            </LinkButton>
+            <span className="text-caption text-muted-foreground">
+              {care.open ? t('settings.careCount', { count: care.open }) : t('settings.careTidy')}
+            </span>
           </div>
         </Section>
       ) : null}
