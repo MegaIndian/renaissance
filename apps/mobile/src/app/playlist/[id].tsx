@@ -31,6 +31,8 @@ function PlaylistPageContent() {
   const playlist = snapshot.playlists.find((p) => p.id === id);
   const entries = usePlaylistTracks(id);
   const tracks = entries.data ?? [];
+  // Kid-safe may hide entries: positions and the delete's Undo use the server's whole list.
+  const all = entries.all ?? tracks;
   const name = playlist ? playlistNameOf(playlist, t) : '';
   useLayoutEffect(() => {
     if (name) navigation.setOptions({ title: name });
@@ -91,7 +93,7 @@ function PlaylistPageContent() {
           openDialog({
             kind: 'deletePlaylist',
             playlist,
-            entries: tracks,
+            entries: all,
             onDeleted: () => (router.canGoBack() ? router.back() : router.replace('/library')),
           })
         }
@@ -119,7 +121,12 @@ function PlaylistPageContent() {
           onMenu={() =>
             openTrackMenu({
               track: item,
-              playlist: { playlist, entry: item, index, count: tracks.length },
+              playlist: {
+                playlist,
+                entry: item,
+                index: all.findIndex((e) => e.entryId === item.entryId),
+                count: all.length,
+              },
             })
           }
         />

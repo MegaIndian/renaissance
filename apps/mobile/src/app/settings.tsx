@@ -1,10 +1,11 @@
+import { sessionKey } from '@renaissance/core';
 import type { Settings, StreamingQuality } from '@renaissance/core';
 import Constants from 'expo-constants';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Switch, Text, View } from 'react-native';
 import type { ReactNode } from 'react';
 
-import { Button } from '@/components/Button';
+import { Button, LinkButton } from '@/components/Button';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { SyncStatus } from '@/components/SyncStatus';
@@ -12,13 +13,13 @@ import { PageShell } from '@/components/Shell';
 import { refreshLibrary } from '@/lib/library';
 import { networkFor } from '@/lib/network';
 import { useSession } from '@/lib/queries';
-import { sessions } from '@/lib/session';
+import { signOutProfile } from '@/lib/profiles';
 import { settingsStore, updateSettings } from '@/lib/settings';
 import { useTheme } from '@/lib/theme';
 import { useStoreValue } from '@/lib/useStore';
 
 /**
- * Settings (F67 subset): account and sign-out, language, theme, streaming quality per network,
+ * Settings (F67 subset): account and sign-out, the family profiles (F73), language, theme, streaming quality per network,
  * album-aware shuffle, the library refresh. Each change applies at once and is kept on the phone.
  */
 function SettingsScreenContent() {
@@ -67,10 +68,19 @@ function SettingsScreenContent() {
               testID="sign-out"
               tone="secondary"
               title={t('signIn.signOut')}
-              onPress={() => void sessions.signOut()}
+              onPress={() => void signOutProfile(sessionKey(session.session!))}
             />
           </>
         ) : null}
+      </Card>
+      <Card title={t('profiles.manage')}>
+        <Text style={caption}>{t('profiles.manageHelp')}</Text>
+        <LinkButton
+          testID="open-profiles"
+          tone="secondary"
+          title={t('profiles.title')}
+          href="/profiles"
+        />
       </Card>
       <Card title={t('settings.language')}>
         <LanguageSwitch />

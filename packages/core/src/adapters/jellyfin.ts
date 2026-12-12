@@ -212,6 +212,7 @@ export function toTrack(item: JfItem): Track {
     year: optional(item.ProductionYear),
     genres: item.Genres ?? [],
     imageId: primaryImageId(item),
+    rating: optional(item.OfficialRating?.trim() || item.CustomRating?.trim() || undefined),
     dateAdded: isoDate(item.DateCreated),
     lastSaved: isoDate(item.DateLastSaved),
     ...userData(item),

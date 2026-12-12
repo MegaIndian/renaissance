@@ -8,7 +8,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { ServerError, creditsArtist, findArtist, sortAlbumTracks } from '@renaissance/core';
 import type { Album, Artist, PlaylistEntry, Track } from '@renaissance/core';
+import { kidSafe } from '@renaissance/core/profiles';
 
+import { kidSafeStore } from './kid-safe';
 import { libraryStore } from './library';
 import { sessionStore } from './session';
 import { useStoreSlice, useStoreValue } from './useStore';
@@ -61,14 +63,16 @@ export function useAlbumTracks(albumId: string | undefined) {
     queryFn: () => library().albumTracks(albumId ?? ''),
     enabled: !!albumId && sessionStore.get().status === 'signedIn',
   });
+  const hide = useStoreValue(kidSafeStore);
   const tracks = useMemo(() => {
     if (!query.data) return cached;
     const byId = new Map(cached.map((t) => [t.id, t]));
-    return query.data.map((t) => {
+    const rows = query.data.map((t) => {
       const local = byId.get(t.id);
       return local ? overlayUserData(t, local) : t;
     });
-  }, [query.data, cached]);
+    return kidSafe(rows, hide) as Track[];
+  }, [query.data, cached, hide]);
   return { ...query, tracks, fromCache: !query.data };
 }
 
@@ -155,11 +159,19 @@ export function useSimilarArtists(artistId: string | undefined) {
 }
 
 export function usePlaylistTracks(playlistId: string | undefined) {
-  return useQuery<PlaylistEntry[]>({
+  const hide = useStoreValue(kidSafeStore);
+  const query = useQuery<PlaylistEntry[]>({
     queryKey: queryKeys.playlistTracks(playlistId ?? ''),
     queryFn: () => library().playlistTracks(playlistId ?? ''),
     enabled: !!playlistId && sessionStore.get().status === 'signedIn',
   });
+  const data = useMemo(
+    () => (query.data ? (kidSafe(query.data, hide) as PlaylistEntry[]) : query.data),
+    [query.data, hide],
+  );
+  // `all`: every entry as the server has it, for what addresses the server's list (positions,
+  // the delete's Undo), so a kid-safe view never rewrites a playlist without its hidden songs.
+  return { ...query, data, all: query.data };
 }
 
 /** The server's own "recently played" ranking, which knows about plays from other clients. */
@@ -179,5 +191,10 @@ export function useRecentlyPlayed(limit = 12) {
     enabled: sessionStore.get().status === 'signedIn',
     staleTime: 60_000,
   });
-  return query.data && query.data.length >= fromCache.length ? query.data : fromCache;
+  const hide = useStoreValue(kidSafeStore);
+  const server = useMemo(
+    () => (query.data ? (kidSafe(query.data, hide) as Track[]) : undefined),
+    [query.data, hide],
+  );
+  return server && server.length >= fromCache.length ? server : fromCache;
 }

@@ -10,6 +10,7 @@ import type { TFunction } from 'i18next';
 
 import { libraryStore, patchItems } from './library';
 import { artistNameOf, playlistNameOf, titleOf } from './names';
+import { visibleSongs } from './kid-safe';
 import { getPlayer } from './player';
 import { sessionStore } from './session';
 import { toast } from './toast';
@@ -58,8 +59,19 @@ export async function toggleFavorite(
   }
 }
 
+/**
+ * Play these songs now. A kid-safe profile (F73) never plays a song with an adult rating: those are
+ * left out, and the start moves to where the chosen song is in what is left.
+ */
 export function playNow(tracks: Track[], startAt = 0): void {
-  getPlayer().playTracks(tracks, startAt);
+  const allowed = visibleSongs(tracks);
+  if (allowed === tracks || allowed.length === tracks.length) {
+    getPlayer().playTracks(tracks, startAt);
+    return;
+  }
+  if (!allowed.length) return;
+  const chosen = tracks[startAt];
+  getPlayer().playTracks(allowed, Math.max(0, chosen ? allowed.indexOf(chosen) : 0));
 }
 
 /** Added to an empty queue, the songs start playing, and the toast says that, not "added" (design AD). */
@@ -69,7 +81,8 @@ function startedMessage(tracks: Track[], t: TFunction): string {
     : t('queue.startedPlayingCount', { count: tracks.length });
 }
 
-export function playNext(tracks: Track[], t: TFunction): void {
+export function playNext(songs: Track[], t: TFunction): void {
+  const tracks = visibleSongs(songs);
   if (!tracks.length) return;
   const player = getPlayer();
   const before = player.snapshot.queue;
@@ -85,7 +98,8 @@ export function playNext(tracks: Track[], t: TFunction): void {
   });
 }
 
-export function addToQueue(tracks: Track[], t: TFunction): void {
+export function addToQueue(songs: Track[], t: TFunction): void {
+  const tracks = visibleSongs(songs);
   if (!tracks.length) return;
   const player = getPlayer();
   const before = player.snapshot.queue;

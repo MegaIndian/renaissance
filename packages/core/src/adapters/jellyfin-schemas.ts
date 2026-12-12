@@ -49,6 +49,8 @@ export const JfItem = z.object({
   MediaStreams: nullable(z.array(JfMediaStream)),
   UserData: nullable(JfUserData),
   PlaylistItemId: nullable(z.string()),
+  OfficialRating: nullable(z.string()),
+  CustomRating: nullable(z.string()),
 });
 export type JfItem = z.infer<typeof JfItem>;
 

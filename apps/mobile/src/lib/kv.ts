@@ -8,14 +8,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const memory = new Map<string, string>();
 
-/** Read every stored key once, before the first screen paints. */
-export async function hydrate(): Promise<void> {
+/** Read every stored key once, before the first screen paints; false when storage refused. */
+export async function hydrate(): Promise<boolean> {
   try {
     const keys = await AsyncStorage.getAllKeys();
     const pairs = await AsyncStorage.multiGet(keys.filter((k) => k.startsWith('renaissance.')));
     for (const [key, value] of pairs) if (value !== null) memory.set(key, value);
+    return true;
   } catch {
     /* storage unavailable: defaults for this launch */
+    return false;
   }
 }
 
@@ -35,6 +37,11 @@ export function removeItem(key: string): void {
   AsyncStorage.removeItem(key).catch(() => {
     /* nothing to remove */
   });
+}
+
+/** Whether anything of the app's is stored (false on a fresh install), read after `hydrate`. */
+export function hasStoredItems(): boolean {
+  return memory.size > 0;
 }
 
 /** For tests. */
