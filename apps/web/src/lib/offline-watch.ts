@@ -5,7 +5,7 @@
  */
 import { routes } from '../router';
 import { withStrings } from './i18n';
-import { isOffline, noteServerAnswered, offlineStore } from './offline';
+import { answerCount, isOffline, noteServerAnswered, offlineStore } from './offline';
 import { NO_SERVER, sessionStore } from './session';
 
 /** Between two checks of a server that did not answer. */
@@ -58,9 +58,11 @@ export function check(): Promise<void> {
   retry = undefined;
   const { session } = sessionStore.get();
   if (offlineStore.get().manual || !session) return Promise.resolve();
+  const before = answerCount();
   checking ??= serverAnswers(session.server.url)
     .then((answers) => {
-      if (answers) noteServerAnswered();
+      // A busy server that answered another request meanwhile is there, whatever the ping did.
+      if (answers || answerCount() !== before) noteServerAnswered();
       else offlineStore.set((s) => ({ ...s, unreachable: true }));
     })
     .finally(() => {

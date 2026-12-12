@@ -69,8 +69,14 @@ export function setOfflineMode(on: boolean): void {
   if (!on) checkServer();
 }
 
+let answers = 0;
+
+/** How many answers the server has given this visit: a check that fails after one counts for nothing. */
+export const answerCount = (): number => answers;
+
 /** The server answered something: it can be reached. */
 export function noteServerAnswered(): void {
+  answers++;
   if (offlineStore.get().unreachable) offlineStore.set((s) => ({ ...s, unreachable: false }));
 }
 

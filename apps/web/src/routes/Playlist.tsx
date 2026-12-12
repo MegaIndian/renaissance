@@ -10,7 +10,7 @@ import { addToQueue, playNext, playNow } from '../lib/actions';
 import { movePlaylistEntry, removeFromPlaylist } from '../lib/playlist-actions';
 import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
-import { hasDownloads, useDownloadedIds } from '../lib/downloaded';
+import { useDownloadedIds } from '../lib/downloaded';
 import { useOffline } from '../lib/offline';
 import { accountOf, useDownloadedTracks, useDownloads } from '../lib/downloads';
 import { playlistSongIds, rememberPlaylistSongs } from '../lib/playlist-songs';
@@ -54,27 +54,42 @@ export function PlaylistPage() {
   const [over, setOver] = useState<number | null>(null);
   const { session } = useStoreValue(sessionStore);
   const account = session ? accountOf() : undefined;
-  // While this browser holds downloads, which songs the playlist holds is kept on it (Q19).
+  const { done, groups } = useDownloads();
+  const holdsDownloads = groups.length > 0;
+  // While this account holds downloads, which songs the playlist holds is kept on the device (Q19).
   useEffect(() => {
-    if (entries.data && playlist && account && hasDownloads())
-      rememberPlaylistSongs(
+    if (entries.data && playlist && account && holdsDownloads)
+      void rememberPlaylistSongs(
         account,
         playlist,
         entries.data.map((entry) => entry.id),
       );
-  }, [entries.data, playlist, account]);
+  }, [entries.data, playlist, account, holdsDownloads]);
   // The server cannot list it (offline, Q19): the songs kept for it, from the library or their
-  // downloads, the ones not downloaded dimmed; else those of the playlist's own download.
+  // downloads, the ones not downloaded dimmed, with any of its own download's songs they lack.
   const kept = useDownloadedTracks('playlist', id);
-  const { done } = useDownloads();
+  const [keptIds, setKeptIds] = useState<{ id: string; ids: string[] | undefined } | null>(null);
+  const listed = !!entries.data;
+  useEffect(() => {
+    if (listed || !id || !account) return;
+    let live = true;
+    void playlistSongIds(account, id).then((ids) => {
+      if (live) setKeptIds({ id, ids });
+    });
+    return () => {
+      live = false;
+    };
+  }, [listed, id, account]);
   const remembered = useMemo(() => {
-    const ids = !entries.data && id && account ? playlistSongIds(account, id) : undefined;
+    const ids = !entries.data && keptIds && keptIds.id === id ? keptIds.ids : undefined;
     if (!ids) return undefined;
     const byId = new Map<string, Track>(snapshot.tracks.map((track) => [track.id, track]));
     for (const record of done.values())
       if (!byId.has(record.trackId)) byId.set(record.trackId, record.track);
-    return ids.flatMap((trackId) => byId.get(trackId) ?? []);
-  }, [entries.data, id, account, snapshot.tracks, done]);
+    const list = ids.flatMap((trackId) => byId.get(trackId) ?? []);
+    const listedIds = new Set(list.map((track) => track.id));
+    return [...list, ...(kept ?? []).filter((track) => !listedIds.has(track.id))];
+  }, [entries.data, keptIds, id, snapshot.tracks, done, kept]);
   const known = remembered ?? kept;
   // Then the rows are not the server's entries; offline the server cannot take a change either:
   // nothing that changes the playlist is offered.

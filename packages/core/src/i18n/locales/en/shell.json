@@ -172,7 +172,7 @@
   "error": {
     "title": "Something went wrong on this page",
     "body": "Nothing was changed. Go home and try again.",
-    "offline": "This screen needs your server. Downloaded music still plays.",
+    "offline": "This screen can't open without a connection. Downloaded music still plays.",
     "failed": "That did not work. Try again."
   },
   "time": {

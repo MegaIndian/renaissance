@@ -495,7 +495,7 @@ export function startDownloads(): Promise<void> {
     let syncedAt: string | undefined;
     libraryStore.subscribe(({ snapshot, sync }) => {
       if (sync.status !== 'idle' || !snapshot.syncedAt || snapshot.syncedAt === syncedAt) return;
-      if (isOffline() || keepingPlaylists) return;
+      if (isOffline() || keepingPlaylists || !downloadsStore.get().groups.length) return;
       syncedAt = snapshot.syncedAt;
       void keepPlaylists(snapshot.playlists);
     });
@@ -593,7 +593,7 @@ export async function removeDownload(
 export async function wipeDownloads(serverId: string, userId: string): Promise<void> {
   const rt = await ensureDownloads();
   if (rt) await act({ op: 'removeAccount', account: downloadAccount(serverId, userId) });
-  forgetPlaylistSongs(downloadAccount(serverId, userId));
+  await forgetPlaylistSongs(downloadAccount(serverId, userId));
   for (const url of localUrls.values()) URL.revokeObjectURL(url);
   localUrls.clear();
   downloadedStore.set(new Set());

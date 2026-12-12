@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Artwork } from '../components/Artwork';
+import { downloadAccount } from '@renaissance/core';
+
 import { MANIFEST_DB } from '../lib/download-storage';
 import { downloadedStore } from '../lib/downloaded';
 import { download, downloadsStore, resetDownloads } from '../lib/downloads';
@@ -10,9 +12,10 @@ import { setLanguage } from '../lib/i18n';
 import { libraryStore } from '../lib/library';
 import { offlineHint, offlineStore, setOfflineMode, startOffline } from '../lib/offline';
 import { OFFLINE_SCREENS, check, keepOffline, resetWatchForTests } from '../lib/offline-watch';
+import { forgetPlaylistSongs, rememberPlaylistSongs } from '../lib/playlist-songs';
 import { SLOW_ANSWER_MS, createAdapter } from '../lib/session';
 import { updateSettings } from '../lib/settings';
-import { session, signInFake, tracks } from '../test/fakes';
+import { playlists, session, signInFake, tracks } from '../test/fakes';
 import { fakeDownloadServer, installOpfs } from '../test/opfs';
 import { renderApp, renderWithI18n } from '../test/render';
 
@@ -43,6 +46,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   await resetDownloads();
+  await forgetPlaylistSongs(downloadAccount(session.server.id, session.userId));
   opfs.uninstall();
 });
 
@@ -147,6 +151,21 @@ describe('offline mode, turned on by the person', () => {
     });
     renderApp('/library?section=tracks');
     expect(await screen.findByText('1 song')).toBeInTheDocument();
+  });
+
+  it("a song's menu has Add to playlist, the favourite and Download off, saying why", async () => {
+    signInFake();
+    updateSettings({ mode: 'advanced' });
+    act(() => {
+      offlineHint.set('Not available offline');
+      setOfflineMode(true);
+    });
+    renderApp('/album/al1');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'More options for Sneaky Snitch' }));
+    for (const name of [/Add to playlist/, /Add to favourites/, /^Download/])
+      expect(screen.getByRole('menuitem', { name })).toBeDisabled();
+    expect(screen.getAllByText('Not available offline').length).toBeGreaterThan(0);
   });
 
   it('Search and Favourites, which work from the library on this device, are kept for offline', () => {
@@ -278,6 +297,32 @@ describe('offline because the server does not answer', () => {
     expect(fetch.mock.calls.map((c) => String(c[0]))).toContain('http://demo.local/System/Ping');
   });
 
+  it('a busy server that answers while its check waits is not called unreachable', async () => {
+    signInFake();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let answerMe: (r: Response) => void = () => undefined;
+    let failPing: (e: Error) => void = () => undefined;
+    const fetch = vi.fn((url: string | URL) =>
+      String(url).endsWith('/System/Ping')
+        ? new Promise<Response>((_resolve, reject) => (failPing = reject))
+        : new Promise<Response>((resolve) => (answerMe = resolve)),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const me = createAdapter(session.server)
+      .me(session)
+      .catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(SLOW_ANSWER_MS);
+    vi.useRealTimers();
+    await waitFor(() =>
+      expect(fetch.mock.calls.map((c) => String(c[0]))).toContain('http://demo.local/System/Ping'),
+    );
+    answerMe(new Response(JSON.stringify({ Id: 'u1', Name: 'Sahil' })));
+    await me;
+    failPing(new DOMException('no answer', 'TimeoutError'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(offlineStore.get().unreachable).toBe(false);
+  });
+
   it('the browser going offline is offline at once', () => {
     startOffline();
     act(() => {
@@ -340,6 +385,26 @@ describe('a playlist with some of its songs downloaded', () => {
       .setup()
       .click(within(screen.getByRole('main')).getByRole('button', { name: 'Play' }));
     expect(player.snapshot.queue.items.map((t) => t.id)).toContain('t2');
+  });
+
+  it("a kept list that lacks songs of the playlist's own download still shows them", async () => {
+    const server = fakeDownloadServer();
+    vi.stubGlobal('fetch', server.fetch);
+    const { adapter } = signInFake();
+    await download({ kind: 'playlist', id: 'p1', name: 'Drive' }, [tracks[2]!]);
+    await waitFor(() => expect(downloadsStore.get().done.size).toBe(1));
+    await rememberPlaylistSongs(downloadAccount(session.server.id, session.userId), playlists[0]!, [
+      't1',
+    ]);
+    const library = adapter.library.bind(adapter);
+    adapter.library = (s) => ({
+      ...library(s),
+      playlistTracks: () => Promise.reject(new TypeError('Failed to fetch')),
+    });
+    act(() => setOfflineMode(true));
+    renderApp('/playlist/p1');
+    expect(await screen.findByRole('button', { name: 'Play Sneaky Snitch' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Play Fluffing a Duck' })).toBeEnabled();
   });
 
   it('offline with nothing kept for it, says none of its songs are here instead of "empty"', async () => {
