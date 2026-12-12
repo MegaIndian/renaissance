@@ -4,7 +4,7 @@
  */
 import type { InstantResults, LibraryHit } from '@renaissance/core';
 
-import { httpJson, mediaBrowserAuth } from '../http.js';
+import { HttpError, httpJson, mediaBrowserAuth } from '../http.js';
 import type { Fetch } from '../http.js';
 import { cleanTitle } from '../fetch/clean.js';
 import { normalize, tokenOverlap } from '../text.js';
@@ -208,11 +208,21 @@ export function jellyfinLibrary(options: {
       id: string,
     ): Promise<(JellyfinItem & { ProductionYear?: number; Genres?: string[] }) | undefined> {
       if (!options.url) return undefined;
-      const found = await items(token, {
-        Ids: id,
-        Fields: 'ProviderIds,Genres,ProductionYear',
-      });
-      return found.find((i) => i.Id === id);
+      // `/Items/{id}` (Jellyfin 10.9+) answers artists too, which live outside the library folders.
+      try {
+        const res = await httpJson<JellyfinItem & { ProductionYear?: number; Genres?: string[] }>(
+          'jellyfin',
+          `${options.url}/Items/${encodeURIComponent(id)}`,
+          { headers: { authorization: mediaBrowserAuth(token) }, timeoutMs: 8_000 },
+          doFetch,
+        );
+        const bare = (x: string) => x.replace(/-/g, '').toLowerCase();
+        return res.body?.Id && bare(res.body.Id) === bare(id) ? res.body : undefined;
+      } catch (error) {
+        if (error instanceof HttpError && (error.status === 404 || error.status === 400))
+          return undefined;
+        throw error;
+      }
     },
     /** The instant layer: what the caller may see, by their own token. */
     async search(token: string, text: string, limit = 8): Promise<InstantResults> {

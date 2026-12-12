@@ -452,6 +452,19 @@ describe('navidromeClient', () => {
 });
 
 describe('jellyfinLibrary', () => {
+  it('reads one album or artist by id with the caller token, and nothing it cannot see', async () => {
+    const { fetch, calls } = fakeFetch({
+      '/Items/aa11': () => ({ Id: 'aa11', Name: 'Kevin MacLeod', Type: 'MusicArtist' }),
+      '/Items/gone': () => ({ __status: 404 }),
+      '/Items/down': () => ({ __status: 500 }),
+    });
+    const lib = jellyfinLibrary({ url: 'http://jf.test', apiKey: 'hubkey', fetch });
+    expect(await lib.item('caller', 'aa11')).toMatchObject({ Type: 'MusicArtist' });
+    expect(calls[0]?.headers.authorization).toContain('caller');
+    expect(await lib.item('caller', 'gone')).toBeUndefined();
+    await expect(lib.item('caller', 'down')).rejects.toThrow();
+  });
+
   const fireman = {
     Id: 'jf1',
     Name: 'Fireman',
