@@ -47,6 +47,16 @@ import { catalogueRoutes } from './routes/catalogue.js';
 import { eventRoutes } from './routes/events.js';
 import { healthRoutes } from './routes/health.js';
 import { requestRoutes } from './routes/requests.js';
+import { scrobbleRoutes } from './routes/scrobble.js';
+import { lastfmClient } from './scrobble/lastfm.js';
+import type { LastfmClient } from './scrobble/lastfm.js';
+import { listenBrainzClient } from './scrobble/listenbrainz.js';
+import type { ListenBrainzClient } from './scrobble/listenbrainz.js';
+import { hubSealer, lazySealer } from './scrobble/sealer.js';
+import type { Sealer } from './scrobble/sealer.js';
+import { scrobbleService } from './scrobble/service.js';
+import type { ScrobbleHubService } from './scrobble/service.js';
+import { scrobbleStore } from './scrobble/store.js';
 import { version } from './version.js';
 
 /** Every method a route answers; the preflight for a DELETE (cancel, undo) must allow it. */
@@ -91,6 +101,12 @@ export interface BuildOptions {
   libraryWaitMs?: number;
   /** Start the pipeline runner (recovery and album polling) with the server. */
   startRunner?: boolean;
+  /** Scrobbling (F60) stand-ins for tests; default: built from the config. `null` turns Last.fm off. */
+  lastfm?: LastfmClient | null;
+  listenbrainz?: ListenBrainzClient;
+  sealer?: Sealer;
+  /** How often the scrobble queue is looked at for retries; 0 turns it off. Default a minute. */
+  scrobbleTickMs?: number;
 }
 
 export async function buildApp(options: BuildOptions): Promise<FastifyInstance> {
@@ -314,6 +330,32 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     log,
   });
   await tagRoutes(app, { authenticator, tags });
+  // Scrobbling (F60): connections and the send queue; the Last.fm secret stays here.
+  const lastfmConfig = config.scrobble.lastfm;
+  const lastfm =
+    options.lastfm === null
+      ? undefined
+      : (options.lastfm ??
+        (lastfmConfig.apiKey && lastfmConfig.apiSecret
+          ? lastfmClient({
+              apiKey: lastfmConfig.apiKey,
+              apiSecret: lastfmConfig.apiSecret,
+              apiUrl: lastfmConfig.apiUrl,
+              authUrl: lastfmConfig.authUrl,
+              fetch: doFetch,
+            })
+          : undefined));
+  const scrobble = scrobbleService({
+    store: scrobbleStore(stores.db),
+    sealer: options.sealer ?? lazySealer(() => hubSealer(config.hubSecret, config.databasePath)),
+    cache: stores.cache,
+    ...(lastfm ? { lastfm } : {}),
+    listenbrainz:
+      options.listenbrainz ??
+      listenBrainzClient({ url: config.scrobble.listenbrainzUrl, fetch: doFetch }),
+    log,
+  });
+  await scrobbleRoutes(app, { authenticator, scrobble, corsOrigins: config.corsOrigins });
   await eventRoutes(app, {
     authenticator,
     bus,
@@ -330,6 +372,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     requests,
     catalogue,
     library,
+    scrobble,
   });
   if (options.startRunner ?? true) {
     app.addHook('onReady', async () => runner.start());
@@ -351,8 +394,22 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
       tagTimer.unref();
     });
   }
+  let scrobbleTimer: NodeJS.Timeout | undefined;
+  const scrobbleTickMs = options.scrobbleTickMs ?? 60_000;
+  if ((options.startRunner ?? true) && scrobbleTickMs > 0) {
+    app.addHook('onReady', async () => {
+      // What was queued before a restart goes at once; retries come due on the tick.
+      void scrobble.flush().catch(() => undefined);
+      scrobbleTimer = setInterval(
+        () => void scrobble.flush().catch(() => undefined),
+        scrobbleTickMs,
+      );
+      scrobbleTimer.unref();
+    });
+  }
   app.addHook('onClose', async () => {
     runner.stop();
+    if (scrobbleTimer) clearInterval(scrobbleTimer);
     if (discoverTimer) clearInterval(discoverTimer);
     if (tagTimer) clearInterval(tagTimer);
     if (!options.stores) stores.close();
@@ -370,6 +427,7 @@ declare module 'fastify' {
       requests: ReturnType<typeof createRequestService>;
       catalogue: CatalogueService;
       library: JellyfinLibrary;
+      scrobble: ScrobbleHubService;
     };
   }
 }

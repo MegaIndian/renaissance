@@ -435,6 +435,43 @@ when MusicBrainz then answered 503 past the retries or not at all, the rows the 
 `busy`. It goes to the profile that typed them alone; the app shows it when the box still holds those
 words.
 
+## Scrobbling (F60)
+
+Every route needs a token and acts on the caller's profile only. No answer carries a Last.fm
+session key, a ListenBrainz token or the Last.fm API secret.
+
+| Route                           | Body                           | Answer                                                                                  |
+| ------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------- |
+| `GET /scrobble`                 |                                | `ScrobbleStatus`: `enabled`, `lastfm` (with `available`), `listenbrainz`, `queued`      |
+| `POST /scrobble/settings`       | `{ enabled }`                  | `ScrobbleStatus`; off sends nothing and keeps the connections                           |
+| `POST /scrobble/lastfm/connect` | `{ callback }`                 | `{ url }` of Last.fm's auth page; `409 lastfm_not_configured` without the hub's API key |
+| `POST /scrobble/lastfm/session` | `{ token, state }`             | `ScrobbleStatus`; `400 lastfm_state` for a wrong, reused or other profile's state       |
+| `POST /scrobble/listenbrainz`   | `{ token }`                    | `ScrobbleStatus`; `400 listenbrainz_token` when ListenBrainz rejects it                 |
+| `DELETE /scrobble/:service`     |                                | `ScrobbleStatus`; the credential and that service's queue are gone                      |
+| `POST /scrobble/now-playing`    | `{ song }`                     | `204` at once; passed on in the background, never queued                                |
+| `POST /scrobble/listen`         | `{ song, listenedAt, played }` | `202 { result: 'queued' }`, or `200` with `duplicate`, `off` or `skipped`               |
+
+Last.fm's web auth: the app asks for the connect URL with its own Settings page as `callback`
+(the callback's origin must be in `RENAISSANCE_HUB_CORS_ORIGINS` or be the caller's `Origin`); the
+hub adds a one-time `state` bound to the profile (15 minutes), Last.fm returns the browser with
+`token`, and the app hands both to `/scrobble/lastfm/session`, where the hub signs `auth.getSession`
+with the API secret. Every Last.fm call is signed on the hub (`api_sig`: parameters sorted by name,
+name and value concatenated, the secret appended, MD5 of the UTF-8 bytes).
+
+The rule (core `scrobbleThreshold`): half the song or four minutes, whichever first, and only songs
+longer than 30 seconds; the hub checks `played` against it again. A listen is queued in the database
+once per connected service, so a closed tab or a restart loses nothing; the same song within 30
+seconds of a queued or sent play (two tabs, a retry) is a `duplicate`. The queue is sent at once,
+then every minute for what is due: a failure retries after 1, 2, 4… minutes, at most 6 hours apart;
+a connection the service refuses (Last.fm error 9, ListenBrainz 401) holds that service's queue
+until the person connects again; a song the service turns down is dropped; anything older than two
+weeks is let go. The status carries the last scrobble and the last trouble as a code
+(`reconnect`, `unreachable`, `rate_limited`, `rejected`, `failed`) that the apps word.
+
+Credentials are sealed with AES-256-GCM under a key from `RENAISSANCE_HUB_SECRET` (or the generated
+`hub-secret.key` beside the database, mode 600), bound to `profile:service`, so a copied database
+alone opens nothing and a sealed value moved to another profile does not open (ADR 0015).
+
 ## Rate limit
 
 Every route but `/health` is limited per client address: `RENAISSANCE_HUB_RATE_LIMIT` requests a
@@ -528,6 +565,10 @@ the TrueNAS layout). Nothing is read from a file except `.env` through Node's ow
 | `LIDARR_ROOT_FOLDER`                    | Lidarr's first               | Root folder for new artists                                                                           |
 | `SLSKD_URL`, `SLSKD_API_KEY`            |                              | Soulseek search and downloads                                                                         |
 | `NAVIDROME_URL`, `_USER`, `_PASSWORD`   |                              | Optional `startScan` after an import                                                                  |
+| `RENAISSANCE_HUB_SECRET`                | key file beside the database | Seals scrobbling credentials at rest (F60); changing it means reconnecting                            |
+| `LASTFM_API_KEY`, `LASTFM_API_SECRET`   |                              | The app's Last.fm API account; both or neither, without them Last.fm is not offered                   |
+| `LASTFM_API_URL`, `LASTFM_AUTH_URL`     | Last.fm's                    | Only a local stand-in changes them                                                                    |
+| `LISTENBRAINZ_API_URL`                  | `api.listenbrainz.org`       | A self-hosted ListenBrainz or a local stand-in                                                        |
 
 Secrets (`*_API_KEY`, `NAVIDROME_PASSWORD`) are typed as secrets: `describe()` reports presence
 only, request logging is off, error messages carry a path but never a query string or header. The
