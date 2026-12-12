@@ -36,3 +36,4 @@ export * from './hub';
 export { DISCOVER_VIBES } from './discover-vibes';
 export { createHubClient, HubError as HubClientError, parseSseChunk } from './hub-client';
 export type { HubClient, HubClientOptions } from './hub-client';
+export { REDACTED, redactLogRow, redactText, redactValue } from './redact';

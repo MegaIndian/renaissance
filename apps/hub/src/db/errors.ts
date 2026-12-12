@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+import { redactLogRow, redactText, redactValue } from '@renaissance/core';
 import type { ErrorLogRow } from '@renaissance/core';
 
 /** How many rows the log keeps; older ones are dropped as new ones arrive. */
@@ -17,7 +18,8 @@ export interface ErrorLogInput {
 
 /**
  * The error log: what the player reported (`POST /log`) and the hub's own warnings and errors.
- * Read in the player's Settings, or with `GET /log`.
+ * Read in the player's Settings, or with `GET /log`. Tokens, keys and passwords are taken out of the
+ * message and detail before a row is stored, and again as rows are read, for rows kept before that.
  */
 export function errorLog(db: DatabaseSync, now: () => Date = () => new Date()) {
   const insert = db.prepare(
@@ -35,7 +37,7 @@ export function errorLog(db: DatabaseSync, now: () => Date = () => new Date()) {
       let detail: string | null = null;
       if (entry.detail) {
         try {
-          detail = JSON.stringify(entry.detail).slice(0, 4000);
+          detail = JSON.stringify(redactValue(entry.detail)).slice(0, 4000);
         } catch {
           detail = null;
         }
@@ -45,7 +47,7 @@ export function errorLog(db: DatabaseSync, now: () => Date = () => new Date()) {
         entry.source,
         entry.level,
         entry.kind.slice(0, 40),
-        entry.message.slice(0, 500),
+        redactText(entry.message).slice(0, 500),
         entry.who ?? null,
         detail,
       );
@@ -80,7 +82,7 @@ export function errorLog(db: DatabaseSync, now: () => Date = () => new Date()) {
             /* a cut-off detail is left out */
           }
         }
-        return row;
+        return redactLogRow(row);
       });
     },
   };
