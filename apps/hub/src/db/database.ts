@@ -124,6 +124,28 @@ export const migrations: readonly string[] = [
      detail TEXT
    );
    CREATE INDEX error_log_by_at ON error_log (at);`,
+  // Library care (F83): what the weekly check found, with each one's state and the metadata an
+  // applied fix replaced (for its undo), and the log of scans, fixes, undos and ignores.
+  `CREATE TABLE care_findings (
+     id TEXT PRIMARY KEY,
+     kind TEXT NOT NULL,
+     body TEXT NOT NULL,
+     status TEXT NOT NULL CHECK (status IN ('open', 'applied', 'ignored')),
+     undo TEXT,
+     applied_by TEXT,
+     found_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE care_log (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     at TEXT NOT NULL,
+     who TEXT,
+     action TEXT NOT NULL,
+     finding TEXT,
+     kind TEXT,
+     title TEXT,
+     count INTEGER
+   );`,
 ];
 
 /** The database file cannot be opened, written or migrated: a read-only volume, a full disk, a bad path. */

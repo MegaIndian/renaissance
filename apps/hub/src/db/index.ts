@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+import { careStore } from '../care/store.js';
 import { cacheStore } from './cache.js';
 import { openDatabase } from './database.js';
 import { errorLog } from './errors.js';
@@ -20,6 +21,8 @@ export interface Stores {
   hidden: ReturnType<typeof hiddenItems>;
   /** Problems the player reported and the hub's own warnings and errors. */
   errors: ReturnType<typeof errorLog>;
+  /** Library care's findings and log (F83). */
+  care: ReturnType<typeof careStore>;
   close(): void;
 }
 
@@ -32,6 +35,7 @@ export function createStores(path: string): Stores {
     cache: cacheStore(db),
     hidden: hiddenItems(db),
     errors: errorLog(db),
+    care: careStore(db),
     close: () => db.close(),
   };
 }
