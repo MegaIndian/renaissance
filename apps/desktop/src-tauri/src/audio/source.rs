@@ -89,12 +89,14 @@ impl Buffer {
         self.lock().total
     }
 
-    /// A reader for the decoder; `cancel` makes a waiting read give up.
-    pub fn reader(self: &Arc<Self>, cancel: Arc<AtomicBool>) -> Reader {
+    /// A reader for the decoder. `cancel` (this song is dropped) or `interrupt` (a command is
+    /// waiting for the engine) makes a waiting read give up.
+    pub fn reader(self: &Arc<Self>, cancel: Arc<AtomicBool>, interrupt: Arc<AtomicBool>) -> Reader {
         Reader {
             buffer: Arc::clone(self),
             pos: 0,
             cancel,
+            interrupt,
         }
     }
 }
@@ -103,11 +105,16 @@ pub struct Reader {
     buffer: Arc<Buffer>,
     pos: u64,
     cancel: Arc<AtomicBool>,
+    interrupt: Arc<AtomicBool>,
 }
 
 const WAIT_SLICE: Duration = Duration::from_millis(50);
 
 impl Reader {
+    fn stopped(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed) || self.interrupt.load(Ordering::Relaxed)
+    }
+
     fn cancelled() -> io::Error {
         // Not `Interrupted`: `read_exact` retries that one.
         io::Error::other("cancelled")
@@ -121,7 +128,7 @@ impl Read for Reader {
         }
         let mut state = self.buffer.lock();
         loop {
-            if self.cancel.load(Ordering::Relaxed) {
+            if self.stopped() {
                 return Err(Self::cancelled());
             }
             let len = state.data.len() as u64;
@@ -157,7 +164,7 @@ impl Seek for Reader {
                 // The end is known from Content-Length, or once the download is done.
                 let mut state = self.buffer.lock();
                 loop {
-                    if self.cancel.load(Ordering::Relaxed) {
+                    if self.stopped() {
                         return Err(Self::cancelled());
                     }
                     if let Some(total) = state.total {
@@ -200,7 +207,7 @@ mod tests {
     fn reads_what_has_arrived_and_waits_for_the_rest() {
         let buffer = Buffer::new(Some(6));
         buffer.push(b"abc");
-        let mut reader = buffer.reader(Arc::default());
+        let mut reader = buffer.reader(Arc::default(), Arc::default());
         let mut out = [0u8; 8];
         assert_eq!(reader.read(&mut out).unwrap(), 3);
         let writer = Arc::clone(&buffer);
@@ -220,7 +227,7 @@ mod tests {
         let buffer = Buffer::new(None);
         buffer.push(b"0123456789");
         buffer.finish();
-        let mut reader = buffer.reader(Arc::default());
+        let mut reader = buffer.reader(Arc::default(), Arc::default());
         assert_eq!(reader.seek(SeekFrom::End(-3)).unwrap(), 7);
         let mut out = [0u8; 3];
         reader.read_exact(&mut out).unwrap();
@@ -232,10 +239,10 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_read_gives_up_instead_of_waiting() {
+    fn an_interrupted_read_gives_up_instead_of_waiting() {
         let buffer = Buffer::new(Some(100));
         let cancel = Arc::new(AtomicBool::new(false));
-        let mut reader = buffer.reader(Arc::clone(&cancel));
+        let mut reader = buffer.reader(Arc::default(), Arc::clone(&cancel));
         let flag = Arc::clone(&cancel);
         let handle = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(60));
@@ -250,7 +257,7 @@ mod tests {
     fn a_failed_download_fails_the_read() {
         let buffer = Buffer::new(None);
         buffer.fail("network");
-        let mut reader = buffer.reader(Arc::default());
+        let mut reader = buffer.reader(Arc::default(), Arc::default());
         assert_eq!(
             reader.read(&mut [0u8; 4]).unwrap_err().to_string(),
             "network"

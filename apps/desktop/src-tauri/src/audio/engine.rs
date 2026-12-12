@@ -41,6 +41,7 @@ pub enum Event {
     State { state: &'static str },
     #[serde(rename_all = "camelCase")]
     Time {
+        item: String,
         position_ms: u64,
         duration_ms: Option<u64>,
     },
@@ -53,9 +54,9 @@ pub enum Event {
         device: DeviceFormat,
         device_name: String,
     },
-    /// The song ended. `next` is the preloaded song that is already playing on (gapless), or
+    /// `item` ended. `next` is the preloaded song that is already playing on (gapless), or
     /// `None` when nothing follows without a new load.
-    Ended { next: Option<String> },
+    Ended { item: String, next: Option<String> },
     /// `item` could not play: `code` says why. The page plays it through normal output when the
     /// device or the format is the reason.
     Error { item: Option<String>, code: String },
@@ -66,6 +67,16 @@ pub trait Fetch: Send {
     fn fetch(&self, item: &str, cancel: Arc<AtomicBool>) -> Arc<Buffer>;
 }
 
+/// Flags the command side sets before it queues a command, so the engine hears it at once.
+#[derive(Clone, Default)]
+pub struct Controls {
+    /// A command that replaces or moves the song is waiting: a read stalled on the network gives
+    /// up so the engine's thread can take it (Load, Seek, Stop, Device).
+    pub interrupt: Arc<AtomicBool>,
+    /// The page paused: the device plays silence from now on (Pause sets it, Play clears it).
+    pub hold: Arc<AtomicBool>,
+}
+
 pub type Opener = Box<
     dyn Fn(Option<&str>, &SourceFormat, Arc<Shared>) -> Result<Box<dyn ExclusiveOutput>, OpenError>
         + Send,
@@ -74,6 +85,7 @@ pub type Opener = Box<
 struct Song {
     item: String,
     cancel: Arc<AtomicBool>,
+    interrupt: Arc<AtomicBool>,
     buffer: Arc<Buffer>,
     decoder: Option<Decoder>,
 }
@@ -83,10 +95,26 @@ impl Song {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
+    /// Whether a read of this song gave up for a command rather than failed.
+    fn interrupted(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed) || self.interrupt.load(Ordering::Relaxed)
+    }
+
+    /// The code for a failure: the download's own (the probe reports a failed download as an
+    /// unknown format), or `cancelled` when a command cut the read short.
+    fn failure(&self, error: &DecodeError) -> String {
+        if self.interrupted() {
+            return "cancelled".into();
+        }
+        self.buffer.failure().unwrap_or_else(|| error.code())
+    }
+
     /// Opens the decoder (once). Waits for the first bytes of the song.
     fn open(&mut self) -> Result<&mut Decoder, DecodeError> {
         if self.decoder.is_none() {
-            let reader = self.buffer.reader(Arc::clone(&self.cancel));
+            let reader = self
+                .buffer
+                .reader(Arc::clone(&self.cancel), Arc::clone(&self.interrupt));
             self.decoder = Some(Decoder::open(Box::new(reader), None)?);
         }
         Ok(self.decoder.as_mut().expect("opened above"))
@@ -113,6 +141,7 @@ struct Timing {
 
 pub struct Engine {
     events: Box<dyn Fn(Event) + Send>,
+    controls: Controls,
     fetch: Box<dyn Fetch>,
     open: Opener,
     device: Option<String>,
@@ -139,13 +168,19 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(events: Box<dyn Fn(Event) + Send>, fetch: Box<dyn Fetch>, open: Opener) -> Self {
+    pub fn new(
+        events: Box<dyn Fn(Event) + Send>,
+        fetch: Box<dyn Fetch>,
+        open: Opener,
+        controls: Controls,
+    ) -> Self {
         Self {
+            shared: Shared::held(2, Arc::clone(&controls.hold)),
             events,
+            controls,
             fetch,
             open,
             device: None,
-            shared: Shared::new(2),
             output: None,
             producer: None,
             decoding: None,
@@ -174,10 +209,10 @@ impl Engine {
             };
             match commands.recv_timeout(wait) {
                 Ok(command) => {
-                    self.handle(command);
+                    self.take(command);
                     // Take every waiting command before decoding more.
                     while let Ok(command) = commands.try_recv() {
-                        self.handle(command);
+                        self.take(command);
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -187,6 +222,12 @@ impl Engine {
             self.tick(Instant::now());
         }
         self.stop();
+    }
+
+    /// A command from the queue: the interrupt it raised has done its work.
+    fn take(&mut self, command: Command) {
+        self.controls.interrupt.store(false, Ordering::Relaxed);
+        self.handle(command);
     }
 
     fn emit(&self, event: Event) {
@@ -277,29 +318,37 @@ impl Engine {
         Song {
             item,
             cancel,
+            interrupt: Arc::clone(&self.controls.interrupt),
             buffer,
             decoder: None,
         }
     }
 
+    /// Says why `item` cannot play. With nothing audible after it, the device goes back to the
+    /// system after `IDLE_RELEASE` (other apps are not kept silent by a song that failed).
     fn fail(&mut self, item: Option<String>, code: String) {
-        self.emit(Event::Error { item, code });
+        if self.audible.is_none() {
+            self.idle_since = Some(Instant::now());
+        }
+        // A read given up for a waiting command is not a failure; that command follows.
+        if code != "cancelled" {
+            self.emit(Event::Error { item, code });
+        }
     }
 
     fn load(&mut self, item: String, position_ms: u64) {
         self.clear_songs();
         self.playing = false;
         self.shared.paused.store(true, Ordering::Relaxed);
+        // The preloaded song is used unless its download failed (then it is fetched again).
         let mut song = match self.next.take() {
-            Some(next) if next.item == item => next,
+            Some(next) if next.item == item && next.buffer.failure().is_none() => next,
             _ => self.song(item.clone()),
         };
         let (source, codec) = match song.open() {
             Ok(decoder) => (decoder.format, decoder.codec),
             Err(error) => {
-                // The probe reports a failed download as an unknown format; the download's own
-                // code says what happened.
-                let code = song.buffer.failure().unwrap_or_else(|| error.code());
+                let code = song.failure(&error);
                 return self.fail(Some(item), code);
             }
         };
@@ -424,13 +473,19 @@ impl Engine {
             self.decoding = Some(tail);
             self.upcoming = None;
         }
-        let item = audible.item.clone();
         let Some(decoder) = self.decoding.as_mut().and_then(|s| s.decoder.as_mut()) else {
             return;
         };
         let base = match decoder.seek_ms(ms) {
             Ok(frame) => frame,
-            Err(error) => return self.fail(Some(item), error.code()),
+            Err(error) => {
+                if self.decoding.as_ref().is_some_and(Song::interrupted) {
+                    // Another command is waiting (most often the next seek); the song stays.
+                    self.audible = Some(audible);
+                    return;
+                }
+                return self.decoding_failed(&error);
+            }
         };
         self.pending.clear();
         self.draining = false;
@@ -463,10 +518,14 @@ impl Engine {
                 return;
             };
             if decoder.ended() {
+                // A next song whose opening was cut short by a command is tried again here.
+                if !self.draining && self.upcoming.is_none() {
+                    self.decoded_to_the_end();
+                }
                 return;
             }
             let channels = usize::from(decoder.format.channels);
-            match decoder.next_block() {
+            let failed = match decoder.next_block() {
                 Ok(Some(block)) => {
                     if channels == 1 && out_channels > 1 {
                         widen(block, out_channels, &mut self.widened);
@@ -475,18 +534,31 @@ impl Engine {
                         self.pending.clear();
                         self.pending.extend_from_slice(block);
                     }
+                    continue;
                 }
                 Ok(None) => return self.decoded_to_the_end(),
-                Err(DecodeError::Io(code)) if code == "cancelled" => return,
-                Err(error) => {
-                    let item = song.item.clone();
-                    self.decoding = None;
-                    // What is in the ring still plays; then the song ends with the error.
-                    self.draining = true;
-                    return self.fail(Some(item), error.code());
-                }
-            }
+                Err(error) => error,
+            };
+            return self.decoding_failed(&failed);
         }
+    }
+
+    /// The song being decoded could not go on. A read cut short for a waiting command is nothing;
+    /// otherwise the song stops here, as the browser's player would: no "ended" follows, so the
+    /// page shows the error instead of moving on.
+    fn decoding_failed(&mut self, error: &DecodeError) {
+        let Some(song) = self.decoding.as_ref() else {
+            return;
+        };
+        if song.interrupted() {
+            return;
+        }
+        let item = song.item.clone();
+        let code = song.failure(error);
+        self.clear_songs();
+        self.playing = false;
+        self.shared.paused.store(true, Ordering::Relaxed);
+        self.fail(Some(item), code);
     }
 
     /// Writes decoded samples into the ring; `false` while some are still waiting for room.
@@ -522,7 +594,14 @@ impl Engine {
             self.draining = true;
             return;
         };
-        let same = match (next.open(), self.output.as_ref()) {
+        let opened = next.open().map(|_| ());
+        if opened.is_err() && next.interrupted() {
+            // A command is waiting; the opening is tried again after it.
+            next.decoder = None;
+            self.next = Some(next);
+            return;
+        }
+        let same = match (opened.and_then(|_| next.open()), self.output.as_ref()) {
             (Ok(decoder), Some(output)) => {
                 let source = decoder.format;
                 output
@@ -559,9 +638,14 @@ impl Engine {
             if played >= upcoming.start {
                 self.tail = None;
                 let item = upcoming.item.clone();
-                self.audible = Some(upcoming.clone());
+                let ended = self
+                    .audible
+                    .replace(upcoming.clone())
+                    .map(|a| a.item)
+                    .unwrap_or_default();
                 self.last_time = None;
                 self.emit(Event::Ended {
+                    item: ended,
                     next: Some(item.clone()),
                 });
                 if let Some(output) = self.output.as_ref() {
@@ -581,6 +665,7 @@ impl Engine {
         if self.draining && self.upcoming.is_none() && played >= self.written {
             if let Some(audible) = self.audible.take() {
                 self.emit(Event::Time {
+                    item: audible.item.clone(),
                     position_ms: audible
                         .duration_ms
                         .unwrap_or_else(|| self.position_of(&audible, played)),
@@ -590,7 +675,10 @@ impl Engine {
                 self.draining = false;
                 self.playing = false;
                 self.shared.paused.store(true, Ordering::Relaxed);
-                self.emit(Event::Ended { next: None });
+                self.emit(Event::Ended {
+                    item: audible.item,
+                    next: None,
+                });
                 self.idle_since = Some(now);
             }
         }
@@ -620,13 +708,13 @@ impl Engine {
             .is_none_or(|last| now.duration_since(last) >= TIME_EVERY);
         if due {
             if let Some(audible) = &self.audible {
-                let position_ms = self.position_of(audible, played);
-                let duration_ms = audible.duration_ms;
+                let event = Event::Time {
+                    item: audible.item.clone(),
+                    position_ms: self.position_of(audible, played),
+                    duration_ms: audible.duration_ms,
+                };
                 self.last_time = Some(now);
-                self.emit(Event::Time {
-                    position_ms,
-                    duration_ms,
-                });
+                self.emit(event);
             }
         }
     }
@@ -646,13 +734,32 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;
 
-    /// Songs from memory instead of the server.
-    struct Songs(HashMap<String, Vec<u8>>);
+    /// Songs from memory instead of the server. `flaky` fails a song's first download; `cut`
+    /// sends the first half of a song and then fails; `stalled` sends nothing at all.
+    struct Songs {
+        songs: HashMap<String, Vec<u8>>,
+        flaky: Mutex<Vec<String>>,
+        cut: Vec<String>,
+        stalled: Vec<String>,
+    }
 
     impl Fetch for Songs {
         fn fetch(&self, item: &str, _cancel: Arc<AtomicBool>) -> Arc<Buffer> {
             let buffer = Buffer::new(None);
-            match self.0.get(item) {
+            let mut flaky = self.flaky.lock().unwrap();
+            if let Some(at) = flaky.iter().position(|f| f == item) {
+                flaky.remove(at);
+                buffer.fail("network");
+                return buffer;
+            }
+            if self.stalled.iter().any(|s| s == item) {
+                return buffer;
+            }
+            match self.songs.get(item) {
+                Some(bytes) if self.cut.iter().any(|c| c == item) => {
+                    buffer.push(&bytes[..bytes.len() / 2]);
+                    buffer.fail("network");
+                }
                 Some(bytes) => {
                     buffer.push(bytes);
                     buffer.finish();
@@ -705,33 +812,45 @@ mod tests {
         events: Arc<Mutex<Vec<Event>>>,
         opens: Arc<Mutex<u32>>,
         clock: Instant,
+        controls: Controls,
     }
 
     fn rig(songs: &[(&str, Vec<u8>)]) -> Rig {
+        rig_with(songs, &[], &[], &[])
+    }
+
+    fn rig_with(songs: &[(&str, Vec<u8>)], flaky: &[&str], cut: &[&str], stalled: &[&str]) -> Rig {
+        let names = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let events = Arc::new(Mutex::new(Vec::new()));
         let opens = Arc::new(Mutex::new(0));
         let sink = Arc::clone(&events);
         let counter = Arc::clone(&opens);
+        let controls = Controls::default();
         let engine = Engine::new(
             Box::new(move |e| sink.lock().unwrap().push(e)),
-            Box::new(Songs(
-                songs
+            Box::new(Songs {
+                songs: songs
                     .iter()
                     .map(|(k, v)| (k.to_string(), v.clone()))
                     .collect(),
-            )),
+                flaky: Mutex::new(names(flaky)),
+                cut: names(cut),
+                stalled: names(stalled),
+            }),
             Box::new(move |_device, source, _shared| {
                 *counter.lock().unwrap() += 1;
                 let formats = dac();
                 let chosen = negotiate(source, &formats).map_err(OpenError::Format)?;
                 Ok(Box::new(FakeOutput { formats, chosen }) as Box<dyn ExclusiveOutput>)
             }),
+            controls.clone(),
         );
         Rig {
             engine,
             events,
             opens,
             clock: Instant::now(),
+            controls,
         }
     }
 
@@ -783,8 +902,12 @@ mod tests {
         assert_eq!(sample(got[2 * 7]), 7);
         let events = rig.take();
         assert!(events.contains(&Event::State { state: "playing" }));
-        assert!(events.contains(&Event::Ended { next: None }));
+        assert!(events.contains(&Event::Ended {
+            item: "a".into(),
+            next: None
+        }));
         assert!(events.contains(&Event::Time {
+            item: "a".into(),
             position_ms: 100,
             duration_ms: Some(100)
         }));
@@ -810,9 +933,13 @@ mod tests {
         assert_eq!(sample(got[2 * 1_999]), 999);
         let events = rig.take();
         assert!(events.contains(&Event::Ended {
+            item: "a".into(),
             next: Some("b".into())
         }));
-        assert!(events.contains(&Event::Ended { next: None }));
+        assert!(events.contains(&Event::Ended {
+            item: "b".into(),
+            next: None
+        }));
         assert_eq!(*rig.opens.lock().unwrap(), 1);
     }
 
@@ -830,8 +957,12 @@ mod tests {
         rig.engine.handle(Command::Play);
         rig.play_frames(1_500);
         let events = rig.take();
-        assert!(events.contains(&Event::Ended { next: None }));
+        assert!(events.contains(&Event::Ended {
+            item: "a".into(),
+            next: None
+        }));
         assert!(!events.contains(&Event::Ended {
+            item: "a".into(),
             next: Some("b".into())
         }));
         rig.engine.handle(Command::Load {
@@ -963,6 +1094,7 @@ mod tests {
         assert_eq!(sample(got[0]), 0);
         let events = rig.take();
         assert!(events.contains(&Event::Ended {
+            item: "a".into(),
             next: Some("b".into())
         }));
     }
@@ -981,17 +1113,106 @@ mod tests {
     }
 
     #[test]
+    fn a_preload_that_failed_is_fetched_again_when_the_song_is_loaded() {
+        let mut rig = rig_with(
+            &[
+                ("a", wav(44_100, 16, 2, 1_000)),
+                ("b", wav(44_100, 16, 2, 1_000)),
+            ],
+            &["b"],
+            &[],
+            &[],
+        );
+        rig.engine.handle(Command::Load {
+            item: "a".into(),
+            position_ms: 0,
+        });
+        rig.engine.handle(Command::Preload(Some("b".into())));
+        rig.engine.handle(Command::Play);
+        rig.play_frames(1_500);
+        assert!(rig.take().contains(&Event::Ended {
+            item: "a".into(),
+            next: None
+        }));
+        rig.engine.handle(Command::Load {
+            item: "b".into(),
+            position_ms: 0,
+        });
+        assert!(matches!(&rig.take()[0], Event::Format { item, .. } if item == "b"));
+    }
+
+    #[test]
+    fn a_song_cut_off_mid_way_stops_with_the_error_and_no_end() {
+        let mut rig = rig_with(&[("a", wav(44_100, 16, 2, 44_100))], &[], &["a"], &[]);
+        rig.engine.handle(Command::Load {
+            item: "a".into(),
+            position_ms: 0,
+        });
+        rig.engine.handle(Command::Play);
+        rig.play_frames(30_000);
+        let events = rig.take();
+        assert!(events.contains(&Event::Error {
+            item: Some("a".into()),
+            code: "network".into()
+        }));
+        assert!(!events.iter().any(|e| matches!(e, Event::Ended { .. })));
+        // The device goes back to the system once nothing has played for a while.
+        rig.engine
+            .tick(Instant::now() + IDLE_RELEASE + Duration::from_secs(1));
+        assert!(rig.engine.output.is_none());
+    }
+
+    #[test]
+    fn a_load_that_fails_lets_the_device_go_after_a_while() {
+        let mut rig = rig(&[("a", wav(44_100, 16, 2, 1_000))]);
+        rig.engine.handle(Command::Load {
+            item: "a".into(),
+            position_ms: 0,
+        });
+        rig.engine.handle(Command::Load {
+            item: "gone".into(),
+            position_ms: 0,
+        });
+        assert!(rig.engine.output.is_some());
+        rig.engine
+            .tick(Instant::now() + IDLE_RELEASE + Duration::from_secs(1));
+        assert!(rig.engine.output.is_none());
+    }
+
+    #[test]
+    fn a_stalled_download_gives_way_to_the_next_command() {
+        let mut rig = rig_with(&[], &[], &[], &["slow"]);
+        let interrupt = Arc::clone(&rig.controls.interrupt);
+        let poke = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            interrupt.store(true, Ordering::Relaxed);
+        });
+        // Would wait for bytes that never come; the interrupt ends the wait without an error.
+        rig.engine.handle(Command::Load {
+            item: "slow".into(),
+            position_ms: 0,
+        });
+        poke.join().unwrap();
+        assert!(rig.take().is_empty());
+    }
+
+    #[test]
     fn events_are_json_the_page_reads() {
         let json = serde_json::to_string(&Event::Ended {
+            item: "a".into(),
             next: Some("b".into()),
         })
         .unwrap();
-        assert_eq!(json, r#"{"type":"ended","next":"b"}"#);
+        assert_eq!(json, r#"{"type":"ended","item":"a","next":"b"}"#);
         let json = serde_json::to_string(&Event::Time {
+            item: "a".into(),
             position_ms: 5,
             duration_ms: None,
         })
         .unwrap();
-        assert_eq!(json, r#"{"type":"time","positionMs":5,"durationMs":null}"#);
+        assert_eq!(
+            json,
+            r#"{"type":"time","item":"a","positionMs":5,"durationMs":null}"#
+        );
     }
 }

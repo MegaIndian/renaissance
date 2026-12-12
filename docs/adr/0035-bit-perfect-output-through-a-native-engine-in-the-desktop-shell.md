@@ -25,21 +25,28 @@ build tools (Sahil's call).
   exactly, so with no volume applied the device gets the song's samples. Integer mode is gone on
   modern macOS, so this is the usual route. Format choice (`format.rs`, pure and tested): the
   sample rate must match exactly (otherwise macOS would resample, so the device refuses); then
-  integer at the song's depth, then the narrowest wider integer, then float when the song has at
-  most 24 bits.
+  integer at the song's depth, then the narrowest wider integer, then float. Songs over 24 bits
+  are refused, since the ring carries 32-bit float.
 - **Gapless where the format allows.** The song the player preloads is fetched at once and, when
   the decoder reaches the end of the current one, carries on in the same ring if the device format
   stays the same. A song at another rate lets the ring play out and ends; the player's next load
   re-locks the device at the new rate (a short gap).
+- **Commands are never stuck behind the network.** The engine thread reads the song as it arrives;
+  the command side raises an interrupt before it queues a load, seek, stop or device change, and
+  a waiting read gives up for it. Pause and play also set a flag the device's render callback
+  reads, so a pause is heard at once.
 - **The page stays in charge of the queue.** The web player keeps its `AudioPort` interface. A
   shell-side switch (`OutputSwitch` in `lib/player.ts`, about 0.4 kB) puts either the DOM port or
   the bit-perfect port (`lib/desktop-output.ts`, a lazy chunk loaded only in the desktop app) under
   the player, moving the song and its place across when the setting changes. The bit-perfect port
   reads the item id from the stream URL the player built, hands the id to the engine and turns the
-  engine's events (`state`, `time`, `format`, `ended` with the gapless next id, `error`) back into
-  the player's.
+  engine's events (`state`, `time`, `format`, `ended` with the gapless next id, `error`; `time`
+  and `ended` name their song, so late ones for a song the player left are dropped) back into
+  the player's. A mid-song failure stops the song with the error and no `ended`, as the browser's
+  player does.
 - **Fallback is per song.** When the engine cannot play a song bit-perfect (the device lacks the
-  rate or depth, another app holds the device, the codec is outside the list, a Subsonic server),
+  rate or depth, the song has more than 24 bits, another app holds the device, the codec is
+  outside the list, a Subsonic server),
   the port gives the device back and plays that song through the DOM port, and Settings says why.
   The next song tries the engine again. Network and server errors are the player's usual errors.
 - **Bridge.** Nine commands on top of ADR 0024's eight, each with a permission in

@@ -57,6 +57,9 @@ pub struct Shared {
     /// Frames played since the output was opened.
     pub played: AtomicU64,
     pub paused: AtomicBool,
+    /// The page's pause, set by the command itself so it is heard at once even while the engine's
+    /// thread waits on the network.
+    pub hold: Arc<AtomicBool>,
     /// Set when the ring ran dry while playing.
     pub starved: AtomicBool,
     pub channels: AtomicUsize,
@@ -64,7 +67,14 @@ pub struct Shared {
 
 impl Shared {
     pub fn new(channels: usize) -> Arc<Self> {
-        let shared = Self::default();
+        Self::held(channels, Arc::default())
+    }
+
+    pub fn held(channels: usize, hold: Arc<AtomicBool>) -> Arc<Self> {
+        let shared = Self {
+            hold,
+            ..Self::default()
+        };
         shared.channels.store(channels, Ordering::Relaxed);
         Arc::new(shared)
     }
@@ -74,7 +84,7 @@ impl Shared {
     /// decoded.
     pub fn render(&self, out: &mut [f32]) {
         let channels = self.channels.load(Ordering::Relaxed).max(1);
-        if self.paused.load(Ordering::Relaxed) {
+        if self.paused.load(Ordering::Relaxed) || self.hold.load(Ordering::Relaxed) {
             out.fill(0.0);
             return;
         }
@@ -184,6 +194,20 @@ mod tests {
         assert_eq!(out, [0.0, 0.0]);
         assert_eq!(shared.played.load(Ordering::Relaxed), 0);
         shared.paused.store(false, Ordering::Relaxed);
+        shared.render(&mut out);
+        assert_eq!(out, [0.5, 0.5]);
+    }
+
+    #[test]
+    fn the_page_s_pause_is_heard_at_once() {
+        let hold = Arc::new(AtomicBool::new(false));
+        let shared = Shared::held(2, Arc::clone(&hold));
+        let _producer = filled(&shared, &[0.5, 0.5, 0.25, 0.25]);
+        hold.store(true, Ordering::Relaxed);
+        let mut out = [1.0f32; 2];
+        shared.render(&mut out);
+        assert_eq!(out, [0.0, 0.0]);
+        hold.store(false, Ordering::Relaxed);
         shared.render(&mut out);
         assert_eq!(out, [0.5, 0.5]);
     }

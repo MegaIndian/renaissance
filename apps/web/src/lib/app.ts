@@ -21,7 +21,9 @@ import {
   hardwareVolume,
   restoreQueue,
   setOutput,
+  songLoaded,
 } from './player';
+import { stopPreview } from './preview';
 import { followOtherTabs, restoreSession, sessionStore } from './session';
 import { settingsStore } from './settings';
 
@@ -87,6 +89,8 @@ export function startApp(queryClient: QueryClient): void {
         m.startOutput(audio, {
           setOutput,
           hardwareVolume,
+          loaded: songLoaded,
+          stopPreview,
           session: () => sessionStore.get().session,
           onSession: (listener) => sessionStore.subscribe(listener),
         }),

@@ -29,7 +29,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, State};
 
-use engine::{Command, Engine, Event, Fetch};
+use engine::{Command, Controls, Engine, Event, Fetch};
 use output::DeviceInfo;
 use source::{Buffer, MAX_BYTES};
 
@@ -58,6 +58,7 @@ struct Server {
 
 pub struct Audio {
     commands: Mutex<Sender<Command>>,
+    controls: Controls,
     settings: Mutex<AudioSettings>,
     server: Arc<Mutex<Option<Server>>>,
     /// Whether this system has an exclusive output at all (macOS for now).
@@ -234,6 +235,10 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Audio {
     };
     let (sender, receiver) = channel();
     let events = app.clone();
+    let controls = Controls::default();
+    let engine_controls = controls.clone();
+    // A device chosen earlier that is not connected now: the system's output until it is back.
+    let settings = checked(settings, &output::devices());
     let _ = sender.send(Command::Device(settings.device.clone()));
     // Built on its own thread: the device it opens stays there.
     let _ = std::thread::Builder::new()
@@ -243,11 +248,13 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Audio {
                 Box::new(move |event| send_to_page(&events, &event)),
                 Box::new(fetch),
                 Box::new(output::open),
+                engine_controls,
             )
             .run(receiver)
         });
     Audio {
         commands: Mutex::new(sender),
+        controls,
         settings: Mutex::new(settings),
         server,
         supported: cfg!(target_os = "macos"),
@@ -256,6 +263,15 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Audio {
 
 impl Audio {
     fn send(&self, command: Command) {
+        match command {
+            // These replace or move the song: a read the engine waits on gives way to them.
+            Command::Load { .. } | Command::Seek(_) | Command::Stop | Command::Device(_) => {
+                self.controls.interrupt.store(true, Ordering::Relaxed);
+            }
+            Command::Pause => self.controls.hold.store(true, Ordering::Relaxed),
+            Command::Play => self.controls.hold.store(false, Ordering::Relaxed),
+            Command::Preload(_) => {}
+        }
         let _ = self
             .commands
             .lock()
@@ -294,11 +310,12 @@ pub fn audio_settings(audio: State<'_, Audio>) -> AudioOptions {
     } else {
         Vec::new()
     };
-    let settings = audio
+    let stored = audio
         .settings
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
+    let settings = checked(stored, &devices);
     AudioOptions {
         supported: audio.supported,
         settings,

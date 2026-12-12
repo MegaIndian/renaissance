@@ -134,19 +134,19 @@ fn audio_smoke(app: &AppHandle) -> bool {
                 "__ITEMS__",
                 &serde_json::to_string(&items).unwrap_or_default(),
             );
+        // The device the first song goes to, read before the app holds it (while held, the
+        // system has no default output).
+        #[cfg(target_os = "macos")]
+        let device = coreaudio::audio_unit::macos_helpers::get_default_device_id(false);
         let _ = window.eval(script);
-        // Who holds the device while the first song plays.
         std::thread::sleep(Duration::from_secs(4));
         #[cfg(target_os = "macos")]
-        {
-            use coreaudio::audio_unit::macos_helpers::{get_default_device_id, get_hogging_pid};
-            if let Some(id) = get_default_device_id(false) {
-                println!(
-                    "audio smoke: while playing, device {id} hog pid {:?} (this app {})",
-                    get_hogging_pid(id),
-                    std::process::id(),
-                );
-            }
+        if let Some(id) = device {
+            println!(
+                "audio smoke: while playing, device {id} hog pid {:?} (this app {})",
+                coreaudio::audio_unit::macos_helpers::get_hogging_pid(id),
+                std::process::id(),
+            );
         }
         for _ in 0..40 {
             std::thread::sleep(Duration::from_secs(1));
@@ -158,16 +158,11 @@ fn audio_smoke(app: &AppHandle) -> bool {
                 if !result.contains("running") {
                     println!("audio smoke page: {result}");
                     #[cfg(target_os = "macos")]
-                    {
-                        use coreaudio::audio_unit::macos_helpers::{
-                            get_default_device_id, get_hogging_pid,
-                        };
-                        if let Some(id) = get_default_device_id(false) {
-                            println!(
-                                "audio smoke: after stop, device {id} hog pid {:?}",
-                                get_hogging_pid(id)
-                            );
-                        }
+                    if let Some(id) = device {
+                        println!(
+                            "audio smoke: after stop, device {id} hog pid {:?}",
+                            coreaudio::audio_unit::macos_helpers::get_hogging_pid(id)
+                        );
                     }
                     app.exit(0);
                     return;

@@ -88,6 +88,14 @@ export class BitPerfectPort implements AudioPort {
     private readonly audio: DesktopAudio,
     private readonly fallback: AudioPort,
     private readonly onStatus: (format: DesktopAudioFormat | null, fallback: string | null) => void,
+    private readonly hooks: {
+      /** One sound at a time: a catalogue sample stops when a song starts. */
+      beforePlay?: () => void;
+      /** Whether a song is in the player to carry on with (a device change reloads only then). */
+      loaded?: () => boolean;
+      /** Why a URL with no Jellyfin id plays through normal output. */
+      noId?: () => string;
+    } = {},
   ) {
     this.stopEngine = audio.onEvent((event) => this.onEngine(event));
     this.stopFallback = fallback.on((event) => {
@@ -110,7 +118,7 @@ export class BitPerfectPort implements AudioPort {
     this.length = 0;
     const item = itemOf(url);
     this.item = item;
-    if (!item) return this.fallBack('unsupported-format');
+    if (!item) return this.fallBack(this.hooks.noId?.() ?? 'unsupported-format');
     if (!this.native) {
       this.fallback.pause();
       this.native = true;
@@ -122,7 +130,7 @@ export class BitPerfectPort implements AudioPort {
 
   /** The same song again, on a device chosen since (the engine let go of the old one). */
   reload(): void {
-    if (!this.url) return;
+    if (!this.url || this.hooks.loaded?.() === false) return;
     const playing = this.wantPlaying;
     this.load(this.url, this.at);
     if (playing) void this.play();
@@ -131,6 +139,7 @@ export class BitPerfectPort implements AudioPort {
 
   play(): Promise<void> {
     this.wantPlaying = true;
+    this.hooks.beforePlay?.();
     if (!this.native) return this.fallback.play();
     this.quiet(this.audio.play());
     return Promise.resolve();
@@ -217,6 +226,8 @@ export class BitPerfectPort implements AudioPort {
         if (event.state !== 'idle') this.emit({ type: event.state });
         return;
       case 'time':
+        // A song the player has moved on from (its last ticks were on their way) is not this one.
+        if (event.item !== this.item) return;
         this.at = event.positionMs / 1000;
         if (event.durationMs !== null) this.length = event.durationMs / 1000;
         this.emit({ type: 'time', position: this.at, duration: this.length });
@@ -228,6 +239,7 @@ export class BitPerfectPort implements AudioPort {
         }
         return;
       case 'ended':
+        if (event.item !== this.item) return;
         this.handoff = event.next;
         this.emit({ type: 'ended' });
         return;
@@ -244,6 +256,10 @@ export interface OutputHost {
   setOutput(port: AudioPort | null): AudioPort;
   /** The volume slider's note while the device's own volume is the only one; `null` frees it. */
   hardwareVolume: { set(value: string | null): void };
+  /** Whether a song is in the player to carry on with. */
+  loaded(): boolean;
+  /** Stops a catalogue sample (one sound at a time). */
+  stopPreview(): void;
   session(): Session | null;
   onSession(listener: () => void): () => void;
 }
@@ -284,10 +300,20 @@ class Output {
       return;
     }
     const dom = this.host.setOutput(null);
-    const port = new BitPerfectPort(this.audio, dom, (format, fallback) => {
-      setStatus({ on: true, format, fallback });
-      this.host.hardwareVolume.set(fallback === null ? HARDWARE_VOLUME : null);
-    });
+    const port = new BitPerfectPort(
+      this.audio,
+      dom,
+      (format, fallback) => {
+        setStatus({ on: true, format, fallback });
+        this.host.hardwareVolume.set(fallback === null ? HARDWARE_VOLUME : null);
+      },
+      {
+        beforePlay: () => this.host.stopPreview(),
+        loaded: () => this.host.loaded(),
+        noId: () =>
+          this.host.session()?.server.kind === 'jellyfin' ? 'unsupported-format' : 'not-connected',
+      },
+    );
     this.port = port;
     await this.connect().catch(() => undefined);
     setStatus({ on: true, format: null, fallback: null });

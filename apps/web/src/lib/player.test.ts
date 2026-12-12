@@ -142,7 +142,7 @@ describe('the output switch (desktop bit-perfect output, ADR 0035)', () => {
     const output = new OutputSwitch(dom.port);
     output.load('http://x/Audio/1/stream', 0);
     output.preload('http://x/Audio/2/stream');
-    output.use(engine.port, true);
+    output.use(engine.port, true, true);
     expect(dom.port.pause).toHaveBeenCalled();
     expect(dom.port.preload).toHaveBeenLastCalledWith(null);
     expect(engine.port.load).toHaveBeenCalledWith('http://x/Audio/1/stream', 37);
@@ -157,10 +157,10 @@ describe('the output switch (desktop bit-perfect output, ADR 0035)', () => {
     const seen: string[] = [];
     output.on((e) => seen.push(e.type));
     dom.emit({ type: 'playing' });
-    output.use(engine.port, false);
+    output.use(engine.port, false, true);
     dom.emit({ type: 'paused' });
     engine.emit({ type: 'waiting' });
-    output.use(dom.port, false);
+    output.use(dom.port, false, true);
     engine.emit({ type: 'ended' });
     dom.emit({ type: 'ended' });
     expect(seen).toEqual(['playing', 'waiting', 'ended']);
@@ -170,11 +170,24 @@ describe('the output switch (desktop bit-perfect output, ADR 0035)', () => {
     const dom = recordingPort();
     const engine = recordingPort();
     const output = new OutputSwitch(dom.port);
-    output.use(engine.port, true);
+    output.use(engine.port, true, true);
     expect(engine.port.load).not.toHaveBeenCalled();
     output.seek(4);
     expect(engine.port.seek).toHaveBeenCalledWith(4);
     expect(output.takeOver('http://x/Audio/3/stream')).toBe(true);
+  });
+});
+
+describe('the output switch with nothing to carry on', () => {
+  it('a queue that ended or was cleared is not loaded on the new port (the device is not taken)', () => {
+    const dom = recordingPort(12);
+    const engine = recordingPort();
+    const output = new OutputSwitch(dom.port);
+    output.load('http://x/Audio/1/stream', 0);
+    output.use(engine.port, false, false);
+    expect(engine.port.load).not.toHaveBeenCalled();
+    output.load('http://x/Audio/2/stream', 0);
+    expect(engine.port.load).toHaveBeenCalledWith('http://x/Audio/2/stream', 0);
   });
 });
 

@@ -234,8 +234,11 @@ export class OutputSwitch implements AudioPort {
     });
   }
 
-  /** Moves the song (and its place) to `port`, playing on when it was playing. */
-  use(port: AudioPort, playing: boolean): void {
+  /**
+   * Moves the song (and its place) to `port`, playing on when it was playing. With no song in the
+   * player (ended, cleared, failed) nothing is loaded: the new port waits for the next start.
+   */
+  use(port: AudioPort, playing: boolean, loaded: boolean): void {
     const old = this.port;
     if (port === old) return;
     const at = old.position();
@@ -243,7 +246,7 @@ export class OutputSwitch implements AudioPort {
     old.preload(null);
     this.watch(port);
     this.port = port;
-    if (!this.url) return;
+    if (!this.url || !loaded) return;
     port.load(this.url, at);
     if (playing) void port.play().catch(() => undefined);
     port.preload(this.next);
@@ -555,10 +558,19 @@ let output: OutputSwitch | null = null;
  * Answers the DOM port, which the bit-perfect port falls back to for songs it cannot play.
  */
 export function setOutput(port: AudioPort | null): AudioPort {
-  const p = getPlayer();
   const dom = domAudio as DomAudioPort;
-  output?.use(port ?? dom, p.snapshot.status === 'playing' || p.snapshot.status === 'loading');
+  output?.use(port ?? dom, playerBusy(), songLoaded());
   return dom;
+}
+
+function playerBusy(): boolean {
+  const { status } = getPlayer().snapshot;
+  return status === 'playing' || status === 'loading';
+}
+
+/** A song is in the player and could go on (not ended, cleared or failed). */
+export function songLoaded(): boolean {
+  return playerBusy() || getPlayer().snapshot.status === 'paused';
 }
 
 /** See `DomAudioPort.unlock`; call it from a tap. */

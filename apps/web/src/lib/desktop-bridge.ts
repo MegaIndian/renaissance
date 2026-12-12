@@ -57,10 +57,10 @@ export interface DesktopAudioFormat {
 /** What the shell's engine tells the page. */
 export type DesktopAudioEvent =
   | { type: 'state'; state: 'playing' | 'paused' | 'waiting' | 'idle' }
-  | { type: 'time'; positionMs: number; durationMs: number | null }
+  | { type: 'time'; item: string; positionMs: number; durationMs: number | null }
   | ({ type: 'format' } & DesktopAudioFormat)
-  /** `next`: the preloaded song already playing on without a gap. */
-  | { type: 'ended'; next: string | null }
+  /** `item` ended; `next`: the preloaded song already playing on without a gap. */
+  | { type: 'ended'; item: string; next: string | null }
   | { type: 'error'; item: string | null; code: string };
 
 export interface DesktopAudioDevice {

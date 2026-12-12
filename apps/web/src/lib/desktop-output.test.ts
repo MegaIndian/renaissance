@@ -47,12 +47,15 @@ const format: DesktopAudioFormat = {
   deviceName: 'USB DAC',
 };
 
-function rig() {
+function rig(hooks: ConstructorParameters<typeof BitPerfectPort>[3] = {}) {
   const engine = fakeAudio();
   const dom = fakePort();
   const statuses: Array<{ format: DesktopAudioFormat | null; fallback: string | null }> = [];
-  const port = new BitPerfectPort(engine.audio, dom.port, (f, fallback) =>
-    statuses.push({ format: f, fallback }),
+  const port = new BitPerfectPort(
+    engine.audio,
+    dom.port,
+    (f, fallback) => statuses.push({ format: f, fallback }),
+    hooks,
   );
   const events: AudioEvent[] = [];
   port.on((e) => events.push(e));
@@ -83,7 +86,7 @@ describe('BitPerfectPort', () => {
     expect(engine.audio.play).toHaveBeenCalled();
     engine.emit({ type: 'format', ...format });
     engine.emit({ type: 'state', state: 'playing' });
-    engine.emit({ type: 'time', positionMs: 43_000, durationMs: 180_000 });
+    engine.emit({ type: 'time', item: ID, positionMs: 43_000, durationMs: 180_000 });
     expect(events).toEqual([{ type: 'playing' }, { type: 'time', position: 43, duration: 180 }]);
     expect(port.position()).toBe(43);
     expect(port.duration()).toBe(180);
@@ -99,7 +102,7 @@ describe('BitPerfectPort', () => {
     port.load(url(ID));
     port.preload(url(NEXT));
     expect(engine.audio.preload).toHaveBeenCalledWith(NEXT);
-    engine.emit({ type: 'ended', next: NEXT });
+    engine.emit({ type: 'ended', item: ID, next: NEXT });
     expect(events).toEqual([{ type: 'ended' }]);
     expect(port.takeOver(url(NEXT))).toBe(true);
     expect(engine.audio.load).toHaveBeenCalledTimes(1);
@@ -109,7 +112,7 @@ describe('BitPerfectPort', () => {
     const { engine, port } = rig();
     port.load(url(ID));
     port.preload(url(NEXT));
-    engine.emit({ type: 'ended', next: null });
+    engine.emit({ type: 'ended', item: ID, next: null });
     expect(port.takeOver(url(NEXT))).toBe(false);
     port.load(url(NEXT));
     expect(engine.audio.load).toHaveBeenLastCalledWith(NEXT, 0);
@@ -165,6 +168,42 @@ describe('BitPerfectPort', () => {
     expect(events).toHaveLength(1);
   });
 
+  it('ignores the last ticks and the end of a song the player has moved on from', () => {
+    const { engine, port, events } = rig();
+    port.load(url(ID));
+    port.load(url(NEXT));
+    engine.emit({ type: 'time', item: ID, positionMs: 124_000, durationMs: 125_000 });
+    engine.emit({ type: 'ended', item: ID, next: null });
+    expect(events).toEqual([]);
+    engine.emit({ type: 'time', item: NEXT, positionMs: 0, durationMs: 90_000 });
+    expect(events).toEqual([{ type: 'time', position: 0, duration: 90 }]);
+  });
+
+  it('stops a catalogue sample when a song starts', () => {
+    const beforePlay = vi.fn();
+    const { port } = rig({ beforePlay });
+    port.load(url(ID));
+    void port.play();
+    expect(beforePlay).toHaveBeenCalled();
+  });
+
+  it('a device change reloads the song only when one is in the player', () => {
+    let loaded = false;
+    const { engine, port } = rig({ loaded: () => loaded });
+    port.load(url(ID));
+    port.reload();
+    expect(engine.audio.load).toHaveBeenCalledTimes(1);
+    loaded = true;
+    port.reload();
+    expect(engine.audio.load).toHaveBeenCalledTimes(2);
+  });
+
+  it('says a Subsonic song goes to normal output because bit-perfect reads Jellyfin only', () => {
+    const { port, statuses } = rig({ noId: () => 'not-connected' });
+    port.load('https://navidrome.local/rest/stream?id=7');
+    expect(statuses.at(-1)).toEqual({ format: null, fallback: 'not-connected' });
+  });
+
   it('leaves the samples alone: the app volume only reaches normal output', () => {
     const { dom, port } = rig();
     port.setVolume(0.3);
@@ -200,6 +239,8 @@ describe('the output setting', () => {
         return dom.port;
       }),
       hardwareVolume: { set: vi.fn() },
+      loaded: () => true,
+      stopPreview: vi.fn(),
       session: () => now,
       onSession: (l: () => void) => {
         sessionListeners.add(l);

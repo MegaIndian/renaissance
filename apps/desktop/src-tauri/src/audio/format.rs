@@ -78,6 +78,8 @@ fn covers(format: &PhysicalFormat, rate: u32) -> bool {
 /// 2. the narrowest wider integer (a 16-bit song in a 24-bit word is unchanged);
 /// 3. 32-bit float when the song has at most 24 bits.
 ///
+/// Songs over 24 bits are refused: the engine carries samples as 32-bit float.
+///
 /// The sample rate must match exactly: a device that cannot run at the song's rate refuses, since
 /// macOS would resample. Lossy songs (no bit depth) take the widest integer, else float.
 pub fn negotiate(
@@ -103,6 +105,11 @@ pub fn negotiate(
         .collect();
     if roomy.is_empty() {
         return Err(Refusal::Channels);
+    }
+    // The ring and the output unit carry 32-bit float, exact for integers up to 24 bits; a wider
+    // song would lose its lowest bits, so it is not played as bit-perfect.
+    if source.bits.is_some_and(|bits| bits > FLOAT_EXACT_BITS) {
+        return Err(Refusal::Bits);
     }
     let pick = match source.bits {
         Some(bits) => roomy
@@ -227,6 +234,15 @@ mod tests {
         let formats = [float(44_100.0, 96_000.0)];
         let chosen = negotiate(&song(96_000, Some(24), 2), &formats).unwrap();
         assert!(chosen.float);
+        assert_eq!(
+            negotiate(&song(96_000, Some(32), 2), &formats),
+            Err(Refusal::Bits)
+        );
+    }
+
+    #[test]
+    fn a_32_bit_song_is_refused_even_on_a_32_bit_device() {
+        let formats = [int(96_000.0, 32), float(44_100.0, 96_000.0)];
         assert_eq!(
             negotiate(&song(96_000, Some(32), 2), &formats),
             Err(Refusal::Bits)
