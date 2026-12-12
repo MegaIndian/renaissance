@@ -8,6 +8,7 @@ import { useTheme } from '@/lib/theme';
 import { useCurrentTrack, usePlayer } from '@/lib/usePlayer';
 
 import { Artwork } from './Artwork';
+import { CastBarButton } from './CastButton';
 import { Icon } from './Icon';
 
 /**
@@ -150,6 +151,7 @@ export function NowPlayingBar() {
         >
           <Icon name="next" />
         </Pressable>
+        <CastBarButton />
       </View>
     </View>
   );
