@@ -58,3 +58,6 @@ letters), on the phone and in the car. The hub's `/ask` already takes text and a
   The "Ask: …" row shows only once that address answers `/health` (no token is sent for the check),
   so a Jellyfin behind a proxy with no hub beside it never receives Ask calls. There is no Settings
   field for the address yet.
+- The phone asks `/ask` for one JSON answer (`stream: false` in the core client): React Native's
+  fetch does not hand over the event stream as it arrives, so the streamed answer never came on the
+  Simulator. The phone loses only the early `instant` event, which it does not use.
