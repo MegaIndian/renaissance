@@ -628,8 +628,16 @@ function albumArtistFinding(album: AlbumGroup): CareFinding[] {
     .map((s) => s.albumArtist)
     .filter((a): a is string => !isUnknownArtist(a));
   let to = majority(known);
+  let source: CareSource = 'library';
   if (!to) {
-    const leads = album.songs.map(primaryArtist).filter((a): a is string => !!a);
+    let leads = album.songs.map(primaryArtist).filter((a): a is string => !!a);
+    if (!leads.length) {
+      // No song names an artist: the file names may ("Artist - Title.mp3").
+      leads = album.songs
+        .map((s) => artistFromPath(s.path, s.title))
+        .filter((a): a is string => !!a);
+      source = 'path';
+    }
     const top = majority(leads.map(artistKey));
     const share = top ? leads.filter((a) => artistKey(a) === top).length / album.songs.length : 0;
     if (top && share >= ALBUM_ARTIST_SHARE)
@@ -654,7 +662,7 @@ function albumArtistFinding(album: AlbumGroup): CareFinding[] {
             })),
           }
         : null,
-      ...(to ? { source: 'library' as const } : { need: 'artist' as const }),
+      ...(to ? { source } : { need: 'artist' as const }),
     },
   ];
 }

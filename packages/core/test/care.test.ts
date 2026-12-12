@@ -330,6 +330,21 @@ describe('tag problems', () => {
     expect(changesOf(f)[0]?.to).toBe('Various Artists');
   });
 
+  it('reads the album artist from the file names when no song names one', () => {
+    const songs = [
+      song({
+        albumId: 'fp',
+        albumArtist: undefined,
+        artists: [],
+        title: 'Skyfall',
+        path: '/m/Adele - Skyfall.mp3',
+      }),
+    ];
+    const [f] = ofKind(findTagProblems(songs), 'missing-album-artist');
+    expect(changesOf(f)[0]?.to).toBe('Adele');
+    expect(f?.source).toBe('path');
+  });
+
   it('asks for a lookup when no song names an artist', () => {
     const songs = [song({ albumId: 'n', albumArtist: undefined, artists: [] })];
     const [f] = ofKind(findTagProblems(songs), 'missing-album-artist');
