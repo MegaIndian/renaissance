@@ -119,6 +119,38 @@ describe('GET /health', () => {
   });
 });
 
+describe('GET /server-info (F4)', () => {
+  it('names the Jellyfin address to anyone, without a token, and nothing more', async () => {
+    const { app } = await build();
+    const res = await app.inject({ url: '/server-info' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ service: 'renaissance-hub', jellyfin: { url: 'http://jf.test' } });
+    await app.close();
+  });
+
+  it('prefers the public address, and drops user details, query and trailing slash', async () => {
+    const { app } = await build(
+      {},
+      { RENAISSANCE_JELLYFIN_PUBLIC_URL: 'https://me:pw@main-hub.tail1234.ts.net/jf/?x=1#y' },
+    );
+    const res = await app.inject({ url: '/server-info' });
+    expect(res.json().jellyfin.url).toBe('https://main-hub.tail1234.ts.net/jf');
+    await app.close();
+  });
+
+  it('answers null when the hub has no Jellyfin', async () => {
+    const { publicJellyfinUrl } = await import('../src/routes/server-info.js');
+    const config = loadConfig({ RENAISSANCE_HUB_DB: ':memory:' });
+    expect(publicJellyfinUrl(config)).toBeNull();
+    expect(
+      publicJellyfinUrl({ ...config, jellyfin: { ...config.jellyfin, url: 'ftp://x' } }),
+    ).toBeNull();
+    expect(
+      publicJellyfinUrl({ ...config, jellyfin: { ...config.jellyfin, url: 'not a url' } }),
+    ).toBeNull();
+  });
+});
+
 describe('authentication', () => {
   it('needs a token on every route but /health, and 503 without Jellyfin', async () => {
     const { app } = await build();

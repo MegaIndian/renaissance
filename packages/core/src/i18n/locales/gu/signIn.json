@@ -2,7 +2,7 @@
   "signIn": {
     "title": "તમારા સર્વરમાં સાઇન ઇન કરો",
     "serverUrl": "સર્વરનું સરનામું",
-    "serverUrlHint": "જેમ કે https://music.example.com",
+    "serverUrlHint": "નામ, IP કે લિંક, જેમ કે truenas-scale, 192.168.1.20 અથવા https://music.example.com",
     "userName": "વપરાશકર્તા નામ",
     "password": "પાસવર્ડ",
     "signingIn": "સાઇન ઇન થઈ રહ્યું છે…",
@@ -12,12 +12,25 @@
     "quickConnectWaiting": "તમે કોડ મંજૂર કરો તેની રાહ જોવાય છે…",
     "quickConnectUnavailable": "આ સર્વર પર Quick Connect બંધ છે. એડમિન Jellyfin ડૅશબોર્ડમાંથી ચાલુ કરી શકે છે.",
     "quickConnectCancel": "પાસવર્ડથી સાઇન ઇન કરો",
-    "errorAddress": "આ વેબ સરનામું નથી. સર્વરનું નામ અથવા IP સરનામું લખો, પોર્ટ હોય તો સાથે, જેમ કે music.example.com અથવા 192.168.1.20:8096.",
+    "errorAddress": "આ સર્વરનું સરનામું નથી. સર્વરનું નામ, IP કે લિંક લખો, જેમ કે truenas-scale, 192.168.1.20:8096 અથવા https://music.example.com.",
     "errorCredentials": "વપરાશકર્તા નામ કે પાસવર્ડ ખોટો છે.",
     "errorUnreachable": "Renaissance એ સર્વર સુધી પહોંચી શક્યું નહીં. સરનામું અને સર્વર ચાલુ છે કે નહીં તે તપાસો.",
     "errorServer": "સર્વરે ભૂલ આપી ({{status}}). થોડી વારમાં ફરી અજમાવો.",
     "httpNotice": "આ સરનામું https નહીં, http વાપરે છે, એટલે પાસવર્ડ અને સાઇન-ઇન ટોકન નેટવર્ક પર એન્ક્રિપ્શન વગર જાય છે. ઘરના પોતાના Wi-Fi પર ઠીક છે; બીજે ક્યાંય https વાપરો.",
     "expired": "તમારું સાઇન-ઇન પૂરું થયું અથવા સર્વર પર બંધ કરાયું. ચાલુ રાખવા ફરી સાઇન ઇન કરો.",
-    "switchUser": "વપરાશકર્તા બદલો"
+    "switchUser": "વપરાશકર્તા બદલો",
+    "errorQuickConnectCode": "આ સરનામું નહીં, Quick Connect કોડ લાગે છે. અહીં સર્વરનું સરનામું લખો; કોડ માટે \"Quick Connect વાપરો\" પસંદ કરો.",
+    "errorNotJellyfin": "એ સરનામે કંઈકે જવાબ આપ્યો, પણ તે Jellyfin નથી. પોર્ટ તપાસો: Jellyfin નો પોતાનો પોર્ટ 8096 છે.",
+    "errorNeedsHttps": "આ સરનામા માટે https જોઈએ: આ પાનું https પર ખુલ્લું છે, અને બ્રાઉઝર અહીંથી સાદાં http સરનામાં રોકે છે. સર્વરનું https સરનામું વાપરો, અથવા ઘરે Renaissance ને http પર ખોલો.",
+    "errorCertificate": "આ ઉપકરણ પર સર્વરનું પ્રમાણપત્ર (certificate) વિશ્વસનીય નથી: તેને એક વાર બ્રાઉઝરમાં ખોલો, સ્વીકારો, પછી પાછા આવીને સાઇન ઇન કરો.",
+    "find": {
+      "button": "મારું સર્વર શોધો",
+      "searching": "સર્વર શોધાય છે…",
+      "title": "મળેલાં સર્વર",
+      "none": "કોઈ સર્વરે જવાબ ન આપ્યો. ઉપર તેનું સરનામું લખો: truenas-scale જેવું નામ, 192.168.1.20 જેવું IP, અથવા લિંક.",
+      "version": "Jellyfin {{version}}",
+      "versionUnknown": "Jellyfin",
+      "use": "{{address}} પરનું {{name}} વાપરો"
+    }
   }
 }
