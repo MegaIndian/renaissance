@@ -83,7 +83,8 @@
         "network": "Spotify could not be reached. Check the connection and try again.",
         "server": "Spotify answered with something unexpected. Try again in a moment.",
         "expiredToken": "The Spotify sign-in has ended. Sign in again to carry on.",
-        "rateLimited": "Spotify asked Renaissance to slow down. Try again in about {{minutes, number}} min."
+        "rateLimited": "Spotify asked Renaissance to slow down. Try again in about {{minutes, number}} min.",
+        "start": "The Spotify sign-in could not start in this browser. Open Renaissance at an https address, or at 127.0.0.1, and try again."
       },
       "library": "Your library",
       "likedName": "Liked Songs",

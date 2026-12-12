@@ -250,6 +250,8 @@ export function retryAfterSeconds(header: string | null, now = Date.now()): numb
 }
 
 const SERVER_RETRIES = 3;
+/** 429s in a row on one request before the read stops and says so. */
+const RATE_LIMIT_RETRIES = 10;
 
 export interface SpotifyClient {
   /** One GET of an API path (`/me/playlists?limit=50`) or a `next` URL Spotify handed back. */
@@ -285,6 +287,7 @@ export function createSpotifyClient({
     async get(pathOrUrl) {
       const url = resolve(pathOrUrl);
       let serverFailures = 0;
+      let rateLimits = 0;
       for (;;) {
         if (signal?.aborted) throw new SpotifyError('cancelled');
         let response: Response;
@@ -298,8 +301,12 @@ export function createSpotifyClient({
           throw new SpotifyError(signal?.aborted ? 'cancelled' : 'network');
         }
         if (response.status === 429) {
-          const wait = retryAfterSeconds(response.headers.get('retry-after'));
-          if (wait > maxWaitSeconds) throw new SpotifyError('rateLimited', wait);
+          // At least a second, so a `Retry-After: 0` never turns into a tight loop.
+          const wait = Math.max(1, retryAfterSeconds(response.headers.get('retry-after')));
+          rateLimits += 1;
+          if (wait > maxWaitSeconds || rateLimits > RATE_LIMIT_RETRIES) {
+            throw new SpotifyError('rateLimited', wait);
+          }
           onWait?.(wait);
           await sleep(wait * 1000, signal);
           continue;
@@ -344,8 +351,8 @@ export interface PageProgress {
 }
 
 /**
- * Every item behind a paged endpoint, following `next` until it ends. Stops after `maxPages` (a
- * guard against a `next` that loops).
+ * Every item behind a paged endpoint, following `next` until it ends. Fails after `maxPages` (a
+ * guard against a `next` that loops) rather than hand back a list cut short.
  */
 export async function readAll(
   client: SpotifyClient,
@@ -365,6 +372,7 @@ export async function readAll(
     onPage?.({ read: items.length, total: parsed.data.total });
     next = parsed.data.next;
   }
+  if (next) throw new SpotifyError('server');
   return items;
 }
 
@@ -481,7 +489,13 @@ export async function readSources(
       ];
     })
     .sort((a, b) => Number(b.readable) - Number(a.readable));
-  const liked = Paging.safeParse(await client.get('/me/tracks?limit=1'));
+  // Only a count: a refusal here leaves Liked Songs at 0 instead of losing the playlists too.
+  const liked = Paging.safeParse(
+    await client.get('/me/tracks?limit=1').catch((error: unknown) => {
+      if (error instanceof SpotifyError && error.reason === 'forbidden') return null;
+      throw error;
+    }),
+  );
   const artists = (
     await readAll(client, '/me/following?type=artist&limit=50', {
       pick: (body) => (body as { artists?: unknown } | null)?.artists,
@@ -535,12 +549,17 @@ export function matchFollowedArtists(
   const inLibrary: ArtistMatch[] = [];
   const missing: SpotifyArtist[] = [];
   const done = new Set<string>();
+  const matched = new Set<string>();
   for (const spotify of followed) {
     if (done.has(spotify.id)) continue;
     done.add(spotify.id);
     const artist = byName.get(normalizeText(spotify.name));
-    if (artist) inLibrary.push({ spotify, artist });
-    else missing.push(spotify);
+    if (!artist) missing.push(spotify);
+    // Two Spotify artists of one name (two bands called Nirvana) are one library artist: once.
+    else if (!matched.has(artist.id)) {
+      matched.add(artist.id);
+      inLibrary.push({ spotify, artist });
+    }
   }
   return { inLibrary, missing };
 }

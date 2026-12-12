@@ -83,7 +83,8 @@
         "network": "Spotify સુધી પહોંચી શકાયું નહીં. કનેક્શન તપાસીને ફરી પ્રયત્ન કરો.",
         "server": "Spotify એ અણધાર્યો જવાબ આપ્યો. થોડી વારમાં ફરી પ્રયત્ન કરો.",
         "expiredToken": "Spotify સાઇન-ઇન પૂરું થઈ ગયું છે. આગળ વધવા ફરી સાઇન ઇન કરો.",
-        "rateLimited": "Spotify એ Renaissance ને ધીમું પડવા કહ્યું. લગભગ {{minutes, number}} મિનિટ પછી ફરી પ્રયત્ન કરો."
+        "rateLimited": "Spotify એ Renaissance ને ધીમું પડવા કહ્યું. લગભગ {{minutes, number}} મિનિટ પછી ફરી પ્રયત્ન કરો.",
+        "start": "આ બ્રાઉઝરમાં Spotify સાઇન-ઇન શરૂ થઈ શક્યું નહીં. Renaissance https સરનામે, અથવા 127.0.0.1 પર ખોલીને ફરી પ્રયત્ન કરો."
       },
       "library": "તમારી લાઇબ્રેરી",
       "likedName": "Liked Songs",

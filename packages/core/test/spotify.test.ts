@@ -259,6 +259,22 @@ describe('the Web API reader', () => {
     expect(error).toMatchObject({ reason: 'rateLimited', retryAfter: 86400 });
   });
 
+  it('waits at least a second on Retry-After 0, and stops after ten 429s in a row', async () => {
+    const fetch = vi.fn(
+      async () => new Response('', { status: 429, headers: { 'retry-after': '0' } }),
+    );
+    const sleep = vi.fn(async () => undefined);
+    const client = createSpotifyClient({
+      token,
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      sleep,
+    });
+    await expect(client.get('/me')).rejects.toMatchObject({ reason: 'rateLimited', retryAfter: 1 });
+    expect(fetch).toHaveBeenCalledTimes(11);
+    expect(sleep).toHaveBeenCalledTimes(10);
+    expect(new Set(sleep.mock.calls.map((c) => (c as unknown[])[0]))).toEqual(new Set([1000]));
+  });
+
   it('retries a 5xx three times with growing waits, then says server', async () => {
     const fetch = vi.fn(async () => new Response('', { status: 502 }));
     const sleep = vi.fn(async () => undefined);
@@ -370,7 +386,7 @@ describe('readAll', () => {
     ]);
   });
 
-  it('stops at maxPages when next never ends, and fails on a body that is not a page', async () => {
+  it('fails at maxPages when next never ends, rather than hand back a list cut short', async () => {
     const loop = createSpotifyClient({
       token,
       fetch: (async () =>
@@ -379,7 +395,9 @@ describe('readAll', () => {
           next: 'https://api.spotify.com/v1/me/tracks',
         })) as unknown as typeof fetch,
     });
-    expect(await readAll(loop, '/me/tracks', { maxPages: 3 })).toEqual([1, 1, 1]);
+    await expect(readAll(loop, '/me/tracks', { maxPages: 3 })).rejects.toMatchObject({
+      reason: 'server',
+    });
     const bad = createSpotifyClient({
       token,
       fetch: (async () => json({ nope: true })) as unknown as typeof fetch,
@@ -551,6 +569,31 @@ describe('readSources', () => {
     ]);
   });
 
+  it('a refused Liked Songs count leaves it at 0 and keeps the rest', async () => {
+    const fetch = vi.fn(async (input: string) => {
+      const path = new URL(input).pathname;
+      if (path === '/v1/me') return json({ id: 'me' });
+      if (path === '/v1/me/tracks') return new Response('', { status: 403 });
+      if (path === '/v1/me/following') return json({ artists: { items: [], next: null } });
+      return json({ items: [{ id: 'p', name: 'P', owner: { id: 'me' } }], next: null });
+    });
+    const client = createSpotifyClient({
+      token,
+      fetch: fetch as unknown as typeof globalThis.fetch,
+    });
+    const sources = await readSources(client);
+    expect(sources.likedTotal).toBe(0);
+    expect(sources.playlists.map((p) => p.id)).toEqual(['p']);
+    const failing = createSpotifyClient({
+      token,
+      fetch: (async (input: string) =>
+        new URL(input).pathname === '/v1/me/tracks'
+          ? new Response('', { status: 401 })
+          : fetch(input)) as unknown as typeof globalThis.fetch,
+    });
+    await expect(readSources(failing)).rejects.toMatchObject({ reason: 'unauthorized' });
+  });
+
   it('fails when /me is not a user', async () => {
     const client = createSpotifyClient({
       token,
@@ -585,6 +628,18 @@ describe('matchFollowedArtists', () => {
       ['s3', 'j2'],
     ]);
     expect(result.missing.map((a) => a.id)).toEqual(['s2', 's4']);
+  });
+
+  it('two followed artists of one name are one library artist, listed once', () => {
+    const result = matchFollowedArtists(
+      [
+        { id: 'us', name: 'Nirvana' },
+        { id: 'uk', name: 'Nirvana' },
+      ],
+      [artist('n', 'Nirvana')],
+    );
+    expect(result.inLibrary.map((m) => m.spotify.id)).toEqual(['us']);
+    expect(result.missing).toEqual([]);
   });
 
   it('with two library artists of one name, picks the favourite, then the one played more', () => {

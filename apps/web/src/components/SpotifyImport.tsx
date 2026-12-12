@@ -30,7 +30,7 @@ import { Button } from './Button';
 import { EmptyState } from './EmptyState';
 import { focusRing } from './focus';
 
-type Notice = SignInFailure | 'expiredToken' | 'rateLimited' | 'network' | 'server';
+type Notice = SignInFailure | 'expiredToken' | 'rateLimited' | 'network' | 'server' | 'start';
 
 type Panel =
   | { step: 'setup' }
@@ -41,10 +41,12 @@ type Panel =
   | {
       step: 'pick';
       sources: SpotifySources;
+      /** What was ticked before a cancel or a failed run, so it need not be ticked again. */
+      selection?: Selection | undefined;
       notice?: Notice | undefined;
       retryAfter?: number | undefined;
     }
-  | { step: 'running'; sources: SpotifySources; progress: RunProgress };
+  | { step: 'running'; sources: SpotifySources; selection: Selection; progress: RunProgress };
 
 /**
  * The answer from Spotify is read once per page load: React runs effects twice in development, and
@@ -110,9 +112,10 @@ export function SpotifyImport({
     if (step !== 'finishing') return;
     let live = true;
     void finishOnce(search).then((result) => {
+      // Gone to another screen meanwhile: that screen's address already holds no code.
+      if (!live) return;
       // The code and state leave the address bar and the history at once.
       void navigate('/import', { replace: true });
-      if (!live) return;
       if (result.kind === 'signedIn') setPanel({ step: 'loading' });
       else if (result.kind === 'failed') setPanel({ step: 'ready', notice: result.reason });
       else setPanel(savedClientId() ? { step: 'ready' } : { step: 'setup' });
@@ -165,13 +168,16 @@ export function SpotifyImport({
     setPanel({
       step: 'running',
       sources,
+      selection,
       progress: { phase: 'reading', name: '', done: 0, total: 0 },
     });
     runSpotifyImport(picked, sources, {
       signal: controller.signal,
       likedName: t('import.spotifySignIn.likedName'),
       onProgress: (progress) => {
-        if (!controller.signal.aborted) setPanel({ step: 'running', sources, progress });
+        if (!controller.signal.aborted) {
+          setPanel({ step: 'running', sources, selection, progress });
+        }
       },
     }).then(
       (result) => {
@@ -184,11 +190,18 @@ export function SpotifyImport({
         setPanel(
           notice.notice === 'expiredToken'
             ? { step: 'ready', notice: 'expiredToken' }
-            : { step: 'pick', sources, ...notice },
+            : { step: 'pick', sources, selection, ...notice },
         );
       },
     );
   };
+
+  const signIn = (clientId: string): Promise<void> =>
+    startSignIn(clientId).catch((error: unknown) => {
+      // No Web Crypto (an http address other than 127.0.0.1) or no sessionStorage.
+      swallow('spotify sign-in could not start')(error);
+      setPanel({ step: 'ready', notice: 'start' });
+    });
 
   return (
     <section
@@ -202,12 +215,13 @@ export function SpotifyImport({
         <Setup
           onSaved={(id) => {
             saveClientId(id);
-            void startSignIn(id);
+            return signIn(id);
           }}
         />
       ) : panel.step === 'ready' ? (
         <Ready
           notice={panel.notice}
+          onSignIn={() => signIn(savedClientId())}
           onChange={() => {
             forgetClientId();
             setPanel({ step: 'setup' });
@@ -241,6 +255,7 @@ export function SpotifyImport({
           notice={panel.notice}
           retryAfter={panel.retryAfter}
           libraryReady={libraryReady}
+          initial={panel.selection}
           onStart={(selection) => start(panel.sources, selection)}
           onSignOut={signOut}
         />
@@ -249,7 +264,7 @@ export function SpotifyImport({
           progress={panel.progress}
           onCancel={() => {
             run.current?.abort();
-            setPanel({ step: 'pick', sources: panel.sources });
+            setPanel({ step: 'pick', sources: panel.sources, selection: panel.selection });
           }}
         />
       )}
@@ -270,7 +285,7 @@ function NoticeLine({ notice, retryAfter }: { notice: Notice; retryAfter?: numbe
   );
 }
 
-function Setup({ onSaved }: { onSaved: (clientId: string) => void }) {
+function Setup({ onSaved }: { onSaved: (clientId: string) => Promise<void> }) {
   const { t } = useTranslation();
   const inputId = useId();
   const helpId = useId();
@@ -278,6 +293,7 @@ function Setup({ onSaved }: { onSaved: (clientId: string) => void }) {
   const [value, setValue] = useState('');
   const [invalid, setInvalid] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [going, setGoing] = useState(false);
   const redirect = spotifyRedirectUri();
   const accepted = spotifyAcceptsRedirect(redirect);
   const submit = (): void => {
@@ -285,7 +301,8 @@ function Setup({ onSaved }: { onSaved: (clientId: string) => void }) {
       setInvalid(true);
       return;
     }
-    onSaved(value.trim());
+    setGoing(true);
+    void onSaved(value.trim()).finally(() => setGoing(false));
   };
   return (
     <form
@@ -352,7 +369,7 @@ function Setup({ onSaved }: { onSaved: (clientId: string) => void }) {
         ) : null}
       </div>
       <div>
-        <Button type="submit" tone="primary">
+        <Button type="submit" tone="primary" disabled={!accepted || going}>
           {t('import.spotifySignIn.saveAndSignIn')}
         </Button>
       </div>
@@ -361,20 +378,32 @@ function Setup({ onSaved }: { onSaved: (clientId: string) => void }) {
   );
 }
 
-function Ready({ notice, onChange }: { notice?: Notice | undefined; onChange: () => void }) {
+function Ready({
+  notice,
+  onSignIn,
+  onChange,
+}: {
+  notice?: Notice | undefined;
+  onSignIn: () => Promise<void>;
+  onChange: () => void;
+}) {
   const { t } = useTranslation();
   const [going, setGoing] = useState(false);
+  const accepted = spotifyAcceptsRedirect(spotifyRedirectUri());
   return (
     <div className="flex flex-col gap-2">
       {notice ? <NoticeLine notice={notice} /> : null}
       <p className="text-body text-muted-foreground">{t('import.spotifySignIn.readyBody')}</p>
+      {accepted ? null : (
+        <p className="text-caption text-danger">{t('import.spotifySignIn.redirectRefused')}</p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           tone="primary"
-          disabled={going}
+          disabled={going || !accepted}
           onClick={() => {
             setGoing(true);
-            void startSignIn(savedClientId()).catch(() => setGoing(false));
+            void onSignIn().finally(() => setGoing(false));
           }}
         >
           {t('import.spotifySignIn.signIn')}
@@ -433,10 +462,12 @@ function Picker({
   notice,
   retryAfter,
   libraryReady,
+  initial,
   onStart,
   onSignOut,
 }: {
   sources: SpotifySources;
+  initial?: Selection | undefined;
   notice?: Notice | undefined;
   retryAfter?: number | undefined;
   libraryReady: boolean;
@@ -444,9 +475,9 @@ function Picker({
   onSignOut: () => void;
 }) {
   const { t } = useTranslation();
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const [liked, setLiked] = useState(false);
-  const [artists, setArtists] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(initial?.playlists ?? new Set());
+  const [liked, setLiked] = useState(initial?.liked ?? false);
+  const [artists, setArtists] = useState(initial?.artists ?? false);
   const readable = sources.playlists.filter((p) => p.readable);
   const others = sources.playlists.filter((p) => !p.readable);
   const allPicked = readable.length > 0 && readable.every((p) => picked.has(p.id));

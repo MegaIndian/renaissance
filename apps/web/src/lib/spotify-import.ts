@@ -43,7 +43,10 @@ import type { ImportResult } from './playlist-import';
 import { sessionStore } from './session';
 import { toast } from './toast';
 
-/** A local stand-in of Spotify replaces these at build time for tests (`scripts/spotify-standin.mjs`). */
+/**
+ * Spotify's hosts, unless a build points them at the local stand-in (`e2e/lib/spotify-standin.ts`,
+ * for trying the screen by hand; the e2e tests route Spotify's real hosts to it instead).
+ */
 const accountsUrl =
   (import.meta.env['VITE_SPOTIFY_ACCOUNTS_URL'] as string | undefined) || SPOTIFY_ACCOUNTS_URL;
 const apiUrl = (import.meta.env['VITE_SPOTIFY_API_URL'] as string | undefined) || SPOTIFY_API_URL;
@@ -335,7 +338,9 @@ export async function favoriteArtists(
   favorite = true,
 ): Promise<number> {
   const { adapter, session } = sessionStore.get();
-  const todo = artists.filter((a) => a.isFavorite !== favorite);
+  const todo = [...new Map(artists.map((a) => [a.id, a])).values()].filter(
+    (a) => a.isFavorite !== favorite,
+  );
   if (!adapter || !session || !todo.length) return 0;
   setFavorite(new Set(todo.map((a) => a.id)), favorite, false);
   const done: Artist[] = [];

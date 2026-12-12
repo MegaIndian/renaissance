@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url": "http://127.0.0.1:5173/"}
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -78,6 +79,19 @@ describe('Sign in with Spotify on the import screen', () => {
     expect(localStorage.getItem('renaissance.spotify.clientId')).toBeNull();
   });
 
+  it('a sign-in that cannot start (no Web Crypto) says so', async () => {
+    signInFake();
+    saveClientId(STANDIN_CLIENT_ID);
+    vi.spyOn(crypto.subtle, 'digest').mockRejectedValue(new TypeError('no subtle'));
+    renderApp('/import');
+    const user = userEvent.setup();
+    const panel = await screen.findByRole('region', { name: 'Or sign in with Spotify' });
+    await user.click(within(panel).getByRole('button', { name: 'Sign in with Spotify' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('could not start');
+    expect(within(panel).getByRole('button', { name: 'Sign in with Spotify' })).toBeEnabled();
+    vi.restoreAllMocks();
+  });
+
   it('with a saved client id, offers the sign-in and a way to change the id', async () => {
     signInFake();
     saveClientId(STANDIN_CLIENT_ID);
@@ -139,6 +153,27 @@ describe('Sign in with Spotify on the import screen', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back to import' }));
     expect(await screen.findByTestId('import-drop')).toBeVisible();
+  });
+
+  it('a cancelled read goes back to the picker with the same choices ticked', async () => {
+    signInFake();
+    const s = standin();
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      // The playlist's songs never come, so the read can be cancelled half way.
+      if (String(input).includes('/items')) return new Promise<Response>(() => undefined);
+      return s.fetch(input, init);
+    });
+    await signInToSpotify(s);
+    renderApp('/import');
+    const user = userEvent.setup();
+    const panel = await screen.findByRole('region', { name: 'Or sign in with Spotify' });
+    await user.click(await within(panel).findByRole('checkbox', { name: /Road Trip/ }));
+    await user.click(within(panel).getByRole('checkbox', { name: /Liked Songs/ }));
+    await user.click(within(panel).getByRole('button', { name: 'Import 2 choices' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Cancel' }));
+    expect(within(panel).getByRole('checkbox', { name: /Road Trip/ })).toBeChecked();
+    expect(within(panel).getByRole('checkbox', { name: /Liked Songs/ })).toBeChecked();
+    expect(within(panel).getByRole('checkbox', { name: /Gym/ })).not.toBeChecked();
   });
 
   it('signing out of Spotify drops the token and returns to the sign-in', async () => {

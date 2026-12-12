@@ -457,9 +457,14 @@ function Review({
             {t('import.create', { count: matchedCount })}
           </Button>
           {batch && !batch.last ? (
-            <Button tone="ghost" onClick={batch.onNext}>
-              {t('import.spotifySignIn.skip')}
-            </Button>
+            <>
+              <Button tone="ghost" onClick={batch.onNext}>
+                {t('import.spotifySignIn.skip')}
+              </Button>
+              <Button tone="ghost" onClick={onAnother}>
+                {t('import.spotifySignIn.back')}
+              </Button>
+            </>
           ) : (
             <Button tone="ghost" onClick={onAnother}>
               {batch ? t('import.spotifySignIn.back') : t('import.another')}
