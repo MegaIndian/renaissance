@@ -2,6 +2,8 @@ import { formatDuration } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
 import { MatchCancelledError, summarizeImport } from '@renaissance/core/playlist-import';
 import type { ImportRow } from '@renaissance/core/playlist-import';
+import { IMPORT_SOURCES } from '@renaissance/core/playlist-sources';
+import type { ColumnMapping, SourceInspection } from '@renaissance/core/playlist-sources';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,11 +18,14 @@ import { focusRing } from '../components/focus';
 import { swallow } from '../lib/log';
 import {
   ImportFileError,
+  autoChoice,
   createImportedPlaylist,
-  importFile,
+  inspectImport,
+  loadImport,
+  matchImport,
   withChoices,
 } from '../lib/playlist-import';
-import type { ImportError, ImportResult } from '../lib/playlist-import';
+import type { ImportChoice, ImportError, ImportResult, LoadedImport } from '../lib/playlist-import';
 import { useLibrary, useSession } from '../lib/queries';
 
 type Group = 'matched' | 'uncertain' | 'missing';
@@ -28,15 +33,18 @@ type Group = 'matched' | 'uncertain' | 'missing';
 type State =
   | { phase: 'idle'; error?: ImportError }
   | { phase: 'matching'; done: number; total: number }
-  | { phase: 'review'; result: ImportResult };
+  | { phase: 'prepare'; loaded: LoadedImport; choice: ImportChoice; error?: ImportError }
+  | { phase: 'review'; result: ImportResult; loaded: LoadedImport; choice: ImportChoice };
 
 /** Rows a group shows before "Show more", so a 5,000-row import stays a light page. */
 const PAGE = 100;
 
 /**
- * Import a Spotify playlist from an Exportify CSV (F58): drop or pick the file, see what matched,
- * check the uncertain ones, name the playlist and make it. Missing songs stay listed for the
- * request service (Q16, F62).
+ * Import a playlist (F58, F64): drop or pick the export from Spotify (Exportify), Apple Music,
+ * YouTube Music (Takeout), TuneMyMusic, Soundiiz or any CSV; the source is named from the file and
+ * can be changed; a CSV the import does not know gets its columns named, and a file with several
+ * playlists gets one picked. Then see what matched, check the uncertain ones, name the playlist and
+ * make it. Missing songs stay listed for the request service (Q16, F62).
  */
 export function ImportPage() {
   const { t } = useTranslation();
@@ -55,29 +63,47 @@ export function ImportPage() {
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
 
-  const start = (file: File): void => {
+  const fail =
+    (controller: AbortController, back: (error: ImportError) => State) =>
+    (error: unknown): void => {
+      if (error instanceof MatchCancelledError || controller.signal.aborted) return;
+      if (error instanceof ImportFileError) setState(back(error.reason));
+      else {
+        swallow('playlist import failed')(error);
+        setState(back('read'));
+      }
+    };
+  const begin = (): AbortController => {
     run.current?.abort();
     const controller = new AbortController();
     run.current = controller;
     setState({ phase: 'matching', done: 0, total: 0 });
-    importFile(file, {
+    return controller;
+  };
+  const match = (loaded: LoadedImport, choice: ImportChoice): void => {
+    const controller = begin();
+    matchImport(loaded, choice, {
       signal: controller.signal,
       onProgress: ({ done, total }) => {
         if (!controller.signal.aborted) setState({ phase: 'matching', done, total });
       },
     }).then(
       (result) => {
-        if (!controller.signal.aborted) setState({ phase: 'review', result });
+        if (!controller.signal.aborted) setState({ phase: 'review', result, loaded, choice });
       },
-      (error: unknown) => {
-        if (error instanceof MatchCancelledError || controller.signal.aborted) return;
-        if (error instanceof ImportFileError) setState({ phase: 'idle', error: error.reason });
-        else {
-          swallow('playlist import failed')(error);
-          setState({ phase: 'idle', error: 'read' });
-        }
-      },
+      fail(controller, (error) => ({ phase: 'prepare', loaded, choice, error })),
     );
+  };
+  const start = (files: File[]): void => {
+    const controller = begin();
+    loadImport(files)
+      .then((loaded) => {
+        if (controller.signal.aborted) return;
+        const choice = autoChoice(loaded);
+        if (choice) match(loaded, choice);
+        else setState({ phase: 'prepare', loaded, choice: { source: loaded.detected } });
+      })
+      .catch(fail(controller, (error) => ({ phase: 'idle', error })));
   };
   const cancel = (): void => {
     run.current?.abort();
@@ -89,7 +115,22 @@ export function ImportPage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-3">
       <h1 className="text-heading font-semibold">{title}</h1>
       {state.phase === 'review' ? (
-        <Review result={state.result} onAnother={() => setState({ phase: 'idle' })} />
+        <Review
+          result={state.result}
+          onAnother={() => setState({ phase: 'idle' })}
+          onChange={() =>
+            setState({ phase: 'prepare', loaded: state.loaded, choice: state.choice })
+          }
+        />
+      ) : state.phase === 'prepare' ? (
+        <Prepare
+          loaded={state.loaded}
+          choice={state.choice}
+          error={state.error}
+          onChange={(choice) => setState({ phase: 'prepare', loaded: state.loaded, choice })}
+          onMatch={() => match(state.loaded, state.choice)}
+          onAnother={() => setState({ phase: 'idle' })}
+        />
       ) : (
         <>
           <p className="text-body text-muted-foreground">{t('import.intro')}</p>
@@ -110,7 +151,7 @@ function DropZone({
   onFile,
   error,
 }: {
-  onFile: (file: File) => void;
+  onFile: (files: File[]) => void;
   error?: ImportError | undefined;
 }) {
   const { t } = useTranslation();
@@ -120,8 +161,8 @@ function DropZone({
   const drop = (event: DragEvent): void => {
     event.preventDefault();
     setOver(false);
-    const file = event.dataTransfer.files[0];
-    if (file) onFile(file);
+    const files = [...event.dataTransfer.files];
+    if (files.length) onFile(files);
   };
   return (
     <div className="flex flex-col gap-2">
@@ -145,15 +186,16 @@ function DropZone({
         <input
           ref={input}
           type="file"
-          accept=".csv,text/csv"
+          accept=".csv,.tsv,.txt,.xml,text/csv,text/plain,text/xml,application/xml"
+          multiple
           aria-label={t('import.fileLabel')}
           aria-describedby={error ? errorId : undefined}
           className="sr-only"
           tabIndex={-1}
           onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
+            const files = [...(event.currentTarget.files ?? [])];
             event.currentTarget.value = '';
-            if (file) onFile(file);
+            if (files.length) onFile(files);
           }}
         />
       </div>
@@ -201,7 +243,15 @@ function Progress({
   );
 }
 
-function Review({ result, onAnother }: { result: ImportResult; onAnother: () => void }) {
+function Review({
+  result,
+  onAnother,
+  onChange,
+}: {
+  result: ImportResult;
+  onAnother: () => void;
+  onChange: () => void;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const nameId = useId();
@@ -254,10 +304,20 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
 
   return (
     <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="text-body text-muted-foreground">
+          {t('import.readAs', { source: t(`import.source.${result.source}`) })}
+        </p>
+        <Button tone="ghost" onClick={onChange}>
+          {t('import.change')}
+        </Button>
+      </div>
       <p className="text-body text-muted-foreground">
         {[
           t('import.summary', { matched: summary.matched, total: rows.length }),
           result.skipped ? t('import.skipped', { count: result.skipped }) : '',
+          result.unnamed ? t('import.unnamed', { count: result.unnamed }) : '',
+          result.ignored ? t('import.ignored', { count: result.ignored }) : '',
         ]
           .filter(Boolean)
           .join(' · ')}
@@ -451,7 +511,7 @@ function UncertainRow({
     <fieldset className="flex min-w-0 flex-col gap-1">
       <legend className="sr-only">{t('import.choices', { title: row.source.title })}</legend>
       <p className="truncate text-caption text-muted-foreground">
-        {t('import.spotify', { title: row.source.title, artist: row.source.artists.join(', ') })}
+        {t('import.inFile', { title: row.source.title, artist: row.source.artists.join(', ') })}
         {row.source.durationMs ? ` · ${formatDuration(row.source.durationMs / 1000)}` : ''}
       </p>
       {row.candidates.map((candidate) =>
@@ -470,6 +530,190 @@ function UncertainRow({
         ),
       )}
       {option(null, <span className="text-body">{t('import.none')}</span>, 'none')}
+    </fieldset>
+  );
+}
+
+const FIELDS = ['title', 'artist', 'album', 'duration'] as const;
+
+const selectClass = `min-h-6 min-w-0 max-w-full rounded-sm border border-input-border bg-background px-2 py-1.5 text-body font-normal text-foreground ${focusRing}`;
+
+/**
+ * Before matching: the source the file looks like, to change; the columns of a CSV the import does
+ * not know; the playlist, when the file holds several.
+ */
+function Prepare({
+  loaded,
+  choice,
+  error,
+  onChange,
+  onMatch,
+  onAnother,
+}: {
+  loaded: LoadedImport;
+  choice: ImportChoice;
+  error?: ImportError | undefined;
+  onChange: (choice: ImportChoice) => void;
+  onMatch: () => void;
+  onAnother: () => void;
+}) {
+  const { t } = useTranslation();
+  const sourceId = useId();
+  const playlistId = useId();
+  const errorId = useId();
+  const inspection = useMemo((): SourceInspection | ImportError => {
+    try {
+      return inspectImport(loaded, choice.source);
+    } catch (thrown) {
+      if (thrown instanceof ImportFileError) return thrown.reason;
+      throw thrown;
+    }
+  }, [loaded, choice.source]);
+  const problem = typeof inspection === 'string' ? inspection : error;
+  const info = typeof inspection === 'string' ? null : inspection;
+  const mapping: ColumnMapping | undefined =
+    choice.source === 'generic' && info ? (choice.mapping ?? info.mapping) : undefined;
+  // A read that failed may work a second time; the other problems stay until the choice changes.
+  const ready =
+    (!problem || problem === 'read') && (!mapping || (mapping.title >= 0 && mapping.artist >= 0));
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-body">
+        {t('import.detected', {
+          file: loaded.fileName,
+          source: t(`import.source.${loaded.detected}`),
+        })}
+      </p>
+      <label className="flex flex-col gap-1 text-label font-medium" htmlFor={sourceId}>
+        {t('import.readFileAs')}
+        <select
+          id={sourceId}
+          value={choice.source}
+          onChange={(event) =>
+            onChange({ source: event.currentTarget.value as ImportChoice['source'] })
+          }
+          className={selectClass}
+        >
+          {IMPORT_SOURCES.map((source) => (
+            <option key={source} value={source}>
+              {t(`import.source.${source}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {info?.askPlaylist ? (
+        <label className="flex flex-col gap-1 text-label font-medium" htmlFor={playlistId}>
+          {t('import.playlist')}
+          <select
+            id={playlistId}
+            value={choice.playlist ?? ''}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              onChange(
+                value === ''
+                  ? { source: choice.source }
+                  : { source: choice.source, playlist: Number(value) },
+              );
+            }}
+            className={selectClass}
+          >
+            <option value="">{t('import.everySong')}</option>
+            {info.playlists.map((playlist, index) => (
+              <option key={index} value={index}>
+                {t('import.playlistOption', { name: playlist.name, count: playlist.count })}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {mapping && info ? (
+        <Columns
+          inspection={info}
+          mapping={mapping}
+          onChange={(next) => onChange({ ...choice, mapping: next })}
+        />
+      ) : null}
+      {problem ? (
+        <p id={errorId} role="alert" className="text-body text-danger">
+          {t(`import.error.${problem}`)}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+        <Button
+          tone="primary"
+          disabled={!ready}
+          aria-describedby={problem ? errorId : undefined}
+          onClick={onMatch}
+        >
+          {t('import.match')}
+        </Button>
+        <Button tone="ghost" onClick={onAnother}>
+          {t('import.another')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The column step: which column holds each field, with the first rows to go by. */
+function Columns({
+  inspection,
+  mapping,
+  onChange,
+}: {
+  inspection: SourceInspection;
+  mapping: ColumnMapping;
+  onChange: (mapping: ColumnMapping) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const { header, sample } = inspection;
+  return (
+    <fieldset className="flex flex-col gap-2 rounded-md border border-border bg-card p-3">
+      <legend className="px-1 text-label font-medium">{t('import.columns')}</legend>
+      <p className="text-caption text-muted-foreground">{t('import.columnsBody')}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {FIELDS.map((field) => (
+          <label
+            key={field}
+            className="flex flex-col gap-1 text-label font-medium"
+            htmlFor={`${id}-${field}`}
+          >
+            {t(`import.column.${field}`)}
+            <select
+              id={`${id}-${field}`}
+              value={mapping[field]}
+              onChange={(event) =>
+                onChange({ ...mapping, [field]: Number(event.currentTarget.value) })
+              }
+              className={selectClass}
+            >
+              <option value={-1}>{t('import.column.none')}</option>
+              {header.map((name, index) => (
+                <option key={index} value={index}>
+                  {name.trim() || t('import.column.unnamed', { number: index + 1 })}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+      {sample.length ? (
+        <>
+          <h2 className="text-label font-medium text-muted-foreground">{t('import.sample')}</h2>
+          <ul className="flex flex-col divide-y divide-border">
+            {sample.map((row, index) => (
+              <li key={index} className="py-1.5 text-caption">
+                <span className="font-medium">{mapping.title >= 0 ? row[mapping.title] : '—'}</span>
+                {' · '}
+                <span className="text-muted-foreground">
+                  {mapping.artist >= 0 ? row[mapping.artist] : '—'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </fieldset>
   );
 }

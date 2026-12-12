@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./i18n": "./src/i18n/index.ts",
     "./playlist-import": "./src/playlist-import.ts",
+    "./playlist-sources": "./src/playlist-sources.ts",
     "./jellyfin-isrc": "./src/adapters/jellyfin-isrc.ts",
     "./locales/*": "./src/i18n/locales/*.json"
   },

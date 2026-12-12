@@ -1,20 +1,22 @@
 {
   "import": {
-    "title": "Import a Spotify playlist",
-    "intro": "Export the playlist with Exportify (exportify.net), then drop its CSV file here. The songs are matched against your library; nothing is downloaded.",
-    "drop": "Drop the CSV file here",
+    "title": "Import a playlist",
+    "intro": "Export a playlist from Spotify (Exportify), Apple Music, YouTube Music (Google Takeout), TuneMyMusic or Soundiiz, then drop the file here. A CSV with title and artist columns works too. The songs are matched against your library; nothing is downloaded.",
+    "drop": "Drop the file here",
     "dropActive": "Drop to import",
     "choose": "Choose file",
-    "fileLabel": "Spotify playlist CSV file",
+    "fileLabel": "Playlist file",
     "waitLibrary": "Your library is still loading. The import works once it has finished.",
     "matching": "Matching {{done, number}} of {{total, number}} songs",
     "progress": "Matching progress",
     "cancel": "Cancel",
     "error": {
-      "notCsv": "That file is not a CSV. Export the playlist from exportify.net and choose the CSV file.",
-      "empty": "That CSV has no songs in it.",
-      "columns": "That CSV has no Track Name or Artist Name(s) column. Export the playlist again from exportify.net.",
-      "read": "The file could not be read."
+      "notSupported": "That file is not a playlist export. Choose a CSV, a text file from Apple Music or an XML file.",
+      "empty": "That file has no songs in it.",
+      "columns": "Read this way, the file has no title or artist column. Choose another source, or Other CSV to name the columns.",
+      "read": "The file could not be read.",
+      "xml": "That XML file is not an Apple Music library or playlist export.",
+      "videoIds": "This YouTube playlist file lists only video ids. Drop it together with music-library-songs.csv from the same Takeout, which names the songs."
     },
     "skipped_one": "{{count, number}} row without a title was left out",
     "skipped_other": "{{count, number}} rows without a title were left out",
@@ -33,7 +35,7 @@
       "confirmed": "Chosen by you"
     },
     "uncertainBody": "These are close but not certain. Pick the right song, or None of these.",
-    "spotify": "On Spotify: {{title}} · {{artist}}",
+    "inFile": "In the file: {{title}} · {{artist}}",
     "alike": "{{percent}} % alike",
     "choices": "Songs that could be {{title}}",
     "none": "None of these",
@@ -49,6 +51,39 @@
     "create_other": "Create playlist with {{count, number}} songs",
     "nothingToCreate": "No songs are matched yet, so there is nothing to put in a playlist.",
     "another": "Import another file",
-    "more": "Show {{count, number}} more"
+    "more": "Show {{count, number}} more",
+    "source": {
+      "spotify": "Spotify (Exportify CSV)",
+      "appleText": "Apple Music playlist (text file)",
+      "appleXml": "Apple Music library or playlist (XML)",
+      "youtubeSongs": "YouTube Music library songs (Takeout)",
+      "youtubePlaylist": "YouTube Music playlist (Takeout)",
+      "tuneMyMusic": "TuneMyMusic CSV",
+      "soundiiz": "Soundiiz CSV",
+      "generic": "Other CSV (name the columns)"
+    },
+    "detected": "{{file}} looks like: {{source}}",
+    "readFileAs": "Read the file as",
+    "playlist": "Playlist",
+    "everySong": "Every song in the file",
+    "playlistOption": "{{name}} ({{count, number}})",
+    "columns": "Columns",
+    "columnsBody": "Name the columns that hold each song's title and artist. Album and length help the matching.",
+    "column": {
+      "title": "Title",
+      "artist": "Artist",
+      "album": "Album",
+      "duration": "Length",
+      "none": "Not in this file",
+      "unnamed": "Column {{number}}"
+    },
+    "sample": "First rows",
+    "match": "Match songs",
+    "readAs": "Read as {{source}}",
+    "change": "Change",
+    "unnamed_one": "{{count, number}} video the songs file does not name was left out",
+    "unnamed_other": "{{count, number}} videos the songs file does not name were left out",
+    "ignored_one": "{{count, number}} other file was left out: one playlist is imported at a time",
+    "ignored_other": "{{count, number}} other files were left out: one playlist is imported at a time"
   }
 }

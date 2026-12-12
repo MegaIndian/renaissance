@@ -27,3 +27,6 @@
 *.zip binary
 *.gz binary
 *.jar binary
+
+# Import fixtures keep their exact bytes: UTF-16, byte-order marks and CRLF are what the tests read.
+apps/web/src/test-fixtures/imports/** -text -diff

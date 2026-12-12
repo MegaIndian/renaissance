@@ -318,7 +318,7 @@ export function Library() {
               {t('nav.favorites')}
             </Link>
             <LinkButton to="/import" tone="ghost" className="ml-auto min-h-6 py-1">
-              {t('library.importSpotify')}
+              {t('library.importPlaylist')}
             </LinkButton>
             <Button
               tone="secondary"

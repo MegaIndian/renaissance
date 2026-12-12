@@ -58,7 +58,7 @@
     "errorLogFromHub": "સેવા",
     "errorLogFromWeb": "પ્લેયર",
     "errorLogOwn": "આખા ઘરનો લોગ ફક્ત એડમિન પ્રોફાઇલ જુએ છે; આ બ્રાઉઝરનો પોતાનો બતાવીએ છીએ.",
-    "importSpotify": "Spotify માંથી ઇમ્પોર્ટ કરો",
-    "importSpotifyBody": "Exportify ની CSV ફાઇલમાંથી Spotify પ્લેલિસ્ટ અહીં લાવો."
+    "importPlaylist": "પ્લેલિસ્ટ ઇમ્પોર્ટ કરો",
+    "importPlaylistBody": "Spotify, Apple Music, YouTube Music કે CSV ફાઇલમાંથી પ્લેલિસ્ટ લાવો."
   }
 }

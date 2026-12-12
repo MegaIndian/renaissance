@@ -35,7 +35,7 @@
     "everythingOnServer": "સર્વર પરનું બધું",
     "genreTracks": "{{genre}} પ્રકારનાં ગીતો",
     "yearTracks": "{{year}} નાં ગીતો",
-    "importSpotify": "Spotify માંથી ઇમ્પોર્ટ કરો"
+    "importPlaylist": "પ્લેલિસ્ટ ઇમ્પોર્ટ કરો"
   },
   "playlist": {
     "empty": "હજી કોઈ પ્લેલિસ્ટ નથી",
