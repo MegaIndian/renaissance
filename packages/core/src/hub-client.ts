@@ -14,6 +14,7 @@ import {
   HubEvent,
   MusicRequest,
   TagsAnswer,
+  TagStatus,
 } from './hub';
 import type { ClientErrorReport, DiscoverHide, DiscoverInput } from './hub';
 import type { HubEvent as HubEventT, NewRequest } from './hub';
@@ -124,6 +125,8 @@ export function createHubClient(options: HubClientOptions) {
     hideSong: (input: DiscoverHide) => call(z.undefined(), 'POST', '/discover/hide', input),
     /** Mood and energy tags for every library song the hub has tagged so far. */
     tags: () => call(TagsAnswer, 'GET', '/tags'),
+    /** Admins: tagged and untagged counts and the model fill-in's last run. */
+    tagStatus: () => call(TagStatus, 'GET', '/tags/status'),
     /** Problems the player hit, kept on the hub's error log. */
     reportErrors: (report: ClientErrorReport) => call(z.undefined(), 'POST', '/log', report),
     /** The error log, newest first: the player's and the hub's own problems. */

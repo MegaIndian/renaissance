@@ -30,6 +30,12 @@
       "low": "low energy",
       "mid": "medium energy",
       "high": "high energy"
-    }
+    },
+    "thisSong": "This song",
+    "guessedField": "{{value}} (guessed)",
+    "guessedCount": "Tags guessed by the model: {{count}} songs",
+    "vocal": "vocals",
+    "instrumental": "instrumental",
+    "explicit": "explicit"
   }
 }

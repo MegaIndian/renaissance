@@ -2,6 +2,7 @@ import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { LogController } from 'fastify';
 import type { FastifyInstance } from 'fastify';
+import type { MusicRequest } from '@renaissance/core';
 
 import { jellyfinAuthenticator } from './auth/authenticator.js';
 import type { Authenticator } from './auth/authenticator.js';
@@ -13,6 +14,10 @@ import type { DiscoverService } from './discover/service.js';
 import { discoverRoutes } from './routes/discover.js';
 import { tagRoutes } from './routes/tags.js';
 import { tagService } from './tags/service.js';
+import { enrichJob } from './enrich/job.js';
+import { anthropicSource, recordedSource } from './enrich/source.js';
+import type { BatchSource } from './enrich/source.js';
+import { enrichStore } from './enrich/store.js';
 import { logRoutes } from './routes/log.js';
 import { previewRoutes } from './routes/preview.js';
 import { musicBrainzClient } from './catalogue/musicbrainz.js';
@@ -78,6 +83,10 @@ export interface BuildOptions {
   discoverTickMs?: number;
   /** How often the mood tagger looks for new songs; 0 turns it off (tests). */
   tagTickMs?: number;
+  /** Where the tag fill-in sends batches; default from config (recorded folder, key, or off). */
+  enrichSource?: BatchSource;
+  /** How long after a Ready the tag fill-in runs, so a burst of downloads goes in one batch. */
+  enrichArrivalMs?: number;
   /** Household rules for the ranking (F80); default: none. */
   rules?: RuleSource;
   /** The tie-break; default: the model when `config.modelPick`, else none. */
@@ -221,6 +230,8 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
           log,
         })
       : undefined);
+  /** Set once the tag fill-in exists, below; the pipeline calls it on every Ready. */
+  let onReady: (req: MusicRequest) => void = () => undefined;
   const pipeline = createPipeline({
     stores,
     bus,
@@ -240,6 +251,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     ...(config.lidarrFailedImportsDir
       ? { lidarrFailedImportsDir: config.lidarrFailedImportsDir }
       : {}),
+    onReady: (req) => onReady(req),
     log,
   });
   const health = createHealthState();
@@ -313,7 +325,29 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     cache: stores.cache,
     log,
   });
-  await tagRoutes(app, { authenticator, tags });
+  // The model fill-in (F77, ADR 0018): what the websites left untagged, through one Message Batch
+  // on Haiku per run. Off with no key; replays recorded answers when RENAISSANCE_ENRICH_RECORDED is set.
+  const enrichSource =
+    options.enrichSource ??
+    (config.enrich.recordedDir
+      ? recordedSource(config.enrich.recordedDir)
+      : config.anthropic.apiKey
+        ? anthropicSource({ apiKey: config.anthropic.apiKey })
+        : undefined);
+  const enrich = enrichJob({
+    library,
+    website: () => tags.answer(),
+    store: enrichStore(stores.db),
+    source: enrichSource,
+    model: config.anthropic.enrichmentModel,
+    caps: {
+      runUsd: config.enrich.runCapUsd,
+      monthUsd: config.enrich.monthCapUsd,
+      maxSongs: config.enrich.maxSongs,
+    },
+    log,
+  });
+  await tagRoutes(app, { authenticator, enrich });
   await eventRoutes(app, {
     authenticator,
     bus,
@@ -343,11 +377,24 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     });
   }
   let tagTimer: NodeJS.Timeout | undefined;
+  let arrivalTimer: NodeJS.Timeout | undefined;
+  // A song reached Ready: queue it for the fill-in, and run the websites then the model once the
+  // burst of downloads settles.
+  onReady = (req) => {
+    if (req.kind !== 'track') return;
+    enrich.queue({ title: req.title, artist: req.artist, recordingId: req.recordingId });
+    const wait = options.enrichArrivalMs ?? 15 * 60_000;
+    if (wait <= 0) return;
+    if (arrivalTimer) clearTimeout(arrivalTimer);
+    arrivalTimer = setTimeout(() => void tags.run().then(() => enrich.run()), wait);
+    arrivalTimer.unref();
+  };
   const tagTickMs = options.tagTickMs ?? 6 * 60 * 60_000;
   if ((options.startRunner ?? true) && tagTickMs > 0) {
     app.addHook('onReady', async () => {
-      void tags.run();
-      tagTimer = setInterval(() => void tags.run(), tagTickMs);
+      const both = () => void tags.run().then(() => enrich.run());
+      both();
+      tagTimer = setInterval(both, tagTickMs);
       tagTimer.unref();
     });
   }
@@ -355,6 +402,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     runner.stop();
     if (discoverTimer) clearInterval(discoverTimer);
     if (tagTimer) clearInterval(tagTimer);
+    if (arrivalTimer) clearTimeout(arrivalTimer);
     if (!options.stores) stores.close();
   });
   return app;

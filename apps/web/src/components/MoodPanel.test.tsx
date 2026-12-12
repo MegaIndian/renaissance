@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { setLanguage } from '../lib/i18n';
 import { libraryStore } from '../lib/library';
+import { updateSettings } from '../lib/settings';
 import { moodStore, moodTagsStore, resetMoodForTests, startMood } from '../lib/mood';
 import { signInFake, track } from '../test/fakes';
 import { renderApp } from '../test/render';
@@ -32,6 +33,7 @@ describe('MoodPanel', () => {
   afterEach(() => {
     resetMoodForTests();
     moodTagsStore.set({ tags: {}, done: 0, total: 0 });
+    updateSettings({ mode: 'simple' });
   });
 
   it('opens from Now Playing, sets the mood from the song, and offers mood, genre and era chips', async () => {
@@ -113,5 +115,51 @@ describe('MoodPanel', () => {
     await user.click(dialog.getByRole('button', { name: 'Play this mood' }));
     expect(player.snapshot.queue.items.every((t) => t.id.startsWith('f'))).toBe(true);
     expect(player.snapshot.queue.items.length).toBeGreaterThan(0);
+  });
+  it('advanced mode shows the song’s tags and marks the ones the model guessed', async () => {
+    setLanguage('en');
+    setViewport(1280);
+    const { player } = signInFake();
+    libraryStore.set((s) => ({ ...s, snapshot: { ...s.snapshot, tracks: songs } }));
+    resetMoodForTests();
+    startMood();
+    moodTagsStore.set({
+      tags: {
+        f0: {
+          moods: ['chill'],
+          energy: 0.2,
+          era: 2010,
+          language: 'fr',
+          vocal: 'vocal',
+          explicit: true,
+          guessed: ['era', 'language', 'vocal', 'explicit'],
+        },
+        f1: { moods: ['sad'], energy: null, guessed: ['moods'] },
+        f2: { moods: ['chill'], energy: 0.3 },
+      },
+      done: 8,
+      total: 8,
+    });
+    player.playTracks([songs[0]!], 0);
+    renderApp('/now-playing');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Mood' }));
+    let dialog = within(await screen.findByRole('dialog'));
+    // Simple mode: no per-song tags, no guess marks.
+    expect(dialog.queryByTestId('mood-song-tags')).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Close' }));
+
+    updateSettings({ mode: 'advanced' });
+    await user.click(await screen.findByRole('button', { name: 'Mood' }));
+    dialog = within(await screen.findByRole('dialog'));
+    const line = dialog.getByTestId('mood-song-tags');
+    // Website tags stand as they are; model guesses say so.
+    expect(line).toHaveTextContent('Chill · low energy · 10s (guessed)');
+    expect(line).toHaveTextContent('French (guessed)');
+    expect(line).toHaveTextContent('vocals (guessed) · explicit (guessed)');
+    expect(line).not.toHaveTextContent('Chill (guessed)');
+    expect(dialog.getByTestId('mood-guessed-count')).toHaveTextContent(
+      'Tags guessed by the model: 2 songs',
+    );
   });
 });

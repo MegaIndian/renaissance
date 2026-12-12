@@ -1,9 +1,10 @@
 import { MOOD_WORDS } from '@renaissance/core';
-import type { MoodChips } from '@renaissance/core';
+import type { MoodChips, SongTags, TagField } from '@renaissance/core';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { libraryStore } from '../lib/library';
+import { useMode } from '../lib/mode';
 import {
   moodFromSong,
   moodOptions,
@@ -47,6 +48,13 @@ export function MoodPanel({ onClose }: { onClose: () => void }) {
       for (const m of t.moods) count.set(m, (count.get(m) ?? 0) + 1);
     return MOOD_WORDS.filter((m) => (count.get(m) ?? 0) >= 3);
   }, [tagState]);
+  const advanced = useMode() === 'advanced';
+  // Advanced mode: how many songs carry a model guess (ADR 0018).
+  const guessedSongs = useMemo(
+    () => Object.values(tagState.tags).filter((t) => t.guessed?.length).length,
+    [tagState],
+  );
+  const songTags = track ? tagState.tags[track.id] : undefined;
   const chips = mood.session.chips;
   const chosenMoods = chips.moods ?? [];
   const decadeLabel = (d: number) => t('mood.decade', { decade: String(d).slice(-2) });
@@ -131,6 +139,12 @@ export function MoodPanel({ onClose }: { onClose: () => void }) {
             ))}
           </ChipGroup>
         ) : null}
+        {advanced && songTags ? <SongTagLine tags={songTags} /> : null}
+        {advanced && guessedSongs > 0 ? (
+          <p className="text-caption text-muted-foreground" data-testid="mood-guessed-count">
+            {t('mood.guessedCount', { count: guessedSongs })}
+          </p>
+        ) : null}
         {tagState.total > 0 && tagState.done < tagState.total ? (
           <p className="text-caption text-muted-foreground">
             {t('mood.tagging', { done: tagState.done, total: tagState.total })}
@@ -172,6 +186,48 @@ export function MoodPanel({ onClose }: { onClose: () => void }) {
         </Button>
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * Advanced mode: the song on now, as tagged. A field the model guessed rather than read from the
+ * websites says so.
+ */
+function SongTagLine({ tags }: { tags: SongTags }) {
+  const { t, i18n } = useTranslation();
+  const mark = (field: TagField, value: string) =>
+    tags.guessed?.includes(field) ? t('mood.guessedField', { value }) : value;
+  let language = tags.language;
+  if (language) {
+    try {
+      language =
+        new Intl.DisplayNames([i18n.language], { type: 'language' }).of(language) ?? language;
+    } catch {
+      // An unknown code stays as it came.
+    }
+  }
+  const parts = [
+    tags.moods.length ? mark('moods', tags.moods.map((m) => t(`mood.word.${m}`)).join(', ')) : '',
+    tags.energy !== null
+      ? mark(
+          'energy',
+          t(`mood.energy.${tags.energy < 0.4 ? 'low' : tags.energy > 0.62 ? 'high' : 'mid'}`),
+        )
+      : '',
+    tags.era !== undefined
+      ? mark('era', t('mood.decade', { decade: String(tags.era).slice(-2) }))
+      : '',
+    language ? mark('language', language) : '',
+    tags.vocal
+      ? mark('vocal', tags.vocal === 'instrumental' ? t('mood.instrumental') : t('mood.vocal'))
+      : '',
+    tags.explicit ? mark('explicit', t('mood.explicit')) : '',
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return (
+    <p className="text-caption text-muted-foreground" data-testid="mood-song-tags">
+      {t('mood.thisSong')}: {parts.join(' · ')}
+    </p>
   );
 }
 

@@ -16,6 +16,7 @@ import { Button } from '../components/Button';
 import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
+import { TagStatus } from '../components/TagStatus';
 import { focusRing } from '../components/focus';
 
 declare const __APP_VERSION__: string;
@@ -229,6 +230,7 @@ export function Settings() {
             </Button>
             <SyncStatus />
           </div>
+          <TagStatus />
         </Section>
       ) : null}
 

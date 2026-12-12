@@ -57,6 +57,20 @@
     "errorLogFailed": "The request service could not be reached; showing this browser's own.",
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
-    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own."
+    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own.",
+    "tags": "Song tags",
+    "tagsCounts": "{{website}} from websites · {{guessed}} guessed by the model · {{untagged}} untagged, of {{total}} songs",
+    "tagsOff": "Model tagging is off: the service has no Anthropic key.",
+    "tagsRecorded": "Model tagging replays recorded answers (test mode).",
+    "tagsLive": "Model tagging sends new songs to Claude Haiku in one batch per run.",
+    "tagsNoRun": "The model has not run yet.",
+    "tagsEnded": "Last model run {{when}}: {{stored}} of {{sent}} songs tagged, {{malformed}} unreadable, {{failed}} failed, {{missing}} without an answer.",
+    "tagsSubmitted": "Model run {{when}}: {{sent}} songs sent, waiting for the answers.",
+    "tagsCapped": "Last model run {{when}}: nothing sent, the spending limit is reached.",
+    "tagsNothing": "Last model run {{when}}: every song already has tags.",
+    "tagsFailed": "Last model run {{when}} failed; the next run tries again.",
+    "tagsSpend": "This month: ${{spent}} of ${{cap}}",
+    "tagsQueued": "New songs waiting: {{count}}",
+    "tagsRunning": "Running now"
   }
 }

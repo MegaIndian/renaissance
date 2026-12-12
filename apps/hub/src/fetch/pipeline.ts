@@ -56,6 +56,8 @@ export class PipelineError extends Error {
 
 export interface PipelineDeps {
   stores: Stores;
+  /** Told of every Ready (the tag fill-in queues the new song, ADR 0018). */
+  onReady?: (req: MusicRequest) => void;
   /** Where a Ready item is filed for the asker and the watchers (F86 seam; default: not stored). */
   collection?: CollectionSink;
   /** The asker's household rules for the ranking (F80 seam; default: none). */
@@ -314,6 +316,7 @@ export function createPipeline(deps: PipelineDeps) {
       bus.publish(who, { type: 'request', request: next });
       if (next.status === 'ready') bus.publish(who, { type: 'ready', request: next });
     }
+    if (next.status === 'ready') deps.onReady?.(next);
     return next;
   }
 

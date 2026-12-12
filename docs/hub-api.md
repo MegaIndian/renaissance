@@ -435,6 +435,26 @@ when MusicBrainz then answered 503 past the retries or not at all, the rows the 
 `busy`. It goes to the profile that typed them alone; the app shows it when the box still holds those
 words.
 
+## Song tags (F77)
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8787/tags
+# {"tags":{"<jellyfin id>":{"moods":["chill"],"energy":0.3,"era":1990,"language":"en",
+#   "vocal":"vocal","explicit":false,"guessed":["era","language","vocal","explicit"]}},"done":340,"total":350}
+curl -H "Authorization: Bearer $ADMIN_TOKEN" http://localhost:8787/tags/status
+# {"mode":"recorded","total":350,"website":290,"guessed":120,"untagged":12,"queued":0,"running":false,
+#  "monthCostUsd":0.04,"monthCapUsd":1,"lastRun":{"at":"...","outcome":"ended","sent":120,"stored":117,
+#  "malformed":2,"failed":1,"missing":0,"costUsd":0.015}}
+```
+
+Mood and energy come from MusicBrainz and Deezer first. The model fill-in (ADR 0018) asks Claude
+Haiku, in one Message Batch per run, for every song without a guess yet: moods, energy, era, language,
+vocal or instrumental, explicit. A guess only fills a field the websites left empty and is listed in
+`guessed`. `/tags/status` is for admin profiles (403 otherwise). `mode` is `off` with no
+`ANTHROPIC_API_KEY` (nothing is sent), `recorded` when `RENAISSANCE_ENRICH_RECORDED` names a folder of
+batch-result `*.jsonl` files to replay, `live` otherwise. A run starts after the six-hourly website
+pass and 15 minutes after a song reaches Ready.
+
 ## Rate limit
 
 Every route but `/health` is limited per client address: `RENAISSANCE_HUB_RATE_LIMIT` requests a
@@ -521,9 +541,13 @@ the TrueNAS layout). Nothing is read from a file except `.env` through Node's ow
 | `RENAISSANCE_LIDARR_FAILED_IMPORTS_DIR` | `<downloads>/failed_imports` | Where soularr parks refused files, as Lidarr sees it; the album poll lists this folder, once per tick |
 | `RENAISSANCE_CONTACT`                   | repo URL                     | MusicBrainz `User-Agent` contact                                                                      |
 | `JELLYFIN_URL`, `JELLYFIN_API_KEY`      |                              | Token checks (`/Users/Me`), library lookups, `Library/Refresh`                                        |
-| `ANTHROPIC_API_KEY`                     |                              | Optional; only the tie pick uses it in F61                                                            |
+| `ANTHROPIC_API_KEY`                     |                              | Optional; the tie pick and the song-tag fill-in use it                                                |
 | `ANTHROPIC_INTENT_MODEL`                | `claude-opus-5-5`            | The model the tie pick (and later the intent engine) calls                                            |
-| `ANTHROPIC_ENRICHMENT_MODEL`            | `claude-haiku-5-5`           | Phase 4 enrichment batches                                                                            |
+| `ANTHROPIC_ENRICHMENT_MODEL`            | `claude-haiku-5-5`           | The song-tag fill-in's Message Batches (ADR 0018)                                                     |
+| `RENAISSANCE_ENRICH_RECORDED`           |                              | A folder of recorded batch results the tag fill-in replays instead of calling Anthropic               |
+| `RENAISSANCE_ENRICH_RUN_CAP_USD`        | `0.25`                       | The most one tag fill-in run may cost, priced before sending                                          |
+| `RENAISSANCE_ENRICH_MONTH_CAP_USD`      | `1`                          | The most the tag fill-in may spend in a calendar month                                                |
+| `RENAISSANCE_ENRICH_MAX_SONGS`          | `1000`                       | Songs per batch at most                                                                               |
 | `LIDARR_URL`, `LIDARR_API_KEY`          |                              | Artists, albums, `ManualImport`, `RefreshArtist`                                                      |
 | `LIDARR_ROOT_FOLDER`                    | Lidarr's first               | Root folder for new artists                                                                           |
 | `SLSKD_URL`, `SLSKD_API_KEY`            |                              | Soulseek search and downloads                                                                         |

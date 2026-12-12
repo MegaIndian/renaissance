@@ -22,6 +22,8 @@ export interface JellyfinItem {
   ProviderIds?: Record<string, string>;
   ImageTags?: Record<string, string>;
   Path?: string;
+  /** Jellyfin sends the year with every item. */
+  ProductionYear?: number;
 }
 
 /** Whether anyone in the house has made a song theirs (Discover's clean-up keeps it if so). */
@@ -151,6 +153,20 @@ export function jellyfinLibrary(options: {
         if (page.length < ALL_TRACKS_PAGE || out.length >= (body?.TotalRecordCount ?? 0))
           return out;
       }
+    },
+    /**
+     * The song's lyrics as plain text, for the model tag fill-in (ADR 0018); undefined when the
+     * server has none (Jellyfin answers 404).
+     */
+    async lyrics(itemId: string): Promise<string | undefined> {
+      const body = await adminGet<{ Lyrics?: { Text?: string }[] }>(
+        `/Audio/${encodeURIComponent(itemId)}/Lyrics`,
+      ).catch(() => undefined);
+      const text = (body?.Lyrics ?? [])
+        .map((l) => l.Text ?? '')
+        .join('\n')
+        .trim();
+      return text || undefined;
     },
     /**
      * Has anyone in the house played or favourited this song, or put it in a playlist? Every user

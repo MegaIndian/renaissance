@@ -75,6 +75,16 @@ const schema = z.object({
   ANTHROPIC_API_KEY: secret,
   ANTHROPIC_INTENT_MODEL: z.string().trim().min(1).default('claude-opus-5-5'),
   ANTHROPIC_ENRICHMENT_MODEL: z.string().trim().min(1).default('claude-haiku-5-5'),
+  /**
+   * A folder of recorded Message Batches results (`*.jsonl`) the tag fill-in replays instead of
+   * calling Anthropic (tests, demos; ADR 0018). Wins over `ANTHROPIC_API_KEY` for the fill-in.
+   */
+  RENAISSANCE_ENRICH_RECORDED: optionalText,
+  /** The tag fill-in's caps in US dollars: one run, and one calendar month. */
+  RENAISSANCE_ENRICH_RUN_CAP_USD: z.coerce.number().min(0).default(0.25),
+  RENAISSANCE_ENRICH_MONTH_CAP_USD: z.coerce.number().min(0).default(1),
+  /** Songs per batch at most. */
+  RENAISSANCE_ENRICH_MAX_SONGS: z.coerce.number().int().min(0).default(1000),
   LIDARR_URL: optionalUrl,
   LIDARR_API_KEY: secret,
   SLSKD_URL: optionalUrl,
@@ -107,6 +117,13 @@ export interface HubConfig {
   contact: string | undefined;
   jellyfin: { url: string | undefined; apiKey: string | undefined };
   anthropic: { apiKey: string | undefined; intentModel: string; enrichmentModel: string };
+  /** The tag fill-in (ADR 0018): recorded answers folder and caps. */
+  enrich: {
+    recordedDir: string | undefined;
+    runCapUsd: number;
+    monthCapUsd: number;
+    maxSongs: number;
+  };
   lidarr: { url: string | undefined; apiKey: string | undefined; rootFolder: string | undefined };
   slskd: { url: string | undefined; apiKey: string | undefined };
   navidrome: { url: string | undefined; user: string | undefined; password: string | undefined };
@@ -151,6 +168,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       intentModel: e.ANTHROPIC_INTENT_MODEL,
       enrichmentModel: e.ANTHROPIC_ENRICHMENT_MODEL,
     },
+    enrich: {
+      recordedDir: e.RENAISSANCE_ENRICH_RECORDED,
+      runCapUsd: e.RENAISSANCE_ENRICH_RUN_CAP_USD,
+      monthCapUsd: e.RENAISSANCE_ENRICH_MONTH_CAP_USD,
+      maxSongs: e.RENAISSANCE_ENRICH_MAX_SONGS,
+    },
     lidarr: { url: e.LIDARR_URL, apiKey: e.LIDARR_API_KEY, rootFolder: e.LIDARR_ROOT_FOLDER },
     slskd: { url: e.SLSKD_URL, apiKey: e.SLSKD_API_KEY },
     navidrome: { url: e.NAVIDROME_URL, user: e.NAVIDROME_USER, password: e.NAVIDROME_PASSWORD },
@@ -174,6 +197,11 @@ export function describe(config: HubConfig): Record<string, string | number | bo
     anthropic: config.anthropic.apiKey !== undefined,
     intentModel: config.anthropic.intentModel,
     enrichmentModel: config.anthropic.enrichmentModel,
+    enrichment: config.enrich.recordedDir
+      ? 'recorded'
+      : config.anthropic.apiKey !== undefined
+        ? 'live'
+        : 'off',
     lidarr: config.lidarr.url !== undefined && config.lidarr.apiKey !== undefined,
     slskd: config.slskd.url !== undefined && config.slskd.apiKey !== undefined,
     navidrome:

@@ -157,7 +157,9 @@ describe('helpers', () => {
 describe('pipeline: a single', () => {
   it('finds, downloads, maps and imports with albumReleaseId and disableReleaseSwitching, then scans and fills the collection', async () => {
     let clock = 1_000_000;
+    const readied: string[] = [];
     const t = setup({
+      onReady: (r) => readied.push(r.title),
       transfers: {
         [FLAC]: [
           { state: 'InProgress', bytesTransferred: 15_000_000 },
@@ -175,6 +177,8 @@ describe('pipeline: a single', () => {
     );
     const result = await t.pipeline.run(req.id);
     expect(result?.status).toBe('ready');
+    // The tag fill-in hears of the new song (ADR 0018).
+    expect(readied).toEqual(['Fireman']);
     expect(result?.recordingId).toBe(ids.recording);
     expect(result?.releaseGroupId).toBe(ids.releaseGroup);
     expect(result?.duration).toBe(183);
