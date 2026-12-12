@@ -135,6 +135,13 @@ describe('watch protocol: when to send', () => {
     expect(shouldSendWatchState(base, later(10, { position: 5 }))).toBe(true);
   });
 
+  it('while buffering, the clock stands still, and the end of buffering is sent', () => {
+    const loading = toWatchState(snapshot({ status: 'loading' }), options);
+    expect(loading).toMatchObject({ playing: true, buffering: true });
+    expect(shouldSendWatchState(loading, { ...loading, at: loading.at + 10_000 })).toBe(false);
+    expect(shouldSendWatchState(loading, { ...loading, buffering: false })).toBe(true);
+  });
+
   it('while paused, the position should stand still', () => {
     const paused = { ...base, playing: false };
     expect(shouldSendWatchState(paused, { ...paused, at: paused.at + 10_000 })).toBe(false);
@@ -188,8 +195,24 @@ describe('the watch target', () => {
   it("uses the dark theme's primary as its accent", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const config = require('../../targets/watch/expo-target.config.js') as {
-      colors: { $accent: string };
+      colors: { $accent: string; danger: string };
     };
     expect(config.colors.$accent).toBe(colors.dark.primary);
+    expect(config.colors.danger).toBe(colors.dark.danger);
+  });
+
+  it('has every watch string in English and Gujarati', () => {
+    const keys = (language: string) =>
+      readFileSync(
+        join(__dirname, `../../targets/watch/${language}.lproj/Localizable.strings`),
+        'utf8',
+      )
+        .split('\n')
+        .map((line) => /^"([^"]+)"\s*=\s*"(.*)";$/.exec(line.trim()))
+        .filter((match): match is RegExpExecArray => !!match && match[2] !== '')
+        .map((match) => match[1])
+        .sort();
+    expect(keys('en').length).toBeGreaterThan(10);
+    expect(keys('gu')).toEqual(keys('en'));
   });
 });

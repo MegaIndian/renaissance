@@ -120,6 +120,26 @@ describe('the watch bridge', () => {
     expect(watch.last().liked).toBe(false);
   });
 
+  it('keeps the heart for a song the library does not hold, and puts it back on a refusal', async () => {
+    let refuse = false;
+    const set = jest.fn(() => (refuse ? Promise.reject(new Error('offline')) : Promise.resolve()));
+    signIn({ favorites: { set } } as never);
+    const watch = fakeWatch();
+    stop = startWatchBridge(watch.module);
+    getPlayer().playTracks(songs, 0);
+    await act(async () => {
+      watch.press({ v: 1, command: 'like', trackId: '1', value: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(watch.last().liked).toBe(true);
+    refuse = true;
+    await act(async () => {
+      watch.press({ v: 1, command: 'like', trackId: '1', value: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(watch.last().liked).toBe(true);
+  });
+
   it('answers a stale or unreadable press with the state as it is now', () => {
     const watch = fakeWatch();
     stop = startWatchBridge(watch.module);

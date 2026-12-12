@@ -11,7 +11,8 @@ module.exports = {
   bundleIdentifier: '.watchkitapp',
   deploymentTarget: '10.0',
   icon: '../../assets/images/icon.png',
-  // The dark theme's primary from packages/design (the watch is always dark); a test keeps them equal.
-  colors: { $accent: '#2f6fe0' },
+  // The dark theme's primary and danger from packages/design (the watch is always dark). The config
+  // runs in plain Node at prebuild and cannot load the TypeScript tokens; a test keeps them equal.
+  colors: { $accent: '#2f6fe0', danger: '#f87171' },
   frameworks: ['SwiftUI', 'WatchConnectivity'],
 };

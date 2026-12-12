@@ -44,6 +44,8 @@ struct NowPlaying: Equatable {
   var duration: Double
   var at: Date
   var playing: Bool
+  /** Playing, but the phone is waiting for audio: the clock stands still. */
+  var buffering: Bool
   var volume: Double
   var liked: Bool
   var hasPrevious: Bool
@@ -60,6 +62,7 @@ struct NowPlaying: Equatable {
     duration = Self.number(message["duration"])
     at = Date(timeIntervalSince1970: Self.number(message["at"]) / 1000)
     playing = message["playing"] as? Bool ?? false
+    buffering = message["buffering"] as? Bool ?? false
     volume = min(1, max(0, Self.number(message["volume"], default: 1)))
     liked = message["liked"] as? Bool ?? false
     hasPrevious = message["hasPrevious"] as? Bool ?? false
@@ -75,7 +78,7 @@ struct NowPlaying: Equatable {
 
   /** Where the song is at `date`: counted on from the phone's reading while it plays. */
   func position(at date: Date) -> Double {
-    guard playing else { return position }
+    guard playing, !buffering else { return position }
     let moved = position + max(0, date.timeIntervalSince(at))
     return duration > 0 ? min(duration, moved) : moved
   }
@@ -112,7 +115,7 @@ final class RemoteModel: ObservableObject {
 
   private let channel: PhoneChannel
   private let now: () -> Date
-  private let schedule: (TimeInterval, @escaping () -> Void) -> Void
+  private let schedule: (TimeInterval, @escaping @MainActor () -> Void) -> Void
   private var lastVolumeSent = Date.distantPast
   private var pendingVolume: Double?
   private var flushScheduled = false
@@ -121,8 +124,11 @@ final class RemoteModel: ObservableObject {
   init(
     channel: PhoneChannel,
     now: @escaping () -> Date = Date.init,
-    schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
-      DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    schedule: @escaping (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, work in
+      Task { @MainActor in
+        try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+        work()
+      }
     }
   ) {
     self.channel = channel
@@ -163,6 +169,7 @@ final class RemoteModel: ObservableObject {
     current.position = current.position(at: date)
     current.at = date
     current.playing.toggle()
+    current.buffering = false
     nowPlaying = current
   }
 

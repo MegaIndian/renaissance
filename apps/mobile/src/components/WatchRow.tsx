@@ -14,16 +14,20 @@ export function WatchRow() {
   const status = useWatchStatus();
   if (!status.supported || !status.paired) return null;
   const message = !status.installed
-    ? t('watch.notInstalled')
+    ? t('settings.watchNotInstalled')
     : status.reachable
-      ? t('watch.connected')
-      : t('watch.notOpen');
+      ? t('settings.watchConnected')
+      : t('settings.watchNotOpen');
   return (
-    <View testID="watch-row" accessible accessibilityLabel={`${t('watch.title')}. ${message}`}>
+    <View
+      testID="watch-row"
+      accessible
+      accessibilityLabel={`${t('settings.watchTitle')}. ${message}`}
+    >
       <Text
         style={{ color: colors.foreground, fontSize: type.label.size * scale, fontWeight: '500' }}
       >
-        {t('watch.title')}
+        {t('settings.watchTitle')}
       </Text>
       <Text style={{ color: colors.mutedForeground, fontSize: type.caption.size * scale }}>
         {message}

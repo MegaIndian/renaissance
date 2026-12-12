@@ -27,7 +27,7 @@ private func fixtures() throws -> [String: Any] {
 @MainActor
 final class RemoteModelTests: XCTestCase {
   private var clock = Date(timeIntervalSince1970: 1_765_500_000)
-  private var scheduled: [() -> Void] = []
+  private var scheduled: [@MainActor () -> Void] = []
   private var channel = RecordingChannel()
 
   private func makeModel() -> RemoteModel {
@@ -97,6 +97,16 @@ final class RemoteModelTests: XCTestCase {
     XCTAssertEqual(song.progress(at: song.at.addingTimeInterval(70)), 0.5, accuracy: 0.001)
     XCTAssertEqual(song.position(at: song.at.addingTimeInterval(1000)), 200)
     XCTAssertEqual(song.position(at: song.at.addingTimeInterval(-5)), 30)
+  }
+
+  func testBufferingHoldsTheClock() throws {
+    let model = makeModel()
+    var message = try state()
+    message["buffering"] = true
+    model.receive(message)
+    let song = try XCTUnwrap(model.nowPlaying)
+    XCTAssertTrue(song.playing)
+    XCTAssertEqual(song.position(at: song.at.addingTimeInterval(10)), 30)
   }
 
   func testPlayPauseSendsTheExplicitCommandAndFreezesTheClock() throws {

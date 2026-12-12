@@ -35,14 +35,16 @@ export function startWatchBridge(
   let last: WatchState | null = null;
 
   // The library's heart is the truth (a like on another device arrives there); the queue's copy of a
-  // song can be older. The id index is rebuilt only when the library's track list changes.
+  // song can be older. The id index is rebuilt only when the library's track list changes. A song
+  // the library does not hold (not loaded yet, queued from elsewhere) keeps what the watch last set.
   let index: { tracks: readonly Track[]; liked: Map<string, boolean> } | null = null;
+  const outsideLibrary = new Map<string, boolean>();
   const liked = (track: Track): boolean => {
     const { tracks } = libraryStore.get().snapshot;
     if (index?.tracks !== tracks) {
       index = { tracks, liked: new Map(tracks.map((x) => [x.id, x.isFavorite])) };
     }
-    return index.liked.get(track.id) ?? track.isFavorite;
+    return index.liked.get(track.id) ?? outsideLibrary.get(track.id) ?? track.isFavorite;
   };
 
   const send = (force = false) => {
@@ -68,8 +70,15 @@ export function startWatchBridge(
       const { queue } = player.snapshot;
       return queue.items[queue.index]?.id ?? null;
     },
-    // A failure rolls the library back, and the library's change sends the watch the old heart.
-    setLiked: (trackId, value) => void setFavorite('track', trackId, value),
+    // The heart changes at once; the server's answer (a failure puts it back) is sent when it comes.
+    setLiked: (trackId, value) => {
+      outsideLibrary.set(trackId, value);
+      send();
+      void setFavorite('track', trackId, value).then((ok) => {
+        if (!ok) outsideLibrary.set(trackId, !value);
+        send(true);
+      });
+    },
   };
 
   const unsubscribePlayer = player.subscribe(() => send());

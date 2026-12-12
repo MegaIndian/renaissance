@@ -22,6 +22,8 @@ export interface WatchState {
   /** Milliseconds since 1970 when `position` was read; the watch counts on from there while playing. */
   at: number;
   playing: boolean;
+  /** Playing but waiting for audio: the watch shows Pause and does not count the position on. */
+  buffering: boolean;
   /** The player's own volume, 0 to 1 (not the phone's system volume, which an app cannot set). */
   volume: number;
   liked: boolean;
@@ -87,6 +89,7 @@ export function toWatchState(
     duration: track ? snapshot.duration || track.duration || 0 : 0,
     at: options.now,
     playing,
+    buffering: playing && snapshot.status === 'loading',
     volume: snapshot.volume,
     liked: track ? options.liked(track) : false,
     hasPrevious: !!track,
@@ -110,6 +113,7 @@ export function shouldSendWatchState(previous: WatchState | null, next: WatchSta
     previous.title !== next.title ||
     previous.artist !== next.artist ||
     previous.playing !== next.playing ||
+    previous.buffering !== next.buffering ||
     previous.liked !== next.liked ||
     previous.hasNext !== next.hasNext ||
     previous.hasPrevious !== next.hasPrevious ||
@@ -119,7 +123,8 @@ export function shouldSendWatchState(previous: WatchState | null, next: WatchSta
   ) {
     return true;
   }
-  const elapsed = previous.playing ? (next.at - previous.at) / 1000 : 0;
+  const moving = previous.playing && !previous.buffering;
+  const elapsed = moving ? (next.at - previous.at) / 1000 : 0;
   const expected = previous.position + elapsed;
   return Math.abs(next.position - expected) > DRIFT_SECONDS;
 }

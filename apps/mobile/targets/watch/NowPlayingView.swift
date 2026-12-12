@@ -110,7 +110,7 @@ struct NowPlayingView: View {
       if model.phoneDidNotAnswer {
         Text("watch.noAnswer")
           .font(.footnote)
-          .foregroundStyle(.orange)
+          .foregroundStyle(Color("danger"))
           .multilineTextAlignment(.center)
       }
     }

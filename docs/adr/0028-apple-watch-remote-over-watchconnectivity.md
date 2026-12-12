@@ -23,9 +23,12 @@ itself is a later feature (Q65). The app has no native folders in git (ADR 0014)
    it: one `WCSession` for the app, `setState` from JavaScript, `onCommand` and `onStatus` back. The
    latest state goes out as the application context (a watch app opened later reads it at once) and
    as a message while the watch app is open. The watch asks for the state when it opens; the native
-   side answers that from its last copy without waking JavaScript.
+   side answers that from its last copy without waking JavaScript. The session starts at launch
+   (an app delegate subscriber), before JavaScript runs, and presses that arrive before the bridge
+   listens are kept (up to eight, for 30 seconds) and handed over when it does.
 3. **JavaScript owns the protocol** (`src/lib/watch-protocol.ts`), versioned (`v: 1`). The phone sends
-   one state: song id, title, artist, position with the time it was read, length, playing, player
+   one state: song id, title, artist, position with the time it was read, length, playing, buffering
+   (playing but waiting for audio: the watch shows Pause and does not count on), player
    volume, liked, whether there is a previous and a next song, and an artwork URL. The watch counts
    the position on by itself, so a state that only moved the clock is not sent; a seek, a new song or
    any other change is. The watch sends `play`, `pause`, `next`, `previous`, `volume` with a value and
@@ -40,9 +43,15 @@ itself is a later feature (Q65). The app has no native folders in git (ADR 0014)
    not move the crown back.
 6. **The heart uses the phone's favourite path** (`setFavorite` in `lib/actions.ts`, the same one the
    screens' hearts use): the library changes at once, Jellyfin is told, a failure rolls it back, and
-   the library's change sends the watch the heart as it now stands. No toast: the person is on the
-   watch.
-7. **The watch's view model has no WatchKit or WatchConnectivity in it** (`targets/watch/Model`), so a
+   the watch gets the heart as it then stands. A song the library does not hold keeps the heart the
+   watch set, or the old one after a refusal. No toast: the person is on the watch.
+7. **The watch's words are its own `Localizable.strings`** (`targets/watch/en.lproj`, `gu.lproj`),
+   an exception to the rule that strings live in core's catalogs: a watchOS app reads its bundle's
+   string tables, not the JSON catalogs, and it holds no JavaScript. A Jest test fails when the two
+   languages do not have the same keys. The phone's Settings line is in core's `settings` namespace.
+   The watch's two colours (accent, danger) are the dark theme's tokens, written into the target
+   config because it runs in plain Node at prebuild; a test keeps them equal to `packages/design`.
+8. **The watch's view model has no WatchKit or WatchConnectivity in it** (`targets/watch/Model`), so a
    Swift package in `watch-tests` links that folder and runs its XCTest cases on the Mac with
    `swift test`.
 

@@ -58,6 +58,10 @@
     "errorLogFailed": "The request service could not be reached; showing this browser's own.",
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
-    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own."
+    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own.",
+    "watchTitle": "Apple Watch",
+    "watchConnected": "Connected. The watch shows what is playing and controls it.",
+    "watchNotOpen": "Paired. Open Renaissance on the watch to control the music from it.",
+    "watchNotInstalled": "Paired. Install Renaissance on the watch from the Watch app on this iPhone."
   }
 }

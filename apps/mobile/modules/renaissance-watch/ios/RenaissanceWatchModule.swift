@@ -14,11 +14,11 @@ public class RenaissanceWatchModule: Module {
 
     Events("onCommand", "onStatus")
 
-    OnCreate {
-      WatchLink.shared.onCommand = { [weak self] message in
+    OnCreate { [weak self] in
+      WatchLink.shared.onCommand = { message in
         self?.sendEvent("onCommand", message)
       }
-      WatchLink.shared.onStatus = { [weak self] status in
+      WatchLink.shared.onStatus = { status in
         self?.sendEvent("onStatus", status)
       }
       WatchLink.shared.activate()
@@ -29,6 +29,15 @@ public class RenaissanceWatchModule: Module {
       WatchLink.shared.onStatus = nil
     }
 
+    // Presses that came before JavaScript listened (a press that woke the app) are handed over now.
+    OnStartObserving {
+      WatchLink.shared.setListening(true)
+    }
+
+    OnStopObserving {
+      WatchLink.shared.setListening(false)
+    }
+
     Function("setState") { (state: [String: Any]) in
       WatchLink.shared.setState(state)
     }
@@ -36,6 +45,20 @@ public class RenaissanceWatchModule: Module {
     Function("status") { () -> [String: Bool] in
       WatchLink.shared.status()
     }
+  }
+}
+
+/**
+ * Starts the WatchConnectivity session at launch, before JavaScript runs, so a press that wakes the
+ * app in the background is received and kept for the bridge (`WatchLink.setListening`).
+ */
+public class RenaissanceWatchAppDelegate: ExpoAppDelegateSubscriber {
+  public func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+  ) -> Bool {
+    WatchLink.shared.activate()
+    return true
   }
 }
 
@@ -50,6 +73,9 @@ final class WatchLink: NSObject, WCSessionDelegate {
 
   /** The size the watch shows the artwork at, in pixels; a 120 px JPEG is a few kilobytes. */
   private static let artworkSide: CGFloat = 120
+  /** Presses kept for JavaScript while it starts; older ones are dropped, the person has moved on. */
+  private static let pendingLimit = 8
+  private static let pendingLifetime: TimeInterval = 30
 
   var onCommand: (([String: Any]) -> Void)?
   var onStatus: (([String: Bool]) -> Void)?
@@ -59,6 +85,8 @@ final class WatchLink: NSObject, WCSessionDelegate {
   private var artworkUrl: String?
   private var artwork: Data?
   private var lastPayload: NSDictionary?
+  private var listening = false
+  private var pending: [(received: Date, message: [String: Any])] = []
 
   private var session: WCSession? {
     WCSession.isSupported() ? WCSession.default : nil
@@ -128,7 +156,12 @@ final class WatchLink: NSObject, WCSessionDelegate {
   private func fetchArtwork(_ url: String) {
     guard let target = URL(string: url) else { return }
     URLSession.shared.dataTask(with: target) { [weak self] data, _, _ in
-      guard let self, let data, let image = UIImage(data: data) else { return }
+      guard let self else { return }
+      guard let data, let image = UIImage(data: data) else {
+        // Forget the URL so the next state for the same song tries again.
+        self.queue.async { if self.artworkUrl == url { self.artworkUrl = nil } }
+        return
+      }
       let side = WatchLink.artworkSide
       let format = UIGraphicsImageRendererFormat()
       format.scale = 1
@@ -195,6 +228,25 @@ final class WatchLink: NSObject, WCSessionDelegate {
   }
 
   private func receive(_ message: [String: Any]) {
-    DispatchQueue.main.async { self.onCommand?(message) }
+    queue.async {
+      guard self.listening else {
+        self.pending.append((Date(), message))
+        if self.pending.count > WatchLink.pendingLimit { self.pending.removeFirst() }
+        return
+      }
+      DispatchQueue.main.async { self.onCommand?(message) }
+    }
+  }
+
+  func setListening(_ value: Bool) {
+    queue.async {
+      self.listening = value
+      guard value else { return }
+      let fresh = self.pending.filter { -$0.received.timeIntervalSinceNow < WatchLink.pendingLifetime }
+      self.pending = []
+      for item in fresh {
+        DispatchQueue.main.async { self.onCommand?(item.message) }
+      }
+    }
   }
 }
