@@ -42,7 +42,8 @@ export const sessionStore = createStore<SessionState>({
   reason: null,
 });
 
-function deviceId(): string {
+/** This browser's Jellyfin device id: the session list leaves this app out by it (F57). */
+export function deviceId(): string {
   try {
     const stored = localStorage.getItem(DEVICE_KEY);
     if (stored) return stored;

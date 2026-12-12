@@ -68,6 +68,19 @@ describe('Menu placement', () => {
     expect(screen.getAllByRole('menuitem')).toHaveLength(6);
   });
 
+  it('a menu placed above opens above even with room below (the player bar)', async () => {
+    setLanguage('en');
+    window.innerHeight = 844;
+    layout(100);
+    renderWithI18n(
+      <main>
+        <Menu label="Play on" items={items} placement="above" />
+      </main>,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Play on' }));
+    expect(screen.getByRole('menu')).toHaveAttribute('data-placement', 'above');
+  });
+
   it('opens below when there is room, and again below after a flip once it is reopened with room', async () => {
     setLanguage('en');
     window.innerHeight = 844;
