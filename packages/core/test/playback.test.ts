@@ -83,8 +83,15 @@ function setup(options: { reports?: PlaybackReport[]; network?: 'wifi' | 'cellul
   const reports = options.reports ?? [];
   let now = 0;
   const adapter = {
-    streamUrl: (_s: unknown, t: Track, quality: StreamQuality, ps?: string) =>
-      `http://h/Audio/${t.id}/universal?q=${quality === 'original' ? 'o' : quality.maxBitrate}&ps=${ps ?? ''}`,
+    streamUrl: (
+      _s: unknown,
+      t: Track,
+      quality: StreamQuality,
+      ps?: string,
+      _direct?: boolean,
+      options?: { remote?: boolean },
+    ) =>
+      `http://h/Audio/${t.id}/universal?q=${quality === 'original' ? 'o' : quality.maxBitrate}&ps=${ps ?? ''}${options?.remote ? '&remote=1' : ''}`,
     reportPlayback: (_s: unknown, r: PlaybackReport) => {
       reports.push(r);
       return Promise.resolve();
@@ -456,5 +463,130 @@ describe('PlaybackReporter', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(onError).toHaveBeenCalledOnce();
     expect(sent.at(-1)).toBe('stopped:2');
+  });
+});
+
+describe('Player.setOutput (casting, F51)', () => {
+  function withCast() {
+    const ctx = setup();
+    const cast = new FakeAudio();
+    return { ...ctx, cast };
+  }
+
+  it('moves a playing song to the new output from the same position, with that output’s policy', () => {
+    const { audio, cast, player } = withCast();
+    player.playTracks(tracks, 0);
+    audio.tick(42);
+    audio.log = [];
+    player.setOutput(
+      {
+        audio: cast,
+        network: () => 'wifi',
+        settings: () => ({ directPlayCodecs: [], cellularMaxBitrate: 0, wifiMaxBitrate: 0 }),
+      },
+      true,
+    );
+    expect(audio.log).toEqual(['pause', 'preload none']);
+    expect(player.onDevice).toBe(false);
+    expect(cast.log[0]).toBe('load /Audio/1/universal@42');
+    expect(cast.log).toContain('play');
+    expect(player.snapshot.status).toBe('playing');
+    expect(player.snapshot.method).toBe('transcode');
+    // Events from the old output no longer move the player.
+    audio.tick(5);
+    expect(player.snapshot.position).toBe(42);
+    cast.tick(50);
+    expect(player.snapshot.position).toBe(50);
+  });
+
+  it('the queue continues on the new output when its song ends', () => {
+    const { cast, player } = withCast();
+    player.playTracks(tracks, 0);
+    player.setOutput({ audio: cast }, true);
+    cast.log = [];
+    cast.emit({ type: 'ended' });
+    // The next song was buffered on the new output, not the old one.
+    expect(cast.log[0]).toBe('takeover /Audio/2/universal');
+    expect(player.snapshot.queue.index).toBe(1);
+    player.next();
+    expect(player.snapshot.queue.index).toBe(2);
+    expect(cast.log.some((l) => /^(load|takeover) \/Audio\/3\//.test(l))).toBe(true);
+  });
+
+  it('hands back paused at the same spot, and the next play loads it on the device', async () => {
+    const { audio, cast, player } = withCast();
+    player.playTracks(tracks, 0);
+    player.setOutput({ audio: cast }, true);
+    cast.tick(70);
+    audio.log = [];
+    player.setOutput(null);
+    expect(player.onDevice).toBe(true);
+    expect(cast.log.slice(-2)).toEqual(['pause', 'preload none']);
+    expect(player.snapshot.status).toBe('paused');
+    expect(player.snapshot.position).toBe(70);
+    expect(audio.log).toEqual([]);
+    await player.play();
+    expect(audio.log[0]).toBe('load /Audio/1/universal@70');
+    expect(player.snapshot.status).toBe('playing');
+  });
+
+  it('switching to the output in use, or with nothing queued, does nothing else', () => {
+    const { audio, cast, player } = withCast();
+    player.setOutput(null, true);
+    expect(audio.log).toEqual([]);
+    player.setOutput({ audio: cast }, true);
+    expect(cast.log).toEqual([]);
+    expect(player.snapshot.status).toBe('idle');
+  });
+
+  it('a remote output gets the server’s own stream address', () => {
+    const { audio, cast, player } = withCast();
+    player.playTracks(tracks, 0);
+    expect(audio.current).not.toContain('remote=1');
+    player.setOutput({ audio: cast, remote: true }, true);
+    expect(cast.current).toContain('remote=1');
+  });
+
+  it('adopt follows the song a remote output already plays: no load, no play counted', () => {
+    const reports: PlaybackReport[] = [];
+    const ctx = setup({ reports });
+    const { player } = ctx;
+    const cast = new FakeAudio();
+    const adopted: string[] = [];
+    const port = Object.assign(cast, {
+      adopt: (url: string, position: number, _s: unknown, playing: boolean) =>
+        adopted.push(`${new URL(url).pathname}@${position} ${playing ? 'playing' : 'paused'}`),
+    });
+    player.playTracks(tracks, 0);
+    player.pause();
+    expect(player.adopt({ trackId: '2', position: 5, playing: true })).toBe(false); // on device
+    player.setOutput({ audio: port, remote: true }, false);
+    const before = reports.length;
+    cast.log = [];
+    expect(player.adopt({ trackId: 'nope', position: 5, playing: true })).toBe(false);
+    expect(player.adopt({ trackId: '2', position: 33, playing: true })).toBe(true);
+    expect(adopted).toEqual(['/Audio/2/universal@33 playing']);
+    expect(cast.log.filter((l) => l.startsWith('load') || l === 'play')).toEqual([]);
+    expect(player.snapshot).toMatchObject({ status: 'playing', position: 33 });
+    expect(player.snapshot.queue.index).toBe(1);
+    expect(reports).toHaveLength(before);
+    // Without its own adopt, the output is loaded at that spot instead.
+    const plain = new FakeAudio();
+    player.setOutput({ audio: plain, remote: true }, false);
+    expect(player.adopt({ trackId: '3', position: 9, playing: false })).toBe(true);
+    expect(plain.log).toContain('load /Audio/3/universal@9');
+    expect(player.snapshot.status).toBe('paused');
+  });
+
+  it('a paused song stays paused on the new output; destroy ends both', () => {
+    const { audio, cast, player } = withCast();
+    player.playTracks(tracks, 0);
+    player.pause();
+    player.setOutput({ audio: cast }, false);
+    expect(player.snapshot.status).toBe('paused');
+    expect(cast.log).toEqual([]);
+    player.destroy();
+    expect(cast.log).toContain('destroy');
+    expect(audio.log).toContain('destroy');
   });
 });

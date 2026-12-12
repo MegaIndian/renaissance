@@ -77,6 +77,15 @@ describe('JellyfinAdapter URLs and headers', () => {
       new URL(proxied.streamUrl(session, { ...track, codec: 'flac' }, { maxBitrate: 1 }, 'p', true))
         .pathname,
     ).toBe('/Audio/abc/universal');
+    // A cast TV fetches from Jellyfin itself: the proxy next to the page is not its to reach.
+    const remote = new URL(
+      proxied.streamUrl(session, { ...track, codec: 'flac' }, 'original', 'p', true, {
+        remote: true,
+      }),
+    );
+    expect(`${remote.origin}${remote.pathname}`).toBe(
+      `${new URL(server.url).origin}/Audio/abc/stream`,
+    );
   });
 
   it('omits the cap for original quality', () => {

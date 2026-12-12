@@ -923,11 +923,13 @@ export class JellyfinAdapter implements ServerAdapter {
     quality: StreamQuality,
     playSessionId?: string,
     direct = false,
+    options: { remote?: boolean } = {},
   ): string {
     // Direct play: the static file, which starts in about a third of the universal endpoint's
     // time (no playback negotiation; measured 40 ms against 127 ms on Main-HUB, 2026-12-05).
     if (direct && quality === 'original') {
-      if (this.options.flacProxy && track.codec === 'flac') {
+      // The proxy sits next to the page (often behind a VPN name): a TV fetches from the server.
+      if (this.options.flacProxy && track.codec === 'flac' && !options.remote) {
         const proxied = new URL(
           `${this.options.flacProxy.replace(/\/+$/, '')}/${encodeURIComponent(track.id)}`,
           // A path is relative to the page the app runs on; core has no DOM types.

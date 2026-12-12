@@ -2,7 +2,7 @@ import { emptyQueue, replace } from '@renaissance/core';
 import type { AudioEvent, Track } from '@renaissance/core';
 import { describe, expect, it, vi } from 'vitest';
 
-import { fakeAdapter, session, track, tracks } from '../test/fakes';
+import { FakeAudio, fakeAdapter, session, track, tracks } from '../test/fakes';
 import {
   DomAudioPort,
   forgetQueue,
@@ -187,6 +187,23 @@ describe('volume persistence', () => {
       sessionStore.set(before);
       localStorage.clear();
       sessionStorage.clear();
+    }
+  });
+
+  it('a TV’s volume while casting is not kept as this browser’s', () => {
+    resetPlayerForTests();
+    try {
+      const player = getPlayer();
+      player.setVolume(0.3);
+      player.setOutput({ audio: new FakeAudio() });
+      player.setVolume(0.9);
+      expect(localStorage.getItem('renaissance.volume')).toBe('0.3');
+      player.setOutput(null);
+      player.setVolume(0.4);
+      expect(localStorage.getItem('renaissance.volume')).toBe('0.4');
+    } finally {
+      resetPlayerForTests();
+      localStorage.removeItem('renaissance.volume');
     }
   });
 });
@@ -620,6 +637,15 @@ describe('carrying on after a refresh', () => {
       player.pause();
       expect(loadWasPlaying(session.userId)).toBe(false);
       await player.play();
+      expect(loadWasPlaying(session.userId)).toBe(true);
+      // Playing on a TV is not playing here: a refresh while casting comes back paused.
+      const tv = new FakeAudio();
+      player.setOutput({ audio: tv }, true);
+      await flush();
+      expect(player.snapshot.status).toBe('playing');
+      expect(loadWasPlaying(session.userId)).toBe(false);
+      player.setOutput(null, true);
+      await flush();
       expect(loadWasPlaying(session.userId)).toBe(true);
       player.seek(73.6);
       window.dispatchEvent(new Event('pagehide'));

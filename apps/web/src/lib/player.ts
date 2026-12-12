@@ -521,7 +521,10 @@ export function getPlayer(): Player {
   return created;
 }
 
-/** The volume comes back from the last visit and every change is kept. */
+/**
+ * The volume comes back from the last visit and every change is kept; a TV's volume while casting
+ * is the TV's, not this device's.
+ */
 function attachVolume(p: Player): void {
   const saved = loadVolume();
   if (saved !== null) p.setVolume(saved);
@@ -529,7 +532,7 @@ function attachVolume(p: Player): void {
   p.subscribe((snapshot) => {
     if (snapshot.volume === last) return;
     last = snapshot.volume;
-    saveVolume(last);
+    if (p.onDevice) saveVolume(last);
   });
 }
 
@@ -595,7 +598,8 @@ function attachPlayState(p: Player): void {
     const userId = sessionStore.get().session?.userId;
     if (snapshot.status === 'playing' || snapshot.status === 'loading') resumePending = false;
     if (!userId || userId !== restoredFor || leaving || resumePending) return;
-    if (snapshot.status === 'playing' || snapshot.status === 'loading')
+    // A song playing on a TV is not playing here: a refresh must not start it a second time.
+    if ((snapshot.status === 'playing' || snapshot.status === 'loading') && p.onDevice)
       saveWasPlaying(userId, true);
     else if (snapshot.status !== 'error') saveWasPlaying(userId, false);
     // A song that failed keeps the last state: a refresh tries it again the same way.

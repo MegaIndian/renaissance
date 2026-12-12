@@ -6,7 +6,9 @@ import { withStrings } from '../lib/i18n';
 import { useMode } from '../lib/mode';
 import { titleOf } from '../lib/names';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
+import { castSupport } from '../lib/cast/support';
 import { Artwork, colorIndex } from '../components/Artwork';
+import { CastButton } from '../components/CastButton';
 import { EmptyState } from '../components/EmptyState';
 import { moodStore } from '../lib/mood';
 import { useStoreValue } from '../lib/useStore';
@@ -28,8 +30,10 @@ const MoodPanel = lazy(() =>
  * lyrics, queue and cast row sit above the fold at 390 x 844. From the tablet breakpoint the bottom
  * bar is on this screen too and owns the transport, so the page shows none; on a desktop the art
  * (capped near 40 vh) sits beside the text and the scrubber, nothing below the fold at 1280 x 800.
- * Lyrics and cast buttons are present but disabled; the hint naming their phase shows in advanced
- * mode only. Advanced also shows direct or transcoded, codec and bitrate.
+ * Lyrics is present but disabled; the hint naming its phase shows in advanced mode only. Cast works
+ * in Chrome and Edge on a secure page (F51); elsewhere its button is disabled and says why in both
+ * modes, since the reason is one the person can act on. Advanced also shows direct or transcoded,
+ * codec and bitrate.
  */
 export function NowPlaying() {
   const { t } = useTranslation();
@@ -59,6 +63,7 @@ export function NowPlaying() {
       </div>
     );
   }
+  const cast = castSupport();
   const disabledButton = `flex min-h-6 min-w-6 flex-col items-center gap-1 rounded-sm px-2 py-1 text-caption text-muted-foreground disabled:cursor-not-allowed ${focusRing}`;
   return (
     <div className="mx-auto flex max-w-md flex-col items-stretch gap-3 lg:max-w-4xl lg:flex-row lg:items-center lg:gap-10">
@@ -147,19 +152,25 @@ export function NowPlaying() {
             <Icon name="queue" className="size-5" />
             <span>{t('player.queue')}</span>
           </Link>
-          <button
-            type="button"
-            disabled
-            className={disabledButton}
-            aria-label={t('player.cast')}
-            aria-description={mode === 'advanced' ? t('player.castLater') : undefined}
-          >
-            <Icon name="cast" className="size-5" />
-            <span>{t('player.cast')}</span>
-            {mode === 'advanced' ? (
-              <span className="text-caption">{t('player.castLater')}</span>
-            ) : null}
-          </button>
+          {cast === 'yes' ? (
+            <CastButton variant="action" />
+          ) : (
+            <button
+              type="button"
+              disabled
+              className={disabledButton}
+              aria-label={t('player.cast')}
+              aria-description={
+                cast === 'insecure' ? t('player.castInsecure') : t('player.castLater')
+              }
+            >
+              <Icon name="cast" className="size-5" />
+              <span>{t('player.cast')}</span>
+              <span className="text-caption">
+                {cast === 'insecure' ? t('player.castInsecure') : t('player.castLater')}
+              </span>
+            </button>
+          )}
         </div>
       </div>
       {moodOpen ? (
