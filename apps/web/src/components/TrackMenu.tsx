@@ -7,7 +7,7 @@ import { titleOf } from '../lib/names';
 import { addToQueue, playNext, toggleFavorite } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
 import { startDownload } from '../lib/download-actions';
-import { downloadsSupported, useDownloaded } from '../lib/downloaded';
+import { downloadsSupported, useDownloaded, useUnplayable } from '../lib/downloaded';
 import { useOfflineHint } from '../lib/offline';
 import { Menu } from './Menu';
 import type { MenuItem } from './Menu';
@@ -33,12 +33,21 @@ export function TrackMenu({
   // Offline (Q19) what needs the server is off, with the reason under it.
   const hint = useOfflineHint();
   const off = { disabled: hint !== null, hint: hint || undefined };
+  // A song that cannot play offline does not go in the queue either.
+  const queueOff = useUnplayable(track.id) ? { ...off, disabled: true } : {};
   const items: MenuItem[] = [
-    { key: 'next', label: t('queue.playNext'), icon: 'next', onSelect: () => playNext([track], t) },
+    {
+      key: 'next',
+      label: t('queue.playNext'),
+      icon: 'next',
+      ...queueOff,
+      onSelect: () => playNext([track], t),
+    },
     {
       key: 'queue',
       label: t('queue.addToQueue'),
       icon: 'queue',
+      ...queueOff,
       onSelect: () => addToQueue([track], t),
     },
     {

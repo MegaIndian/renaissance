@@ -10,7 +10,7 @@ import { setLanguage } from '../lib/i18n';
 import { refreshLibrary } from '../lib/library';
 import { useSettings } from '../lib/mode';
 import { networkFor } from '../lib/network';
-import { setOfflineMode, useOfflineState } from '../lib/offline';
+import { isOffline, setOfflineMode, useOfflineHint, useOfflineState } from '../lib/offline';
 import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
@@ -40,6 +40,7 @@ export function Settings() {
     !(sync.status === 'error' && !snapshot.syncedAt);
   const navigate = useNavigate();
   const offline = useOfflineState();
+  const offlineHint = useOfflineHint();
   const language = (supportedLanguages as readonly string[]).includes(i18n.language)
     ? (i18n.language as Language)
     : 'en';
@@ -228,7 +229,12 @@ export function Settings() {
             </p>
           ) : null}
           <div className="flex items-center gap-3">
-            <Button tone="secondary" onClick={() => void refreshLibrary({ full: true })}>
+            <Button
+              tone="secondary"
+              disabled={isOffline(offline)}
+              title={offlineHint || undefined}
+              onClick={() => void refreshLibrary({ full: true })}
+            >
               {t('library.rebuild')}
             </Button>
             <SyncStatus />

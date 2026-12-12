@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Artwork } from '../components/Artwork';
 import { downloadAccount } from '@renaissance/core';
+import { catalogs } from '@renaissance/core/i18n';
 
 import { MANIFEST_DB } from '../lib/download-storage';
 import { downloadedStore } from '../lib/downloaded';
 import { download, downloadsStore, resetDownloads } from '../lib/downloads';
-import { setLanguage } from '../lib/i18n';
+import { catalogSource, i18n, setLanguage } from '../lib/i18n';
 import { libraryStore } from '../lib/library';
 import { offlineHint, offlineStore, setOfflineMode, startOffline } from '../lib/offline';
 import { OFFLINE_SCREENS, check, keepOffline, resetWatchForTests } from '../lib/offline-watch';
@@ -166,6 +167,112 @@ describe('offline mode, turned on by the person', () => {
     for (const name of [/Add to playlist/, /Add to favourites/, /^Download/])
       expect(screen.getByRole('menuitem', { name })).toBeDisabled();
     expect(screen.getAllByText('Not available offline').length).toBeGreaterThan(0);
+  });
+
+  it('a song that is not here has Play next and Add to queue off; a downloaded one keeps them', async () => {
+    const { player } = signInFake();
+    act(() => {
+      downloadedStore.set(new Set(['t2']));
+      offlineHint.set('Not available offline');
+      setOfflineMode(true);
+    });
+    renderApp('/album/al1');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'More options for Sneaky Snitch' }));
+    for (const name of [/Play next/, /Add to queue/])
+      expect(screen.getByRole('menuitem', { name })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'More options for Carefree' }));
+    expect(screen.getByRole('menuitem', { name: /Play next/ })).toBeEnabled();
+    await user.keyboard('{Escape}');
+    // The album's own Add to queue puts in only the songs that are here.
+    await user.click(screen.getByRole('button', { name: /^More$/ }));
+    await user.click(screen.getByRole('menuitem', { name: /Add to queue/ }));
+    expect(player.snapshot.queue.items.map((t) => t.id)).toEqual(['t2']);
+  });
+
+  it("the album's own menu has Add to playlist off, saying why", async () => {
+    signInFake();
+    act(() => {
+      offlineHint.set('Not available offline');
+      setOfflineMode(true);
+    });
+    renderApp('/album/al1');
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^More$/ }));
+    expect(screen.getByRole('menuitem', { name: /Add to playlist/ })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: /Add to playlist/ })).toHaveTextContent(
+      'Not available offline',
+    );
+  });
+
+  it('Refresh library and Rebuild library are off, and the line gives the last refresh itself', async () => {
+    signInFake();
+    updateSettings({ mode: 'advanced' });
+    act(() => {
+      offlineHint.set('Not available offline');
+      setOfflineMode(true);
+      // A start offline: the library from disk, its refresh not yet passed over.
+      libraryStore.set((s) => ({ ...s, sync: { ...s.sync, status: 'loading' } }));
+    });
+    const { unmount } = renderApp('/library');
+    const refresh = await screen.findByRole('button', { name: 'Refresh library' });
+    expect(refresh).toBeDisabled();
+    expect(refresh).toHaveAttribute('title', 'Not available offline');
+    const when = new Date('2026-11-17T21:00:00.000Z').toLocaleString('en', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+    expect(screen.getByText(`Last refreshed ${when}`)).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+    unmount();
+    renderApp('/settings');
+    expect(await screen.findByRole('button', { name: 'Rebuild library' })).toBeDisabled();
+  });
+
+  it('Home opens offline in English when its Gujarati strings are not on the device', async () => {
+    signInFake();
+    await setLanguage('gu');
+    i18n.removeResourceBundle('gu', 'home');
+    const load = catalogSource.load;
+    catalogSource.load = () => Promise.reject(new TypeError('Failed to fetch'));
+    try {
+      act(() => setOfflineMode(true));
+      // The suspended screen is retried once its strings settle (`act` waits for that).
+      await act(async () => {
+        renderApp('/');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(
+        await screen.findByRole('heading', { level: 1, name: /Good (morning|afternoon|evening)/ }),
+      ).toBeInTheDocument();
+    } finally {
+      catalogSource.load = load;
+      i18n.addResourceBundle('gu', 'home', catalogs.gu.home, true, true);
+    }
+  });
+
+  it('every catalog, in every language, is kept for offline', async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      serviceWorker: { ready: Promise.resolve({ active: { postMessage } }) },
+    });
+    await keepOffline();
+    const message = postMessage.mock.calls[0]?.[0] as { urls: string[] };
+    for (const language of ['en', 'gu'])
+      for (const ns of [
+        'home',
+        'library',
+        'playlist',
+        'album',
+        'artist',
+        'nowPlaying',
+        'queue',
+        'settings',
+        'downloads',
+        'tracks',
+      ])
+        expect(message.urls).toContain(`/i18n/${language}/${ns}.json`);
   });
 
   it('Search and Favourites, which work from the library on this device, are kept for offline', () => {

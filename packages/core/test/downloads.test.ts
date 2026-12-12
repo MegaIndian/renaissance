@@ -929,6 +929,9 @@ class LoadLog implements AudioPort {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
+  emit(event: AudioEvent) {
+    for (const l of this.listeners) l(event);
+  }
   destroy() {}
 }
 
@@ -1023,6 +1026,26 @@ describe('offline playback (Q19)', () => {
     expect(audio.loads).toEqual([]);
     expect(player.snapshot.status).toBe('error');
     expect(player.snapshot.error).toBe('offline');
+  });
+
+  it('Next and the end of a song never land on a queued song that is not on the device', () => {
+    const { audio, player } = offlinePlayer({ on: true });
+    // t2 plays; t3 (not downloaded) was queued after it, and nothing after t3 is on the device.
+    player.playTracks([track('t2'), track('t3')], 0);
+    expect(audio.loads).toEqual(['blob:local-t2']);
+    player.next();
+    expect(current(player.snapshot.queue)?.id).toBe('t2');
+    expect(player.snapshot.status).toBe('ended');
+    expect(player.snapshot.error).toBeNull();
+    player.playTracks([track('t2'), track('t3')], 0);
+    audio.emit({ type: 'ended' });
+    expect(current(player.snapshot.queue)?.id).toBe('t2');
+    expect(player.snapshot.status).toBe('ended');
+    // With a downloaded song further on, both go straight to it.
+    player.playTracks([track('t2'), track('t3'), track('t4')], 0);
+    player.next();
+    expect(current(player.snapshot.queue)?.id).toBe('t4');
+    expect(audio.loads.every((url) => url.startsWith('blob:'))).toBe(true);
   });
 
   it('streams every song again once back online', () => {

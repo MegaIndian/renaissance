@@ -8,8 +8,10 @@ import { creditsArtist, findArtist } from '@renaissance/core';
 import type { Album, Artist, CacheItem, Playlist, Track } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 
+import { downloadedStore } from './downloaded';
 import { broadcastLibraryChange, libraryStore, patchItems } from './library';
 import { artistNameOf, playlistNameOf, titleOf } from './names';
+import { isOffline } from './offline';
 import { getPlayer } from './player';
 import { sessionStore } from './session';
 import { toast } from './toast';
@@ -72,7 +74,13 @@ function startedMessage(tracks: Track[], t: TFunction): string {
     : t('queue.startedPlayingCount', { count: tracks.length });
 }
 
-export function playNext(tracks: Track[], t: TFunction): void {
+/** Offline (Q19) only songs on the device go in the queue. */
+function playable(tracks: Track[]): Track[] {
+  return isOffline() ? tracks.filter((track) => downloadedStore.get().has(track.id)) : tracks;
+}
+
+export function playNext(all: Track[], t: TFunction): void {
+  const tracks = playable(all);
   if (!tracks.length) return;
   const player = getPlayer();
   const before = player.snapshot.queue;
@@ -88,7 +96,8 @@ export function playNext(tracks: Track[], t: TFunction): void {
   });
 }
 
-export function addToQueue(tracks: Track[], t: TFunction): void {
+export function addToQueue(all: Track[], t: TFunction): void {
+  const tracks = playable(all);
   if (!tracks.length) return;
   const player = getPlayer();
   const before = player.snapshot.queue;

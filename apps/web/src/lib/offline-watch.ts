@@ -3,6 +3,8 @@
  * `RETRY_MS` while it does not, and keeps the screens that work offline on the device, so a reload
  * without a connection opens them from the service worker (`public/sw.js`).
  */
+import { namespaces, supportedLanguages } from '@renaissance/core/i18n';
+
 import { routes } from '../router';
 import { withStrings } from './i18n';
 import { answerCount, isOffline, noteServerAnswered, offlineStore } from './offline';
@@ -29,6 +31,20 @@ export const OFFLINE_SCREENS = [
   'now-playing',
   'settings',
 ];
+
+/** Where the build put the catalogs (vite.config.ts, `i18nCatalogs`). */
+declare const __CATALOG_BASE__: string;
+
+/**
+ * Every catalog in every language. Home is in the shell but keeps its strings in `home`, and a
+ * screen opened offline in the other language needs that language's files: all of them are small,
+ * so all are kept.
+ */
+export function catalogUrls(): string[] {
+  return supportedLanguages.flatMap((language) =>
+    namespaces.map((ns) => `${__CATALOG_BASE__}${language}/${ns}.json`),
+  );
+}
 
 /**
  * Does the server answer? Asked the way the app's own requests are (CORS, the browser's default
@@ -102,7 +118,7 @@ export function resetWatchForTests(): void {
 
 /**
  * Load the screens that work offline, with their strings and the banner, then ask the service
- * worker to keep the page and every script, style and catalog this page has loaded. A screen that
+ * worker to keep the page, every script and style this page has loaded, and every catalog. A screen that
  * cannot load (already offline and not kept) is left out.
  */
 export async function keepOffline(): Promise<void> {
@@ -115,7 +131,10 @@ export async function keepOffline(): Promise<void> {
     .flatMap((route) => (typeof route.lazy === 'function' ? [route.lazy()] : []));
   loads.push(withStrings(() => import('../components/OfflineBanner'), ['downloads'])());
   await Promise.allSettled(loads);
-  registration.active?.postMessage({ type: 'keep', urls: ['/', ...loadedAssets()] });
+  registration.active?.postMessage({
+    type: 'keep',
+    urls: ['/', ...loadedAssets(), ...catalogUrls()],
+  });
 }
 
 /** Every file under /assets/ this page has loaded so far. */

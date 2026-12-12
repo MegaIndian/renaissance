@@ -6,6 +6,7 @@ import { addToQueue, playNext, playNow } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
 import { titleOf } from '../lib/names';
+import { useOffline, useOfflineHint } from '../lib/offline';
 import { isNotFound, useAlbum, useAlbumTracks } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
@@ -30,6 +31,9 @@ export function AlbumPage() {
   const player = usePlayer();
   const currentId = player.queue.items[player.queue.index]?.id;
   const paused = player.status !== 'playing' && player.status !== 'loading';
+  // Offline (Q19) a playlist cannot be changed: Add to playlist is off, saying why.
+  const offline = useOffline();
+  const offlineHint = useOfflineHint();
 
   if (!album) {
     // Say so while the server is asked, not a blank page (design AE); a 404 means gone, any other
@@ -126,6 +130,8 @@ export function AlbumPage() {
                   key: 'playlist',
                   label: t('playlist.addTo'),
                   icon: 'playlist',
+                  disabled: offline,
+                  hint: offlineHint || undefined,
                   onSelect: () => openDialog({ kind: 'addToPlaylist', tracks }),
                 },
               ]}

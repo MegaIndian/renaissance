@@ -352,13 +352,16 @@ export class Player {
       return;
     }
     const advanced = Q.next(queue);
-    if (advanced === queue) {
+    // Offline (Q19) a queued song that is not on the device is passed over; with none kept after
+    // this one, the queue ends here instead of on a song that cannot play.
+    const found = advanced === queue ? null : this.playableFrom(advanced, (q) => Q.next(q));
+    if (!found) {
       this.reporter?.stopped(this.snapshot.duration || this.snapshot.position);
       this.loadedKey = undefined;
       this.patch({ status: 'ended', position: this.snapshot.duration });
       return;
     }
-    this.start(advanced, 0);
+    this.start(found, 0);
   }
 
   /** Replace the queue with these tracks and play from `startAt`. */
@@ -485,9 +488,14 @@ export class Player {
 
   /** The user pressed Next: always moves on, repeat one included. */
   next(): void {
-    const queue = Q.next(this.queue, { manual: true });
+    const moved = Q.next(this.queue, { manual: true });
+    // Offline (Q19), on to the next song kept on the device; with none, as at the end of the queue.
+    const queue =
+      moved === this.queue
+        ? moved
+        : (this.playableFrom(moved, (q) => Q.next(q, { manual: true })) ?? this.queue);
     if (queue === this.queue) {
-      if (this.queue.repeat === 'off' && Q.current(this.queue)) {
+      if ((this.queue.repeat === 'off' || moved !== this.queue) && Q.current(this.queue)) {
         this.deps.audio.pause();
         this.reporter?.stopped(this.snapshot.position);
         this.loadedKey = undefined;

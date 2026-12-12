@@ -2,7 +2,6 @@ import { addCatalog, createI18n, hasCatalog, isLanguage } from '@renaissance/cor
 import type { Language, Namespace, Strings } from '@renaissance/core/i18n';
 import { use } from 'react';
 
-import { OfflineError } from './lazy';
 import { swallow } from './log';
 import { toast } from './toast';
 
@@ -99,41 +98,65 @@ export function loadStrings(list: readonly Namespace[]): Promise<void> {
 
 /**
  * A lazy module that arrives with its strings: the chunk and its namespaces load side by side, and
- * the module resolves once both are in. A route's screen therefore renders with its words from the
- * first frame, and the router keeps the screen before it until then (no fallback shows).
+ * the module resolves once both are in (or the strings stop being waited for, `settleStrings`). A
+ * route's screen therefore renders with its words from the first frame, and the router keeps the
+ * screen before it until then (no fallback shows).
  */
 export function withStrings<M>(
   load: () => Promise<M>,
   list: readonly Namespace[],
 ): () => Promise<M> {
-  return () => Promise.all([load(), loadStrings(list)]).then(([module]) => module);
+  return () => Promise.all([load(), settleStrings(list)]).then(([module]) => module);
+}
+
+/** How long a screen waits for its strings before it shows without them. */
+export const STRINGS_WAIT_MS = 4000;
+
+/** Resolves when the work does, or after `STRINGS_WAIT_MS`, never rejecting. */
+function capped(work: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work,
+    new Promise((resolve) => (timer = setTimeout(resolve, STRINGS_WAIT_MS))),
+  ])
+    .catch(() => undefined)
+    .then(() => clearTimeout(timer));
+}
+
+/**
+ * A screen's strings, but a catalog that is not on the device and cannot be fetched (offline, Q19)
+ * never holds the screen: after a short wait it shows in English, or with the keys when English is
+ * not here either. Never rejects.
+ */
+export async function settleStrings(list: readonly Namespace[]): Promise<void> {
+  await capped(loadStrings(list));
+  if (!hasStrings(list) && current() !== 'en') {
+    await capped(Promise.all(list.map((ns) => ensureCatalog('en', ns))));
+  }
 }
 
 const suspended = new Map<string, Promise<void>>();
+/** Strings a screen stopped waiting for: it shows without them from then on. */
+const settled = new Set<string>();
 
 /**
  * For a screen that is in the shell's code but keeps its strings in its own namespace (Home): the
  * component suspends until they are in. The Suspense around the screen shows nothing visible, and
- * the frame and the player around it do not wait. Offline, the failure is an `OfflineError`, as for
- * a route's chunk, so the error page retries when the connection returns.
+ * the frame and the player around it do not wait. Strings that do not come (offline, not on the
+ * device) stop the wait as `settleStrings` does, and the screen shows without them.
  */
 export function useStrings(list: readonly Namespace[]): void {
   const language = current();
   if (hasStrings(list, language)) return;
   const id = `${language}|${list.join(',')}`;
+  if (settled.has(id)) return;
   let pending = suspended.get(id);
   if (!pending) {
-    pending = loadStrings(list).catch((error: unknown) => {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        throw new OfflineError(error);
-      }
-      throw error;
+    pending = settleStrings(list).then(() => {
+      suspended.delete(id);
+      if (!hasStrings(list, language)) settled.add(id);
     });
     suspended.set(id, pending);
-    void pending.then(
-      () => suspended.delete(id),
-      () => suspended.delete(id),
-    );
   }
   use(pending);
 }

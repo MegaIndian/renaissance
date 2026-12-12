@@ -54,11 +54,19 @@ function song(id: string, name: string, albumId: string, album: string) {
 const songs = [
   song('s1', 'Kept Song', 'al1', 'Kept Album'),
   song('s2', 'Streamed Song', 'al2', 'Streamed Album'),
+  // Rows below the first on the streamed album, under its menu.
+  { ...song('s3', 'Streamed Two', 'al2', 'Streamed Album'), IndexNumber: 2 },
+  { ...song('s4', 'Streamed Three', 'al2', 'Streamed Album'), IndexNumber: 3 },
 ];
 const albums = [
   { Id: 'al1', Name: 'Kept Album', Type: 'MusicAlbum', AlbumArtist: artist.Name },
   { Id: 'al2', Name: 'Streamed Album', Type: 'MusicAlbum', AlbumArtist: artist.Name },
-].map((a) => ({ ...a, AlbumArtists: [artist], ArtistItems: [artist], ChildCount: 1 }));
+].map((a) => ({
+  ...a,
+  AlbumArtists: [artist],
+  ArtistItems: [artist],
+  ChildCount: songs.filter((s) => s.AlbumId === a.Id).length,
+}));
 
 async function jellyfin(route: Route): Promise<void> {
   const request = route.request();
@@ -139,7 +147,7 @@ test('downloads an album, then offline and after a reload lists and plays only w
 }) => {
   await signIn(context, page);
   await page.goto('/library?section=tracks&lang=en&theme=dark');
-  await expect(page.getByText('2 songs')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('4 songs')).toBeVisible({ timeout: 15_000 });
 
   await page.goto('/album/al1?lang=en&theme=dark');
   await expect(page.getByRole('heading', { level: 1, name: 'Kept Album' })).toBeVisible();
@@ -201,7 +209,7 @@ test('the switch in Settings turns offline mode on across a reload and off again
 }) => {
   await signIn(context, page);
   await page.goto('/library?section=tracks&lang=en&theme=dark');
-  await expect(page.getByText('2 songs')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('4 songs')).toBeVisible({ timeout: 15_000 });
   await page.goto('/settings?lang=en&theme=dark');
   const box = page.getByRole('checkbox', { name: /Offline mode/ });
   await box.check();
@@ -218,7 +226,68 @@ test('the switch in Settings turns offline mode on across a reload and off again
   await page.goto('/album/al2?lang=en&theme=dark');
   await expect(page.getByRole('button', { name: 'Play Streamed Song' })).toBeDisabled();
   expect(asked.filter((u) => !u.includes('/Images/'))).toEqual([]);
+
+  // The menu of a dimmed song is drawn whole, over the rows below it, and takes its own clicks.
+  await page.getByRole('button', { name: 'More options for Streamed Song' }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  const opacity = await menu.evaluate((el) => {
+    let value = 1;
+    for (let node: Element | null = el; node; node = node.parentElement)
+      value *= Number(getComputedStyle(node).opacity);
+    return value;
+  });
+  expect(opacity).toBe(1);
+  await expect(menu.getByRole('menuitem', { name: /Play next/ })).toBeDisabled();
+  await expect(menu.getByRole('menuitem', { name: /Add to queue/ })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: 'Go to artist' }).click({ timeout: 5_000 });
+  await expect(page).toHaveURL(/\/artist\/ar1/);
+  await page.goto('/album/al2?lang=en&theme=dark');
   await line.getByRole('button', { name: 'Go online' }).click();
   await expect(line).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Play Streamed Song' })).toBeEnabled();
+});
+
+test('with no connection, Home and the kept screens open in English and Gujarati', async ({
+  context,
+  page,
+}) => {
+  await signIn(context, page);
+  // A fresh page load, so Home's strings were never fetched by this page.
+  await page.goto('/album/al1?lang=en&theme=dark');
+  await expect(page.getByRole('heading', { level: 1, name: 'Kept Album' })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.getByRole('button', { name: 'Download' }).click();
+  await expect(page.getByRole('link', { name: 'Downloaded' })).toBeVisible({ timeout: 30_000 });
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Kept Album' })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect
+    .poll(
+      async () => {
+        const paths = await cached(page);
+        return ['/gu/home.json', '/en/home.json', '/gu/library.json', 'Library-'].every((part) =>
+          paths.some((p) => p.includes(part)),
+        );
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+
+  await context.unrouteAll();
+  await context.setOffline(true);
+  const main = page.getByRole('main');
+  await page.goto('/?lang=gu&theme=dark');
+  await expect(main.getByRole('heading', { level: 1, name: /શુભ (સવાર|બપોર|સાંજ)/ })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.goto('/library?section=tracks&lang=gu&theme=dark');
+  await expect(main.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 15_000 });
+  await page.goto('/?lang=en&theme=dark');
+  await expect(
+    main.getByRole('heading', { level: 1, name: /Good (morning|afternoon|evening)/ }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(main.getByText('Loading…')).toHaveCount(0);
 });

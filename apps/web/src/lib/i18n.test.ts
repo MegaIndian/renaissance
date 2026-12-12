@@ -10,6 +10,8 @@ import {
   i18n,
   loadStrings,
   setLanguage,
+  settleStrings,
+  STRINGS_WAIT_MS,
   withStrings,
 } from './i18n';
 import { applyDocumentAttributes, effectiveMode } from './settings';
@@ -97,6 +99,43 @@ describe('strings per screen', () => {
     // Loaded in Gujarati now: a screen asked for again resolves at once from what is there.
     await loadStrings(['requests']);
     expect(hasStrings(['requests'])).toBe(true);
+  });
+});
+
+describe('strings that do not come', () => {
+  afterEach(async () => {
+    vi.useRealTimers();
+    catalogSource.load = realLoad;
+    i18n.addResourceBundle('en', 'requests', catalogs.en.requests, true, true);
+    i18n.addResourceBundle('gu', 'requests', catalogs.gu.requests, true, true);
+    await setLanguage('en');
+  });
+
+  it('a catalog that never answers holds a screen only for a short wait, then it shows with the keys', async () => {
+    i18n.removeResourceBundle('en', 'requests');
+    catalogSource.load = () => new Promise(() => undefined);
+    vi.useFakeTimers();
+    let shown = false;
+    void withStrings(() => Promise.resolve({ name: 'Requests' }), ['requests'])().then(() => {
+      shown = true;
+    });
+    await vi.advanceTimersByTimeAsync(STRINGS_WAIT_MS - 100);
+    expect(shown).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(shown).toBe(true);
+    expect(i18n.t('requests.retry')).toBe('requests.retry');
+  });
+
+  it('Gujarati that cannot be fetched falls back to English', async () => {
+    await setLanguage('gu');
+    i18n.removeResourceBundle('gu', 'requests');
+    catalogSource.load = (language, namespace) =>
+      language === 'gu'
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : realLoad(language, namespace);
+    await expect(settleStrings(['requests'])).resolves.toBeUndefined();
+    expect(i18n.t('requests.retry')).not.toBe('requests.retry');
+    expect(i18n.t('requests.retry')).toBe(i18n.t('requests.retry', { lng: 'en' }));
   });
 });
 
