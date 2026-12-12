@@ -30,7 +30,7 @@ export function Row({
 }) {
   return (
     <section className="flex flex-col gap-2" aria-label={title}>
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h2 className="text-heading font-semibold">{title}</h2>
         {to && count > 0 ? (
           <Link
@@ -48,7 +48,9 @@ export function Row({
           <EmptyState title={empty} quiet />
         )
       ) : (
-        <div className="-mx-2 flex snap-x gap-2 overflow-x-auto px-2 pb-1">{children}</div>
+        <div data-scroll-x className="-mx-2 flex snap-x gap-2 overflow-x-auto px-2 pb-1">
+          {children}
+        </div>
       )}
     </section>
   );

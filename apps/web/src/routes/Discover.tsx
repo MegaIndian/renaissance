@@ -25,6 +25,7 @@ import { libraryStore } from '../lib/library';
 import { unlockAudio } from '../lib/player';
 import { playSample } from '../lib/preview';
 import { useStoreValue } from '../lib/useStore';
+import { useRovingRows } from '../components/useRovingRows';
 
 /**
  * Discover (F88): songs not in the library, one list, never grouped by artist. Songs like the ones
@@ -120,6 +121,7 @@ export function Discover() {
       <div
         role="group"
         aria-label={t('discover.vibe.label')}
+        data-scroll-x
         className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
       >
         <Chip nowrap on={!vibe} onClick={() => void setDiscoverVibe(null)}>
@@ -236,7 +238,7 @@ function Page({ children, action }: { children: React.ReactNode; action?: React.
   const { t } = useTranslation();
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-heading font-semibold">{t('nav.discover')}</h1>
         {action}
       </div>
@@ -255,8 +257,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function List({ children }: { children: React.ReactNode }) {
+  const roving = useRovingRows<HTMLUListElement>();
   return (
-    <ul className="flex flex-col divide-y divide-border rounded-md border border-border bg-card">
+    <ul
+      className="flex flex-col divide-y divide-border rounded-md border border-border bg-card"
+      {...roving}
+    >
       {children}
     </ul>
   );

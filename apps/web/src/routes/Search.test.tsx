@@ -31,7 +31,7 @@ describe('Search', () => {
     ).toBeInTheDocument();
     const songs = main.getByRole('region', { name: 'Songs' });
     expect(within(songs).getAllByRole('listitem')).toHaveLength(4);
-    await user.click(within(songs).getByRole('button', { name: 'Play Carefree' }));
+    await user.click(within(songs).getByRole('button', { name: /^Play Carefree(,|$)/ }));
     expect(player.snapshot.queue.items[player.snapshot.queue.index]?.id).toBe('t2');
   });
 

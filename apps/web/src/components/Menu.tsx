@@ -22,7 +22,9 @@ export interface MenuItem {
  * A popover menu with full keyboard support: arrows move, Home and End jump, Escape and outside
  * clicks close, focus returns to the trigger. Items are plain buttons with `role="menuitem"`. The
  * list opens below the trigger, or above it when the scroll container's visible area has no room
- * below (the last rows of a phone list) and more room above.
+ * below (the last rows of a phone list) and more room above, and it is moved sideways to stay
+ * inside the screen. A screen too narrow for the list's 12 rem (large text on a phone) gets a
+ * sheet along the bottom edge instead; item labels wrap rather than clip in both.
  */
 export function Menu({
   label,
@@ -44,23 +46,30 @@ export function Menu({
   const [open, setOpen] = useState(false);
   /** Opened above the trigger (no room below in the scroll container, more room above). */
   const [above, setAbove] = useState(false);
-  const [active, setActive] = useState(0);
+  /** Pixels the popover moves sideways to stay inside the screen. */
+  const [shift, setShift] = useState(0);
+  /** Shown as a sheet along the bottom: the screen is narrower than the popover. */
+  const [sheet, setSheet] = useState(false);
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const shade = useRef<HTMLDivElement>(null);
   const scroller = useScrollContainer();
 
   // Measured before paint: the list must exist to be measured, and a state change inside a layout
   // effect re-renders synchronously, so the list is never painted below first.
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || sheet) return;
     setAbove(flipsAbove(button.current, list.current, scroller?.current ?? null));
-  }, [open, scroller]);
+    setShift(shiftInside(button.current, list.current, align));
+  }, [open, sheet, scroller, align]);
 
   useEffect(() => {
     if (!open) return;
     const onDown = (event: MouseEvent | TouchEvent): void => {
       const target = event.target as Node;
+      // The sheet's backdrop closes it on its own click, so the tap never reaches what is under it.
+      if (shade.current?.contains(target)) return;
       if (!list.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
@@ -68,11 +77,16 @@ export function Menu({
     // A scroll of the container or a resize moves the trigger: the list is placed again, so it
     // follows the row instead of keeping a stale place. It stays open: a list taller than the room
     // below is reached by scrolling, and closing it there would put its items out of reach.
-    const place = (): void =>
+    const place = (): void => {
+      setSheet(needsSheet());
       setAbove(flipsAbove(button.current, list.current, scroller?.current ?? null));
+      setShift(shiftInside(button.current, list.current, align));
+    };
     const container = scroller?.current;
     container?.addEventListener('scroll', place, { passive: true });
     window.addEventListener('resize', place);
+    // Focus starts on the first item, also when a resize turns the popover into the sheet (or back)
+    // and the list is drawn anew; the arrow keys go on from the focused item (`onKeyDown`).
     const first = list.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])');
     first?.focus();
     return () => {
@@ -81,17 +95,16 @@ export function Menu({
       container?.removeEventListener('scroll', place);
       window.removeEventListener('resize', place);
     };
-  }, [open, scroller]);
-
-  const enabled = items.filter((i) => !i.disabled);
+  }, [open, scroller, sheet, align]);
 
   const onKeyDown = (event: React.KeyboardEvent): void => {
+    const nodes = [
+      ...(list.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []),
+    ];
+    // The arrows go on from the item that has focus, whatever moved it there.
+    const active = Math.max(0, nodes.indexOf(document.activeElement as HTMLElement));
     const focusAt = (index: number): void => {
-      const next = (index + enabled.length) % enabled.length;
-      setActive(next);
-      list.current
-        ?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')
-        [next]?.focus();
+      nodes[(index + nodes.length) % nodes.length]?.focus();
     };
     switch (event.key) {
       case 'ArrowDown':
@@ -108,7 +121,7 @@ export function Menu({
         break;
       case 'End':
         event.preventDefault();
-        focusAt(enabled.length - 1);
+        focusAt(nodes.length - 1);
         break;
       case 'Escape':
       case 'Tab':
@@ -118,6 +131,70 @@ export function Menu({
         break;
     }
   };
+
+  const menu = (
+    <div
+      ref={list}
+      id={id}
+      role="menu"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+      className={
+        sheet
+          ? 'menu-sheet fixed inset-x-0 bottom-0 z-40 flex flex-col overflow-y-auto rounded-t-md border-t border-border bg-card p-2 shadow-low'
+          : `menu-popover absolute z-20 flex min-w-48 flex-col rounded-md border border-border bg-card p-1 shadow-low ${
+              above ? 'bottom-full mb-1' : 'mt-1'
+            } ${align === 'end' ? 'right-0' : 'left-0'}`
+      }
+      style={sheet || !shift ? undefined : { transform: `translateX(${shift}px)` }}
+      data-placement={sheet ? 'sheet' : above ? 'above' : 'below'}
+    >
+      {items.map((item) => (
+        <button
+          key={item.key}
+          type="button"
+          role="menuitem"
+          disabled={item.disabled}
+          aria-disabled={item.disabled}
+          onClick={() => {
+            setOpen(false);
+            button.current?.focus();
+            item.onSelect();
+          }}
+          className={`flex min-h-6 w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left text-body ${focusRing} ${
+            item.disabled
+              ? 'cursor-not-allowed text-muted-foreground'
+              : item.tone === 'danger'
+                ? 'text-danger hover:bg-muted'
+                : 'text-foreground hover:bg-muted'
+          }`}
+        >
+          {item.icon ? <Icon name={item.icon} className="mt-0.5 size-4 shrink-0" /> : null}
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="break-words">{item.label}</span>
+            {item.hint ? (
+              <span className="text-caption text-muted-foreground">{item.hint}</span>
+            ) : null}
+          </span>
+        </button>
+      ))}
+      <span className="sr-only">{t('actions.menu')}</span>
+    </div>
+  );
+  // The sheet dims the screen behind it. A tap there closes it on the click, which the backdrop
+  // takes itself: closing on the press would let the click land on the row or tab underneath.
+  const backdrop = (
+    <div
+      ref={shade}
+      aria-hidden
+      onClick={(event) => {
+        event.preventDefault();
+        setOpen(false);
+        button.current?.focus();
+      }}
+      className="fixed inset-0 z-40 bg-background/60"
+    />
+  );
 
   return (
     <div className={`relative ${className}`}>
@@ -129,7 +206,7 @@ export function Menu({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => {
-          setActive(0);
+          setSheet(needsSheet());
           setOpen((o) => !o);
         }}
         className={
@@ -140,50 +217,8 @@ export function Menu({
       >
         {trigger ?? <Icon name={icon} className="size-4" />}
       </button>
-      {open ? (
-        <div
-          ref={list}
-          id={id}
-          role="menu"
-          aria-label={label}
-          onKeyDown={onKeyDown}
-          className={`absolute z-20 flex min-w-48 max-w-72 flex-col rounded-md border border-border bg-card p-1 shadow-low ${
-            above ? 'bottom-full mb-1' : 'mt-1'
-          } ${align === 'end' ? 'right-0' : 'left-0'}`}
-          data-placement={above ? 'above' : 'below'}
-        >
-          {items.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              role="menuitem"
-              disabled={item.disabled}
-              aria-disabled={item.disabled}
-              onClick={() => {
-                setOpen(false);
-                button.current?.focus();
-                item.onSelect();
-              }}
-              className={`flex min-h-6 w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left text-body ${focusRing} ${
-                item.disabled
-                  ? 'cursor-not-allowed text-muted-foreground'
-                  : item.tone === 'danger'
-                    ? 'text-danger hover:bg-muted'
-                    : 'text-foreground hover:bg-muted'
-              }`}
-            >
-              {item.icon ? <Icon name={item.icon} className="mt-0.5 size-4" /> : null}
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{item.label}</span>
-                {item.hint ? (
-                  <span className="text-caption text-muted-foreground">{item.hint}</span>
-                ) : null}
-              </span>
-            </button>
-          ))}
-          <span className="sr-only">{t('actions.menu')}</span>
-        </div>
-      ) : null}
+      {open && sheet ? backdrop : null}
+      {open ? menu : null}
     </div>
   );
 }
@@ -209,4 +244,39 @@ export function flipsAbove(
   const roomBelow = bottom - anchor.bottom;
   const roomAbove = anchor.top - top;
   return height + GAP_PX > roomBelow && roomAbove > roomBelow;
+}
+
+/** Space kept between a popover and the screen's edge, in CSS pixels. */
+const EDGE_PX = 8;
+
+/** The layout viewport's width without a scrollbar; the window's where there is no layout. */
+function viewportWidth(): number {
+  return document.documentElement.clientWidth || window.innerWidth;
+}
+
+/** The popover's minimum width (`min-w-48`) plus its margins does not fit across the screen. */
+export function needsSheet(): boolean {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return viewportWidth() < 12 * rem + 2 * EDGE_PX;
+}
+
+/**
+ * How far the list moves sideways so it stays inside the screen: it hangs from the trigger's right
+ * edge (`align="end"`) or left edge, and a list that would cross either side of the viewport is
+ * moved back in, keeping 8 px from the edge.
+ */
+export function shiftInside(
+  trigger: HTMLElement | null,
+  menu: HTMLElement | null,
+  align: 'start' | 'end',
+): number {
+  if (!trigger || !menu) return 0;
+  const anchor = trigger.getBoundingClientRect();
+  const width = menu.offsetWidth;
+  const viewport = viewportWidth();
+  const left = align === 'end' ? anchor.right - width : anchor.left;
+  if (left < EDGE_PX) return EDGE_PX - left;
+  if (left + width > viewport - EDGE_PX)
+    return Math.max(EDGE_PX - left, viewport - EDGE_PX - (left + width));
+  return 0;
 }

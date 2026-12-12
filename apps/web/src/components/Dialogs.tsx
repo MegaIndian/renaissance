@@ -51,7 +51,7 @@ function AddToPlaylist({ tracks }: { tracks: Track[] }) {
   if (creating) return <NewPlaylist tracks={tracks} />;
   return (
     <Dialog title={t('playlist.addTo')} onClose={closeDialog}>
-      <ul className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+      <ul className="flex flex-col gap-1">
         <li>
           <button
             type="button"
@@ -74,13 +74,15 @@ function AddToPlaylist({ tracks }: { tracks: Track[] }) {
               }}
               className={`flex min-h-6 w-full items-center gap-3 rounded-sm px-2 py-2 text-left text-body hover:bg-muted ${focusRing}`}
             >
-              <Artwork
-                imageId={playlist.imageId}
-                label={playlistNameOf(playlist, t)}
-                index={colorIndex(playlist.id)}
-                size="xs"
-              />
-              <span className="flex min-w-0 flex-col">
+              <span className="dialog-art shrink-0">
+                <Artwork
+                  imageId={playlist.imageId}
+                  label={playlistNameOf(playlist, t)}
+                  index={colorIndex(playlist.id)}
+                  size="xs"
+                />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{playlistNameOf(playlist, t)}</span>
                 <span className="text-caption text-muted-foreground">
                   {t('library.tracksCount', { count: playlist.trackCount })}
@@ -127,7 +129,7 @@ function NewPlaylist({ tracks }: { tracks: Track[] }) {
             className={inputClass}
           />
         </label>
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button tone="ghost" onClick={closeDialog}>
             {t('playlist.cancel')}
           </Button>
@@ -165,7 +167,7 @@ function RenamePlaylist({ playlist }: { playlist: Playlist }) {
             className={inputClass}
           />
         </label>
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button tone="ghost" onClick={closeDialog}>
             {t('playlist.cancel')}
           </Button>
@@ -194,7 +196,7 @@ function DeletePlaylist({
       description={t('playlist.deleteConfirm', { name: playlist.name })}
       onClose={closeDialog}
     >
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <Button tone="ghost" onClick={closeDialog}>
           {t('playlist.cancel')}
         </Button>

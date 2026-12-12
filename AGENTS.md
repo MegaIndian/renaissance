@@ -42,7 +42,7 @@ plus the build and the browser tests.
 One blue primary per screen. Flat cards, 1 px borders, no shadows except art and the segmented pill. Muted
 neutrals. Segmented controls, not underlined tabs. Compact type; simple mode is 1.25× and shows three rows.
 Dark first, light mirrored, both AA. The Ask bar is on every screen. Every action says what it did and can
-be undone. Gujarati must fit. Every control has a label.
+be undone. Gujarati must fit. Every control has a label. A new screen follows `docs/accessibility.md`.
 
 ## The hub's rule: never invent a song
 

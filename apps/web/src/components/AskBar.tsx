@@ -9,8 +9,8 @@ import type {
   SearchGroup,
   Track,
 } from '@renaissance/core';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useNavigate } from 'react-router';
@@ -29,6 +29,73 @@ import { Artwork, colorIndex } from './Artwork';
 import { PreviewButton, RemoteArt, RowGlyph, rowHeading, rowSubtitle } from './CatalogueRow';
 import { Icon } from './Icon';
 import { focusRing, focusWithin } from './focus';
+
+/**
+ * Where the results list fits (F68): under the box down to the player bar and the tabs, or over it
+ * up to the top of the screen, whichever the box prefers when that side has room, the roomier side
+ * otherwise. When neither side has 10 rem clear of the bars (large text on a small phone, where the
+ * bars take most of the height), it covers the bars instead, painted over them. Never past the
+ * screen. On a phone it takes the screen's width less 8 px a side, so its words get the room.
+ * Fixed to the screen, so it follows the box as the page scrolls.
+ */
+function useListPlace(
+  anchor: RefObject<HTMLElement | null>,
+  list: RefObject<HTMLElement | null>,
+  open: boolean,
+  below: boolean,
+): CSSProperties | undefined {
+  const [place, setPlace] = useState<CSSProperties>();
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    let last = '';
+    const measure = (event?: Event): void => {
+      const el = anchor.current;
+      // The list scrolling itself moves nothing.
+      if (!el || (event?.target instanceof Node && list.current?.contains(event.target))) return;
+      const box = el.getBoundingClientRect();
+      // Positions are in the layout viewport; the visible part (less an on-screen keyboard or a
+      // pinch zoom) is the visual viewport, offset within it.
+      const layout = window.innerHeight;
+      const visual = window.visualViewport;
+      const seenTop = visual?.offsetTop ?? 0;
+      const seenBottom = visual ? visual.offsetTop + visual.height : layout;
+      const width = document.documentElement.clientWidth;
+      let floor = seenBottom;
+      for (const dock of document.querySelectorAll('[data-dock]')) {
+        const r = dock.getBoundingClientRect();
+        if (r.height > 0 && r.top >= box.bottom - 1) floor = Math.min(floor, r.top);
+      }
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const roomAbove = box.top - seenTop - 8;
+      let roomBelow = floor - box.bottom - 8;
+      if (Math.max(roomBelow, roomAbove) < 10 * rem) roomBelow = seenBottom - box.bottom - 8;
+      const down = below ? roomBelow >= Math.min(10 * rem, roomAbove) : roomBelow > roomAbove;
+      const phone = width < 640;
+      const next: CSSProperties = {
+        position: 'fixed',
+        left: phone ? 8 : box.left,
+        width: phone ? width - 16 : box.width,
+        ...(down
+          ? { top: box.bottom + 4, maxHeight: `min(24rem, ${Math.max(0, roomBelow)}px)` }
+          : { bottom: layout - box.top + 4, maxHeight: `min(24rem, ${Math.max(0, roomAbove)}px)` }),
+      };
+      const key = JSON.stringify(next);
+      if (key === last) return;
+      last = key;
+      setPlace(next);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
+    window.visualViewport?.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+      window.visualViewport?.removeEventListener('resize', measure);
+    };
+  }, [anchor, list, open, below]);
+  return place;
+}
 
 /** Catalogue rows under the library hits: enough to find the song, few enough to read (F61). */
 export const CATALOGUE_SONGS = 5;
@@ -76,10 +143,13 @@ export function localFor(row: CatalogueRow, index: LibraryIndex): Track | Album 
 export function AskBar({
   autoFocus = false,
   compact = false,
+  listBelow = !compact,
 }: {
   autoFocus?: boolean;
   /** Phone: no hint line until there is something to say. */
   compact?: boolean;
+  /** Results open under the box (top of the screen) or above it (the phone's bottom box). */
+  listBelow?: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -258,6 +328,9 @@ export function AskBar({
             : t('ask.hintSearchOnly');
 
   const showList = open && hits.length > 0;
+  const field = useRef<HTMLDivElement>(null);
+  const listBox = useRef<HTMLDivElement>(null);
+  const place = useListPlace(field, listBox, showList, listBelow);
 
   return (
     <form
@@ -276,6 +349,7 @@ export function AskBar({
       {/* The whole box is the target (rule 12): the input fills its height, and a tap on the
           magnifier or the padding focuses it too. */}
       <div
+        ref={field}
         onClick={() => input.current?.focus()}
         className={`flex cursor-text items-center gap-2 rounded-md border border-border bg-card px-3 ${focusWithin}`}
       >
@@ -345,11 +419,12 @@ export function AskBar({
       )}
       {showList ? (
         <div
+          ref={listBox}
           id={listId}
           role="listbox"
           aria-label={value.trim() ? t('ask.results') : t('ask.recent')}
-          // On a phone the box sits at the bottom of the screen: the list opens upward.
-          className={`absolute left-0 right-0 z-20 flex max-h-96 flex-col overflow-y-auto rounded-md border border-border bg-card p-1 shadow-low ${compact ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+          style={place ?? { visibility: 'hidden' }}
+          className="ask-list z-20 flex flex-col overflow-y-auto rounded-md border border-border bg-card p-1 shadow-low"
         >
           {!value.trim() ? (
             <div className="flex items-center justify-between px-2 py-1 text-caption text-muted-foreground">
@@ -479,7 +554,9 @@ function CatalogueOption({
       onClick={onChoose}
       className={`flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-body ${active ? 'bg-muted' : 'hover:bg-muted/60'}`}
     >
-      <RemoteArt src={row.item.art} index={index} />
+      <span className="ask-art shrink-0">
+        <RemoteArt src={row.item.art} index={index} />
+      </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">{title}</span>
         <span className="truncate text-caption text-muted-foreground">
@@ -551,13 +628,15 @@ function ResultRow({
       onClick={onChoose}
       className={base}
     >
-      <Artwork
-        imageId={imageId}
-        label={title}
-        index={colorIndex(hit.item.id)}
-        size="xs"
-        rounded={hit.kind === 'artist' ? 'rounded-pill' : 'rounded-sm'}
-      />
+      <span className="ask-art shrink-0">
+        <Artwork
+          imageId={imageId}
+          label={title}
+          index={colorIndex(hit.item.id)}
+          size="xs"
+          rounded={hit.kind === 'artist' ? 'rounded-pill' : 'rounded-sm'}
+        />
+      </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">{title}</span>
         <span className="truncate text-caption text-muted-foreground">

@@ -42,7 +42,7 @@ describe('QueueList and NowPlayingBar', () => {
     expect(
       within(screen.getByRole('list', { name: 'Up next' })).getAllByRole('listitem'),
     ).toHaveLength(3);
-    await user.click(screen.getByRole('button', { name: 'Play Monkeys Spinning Monkeys' }));
+    await user.click(screen.getByRole('button', { name: /^Play Monkeys Spinning Monkeys(,|$)/ }));
     expect(player.snapshot.queue.index).toBe(3);
     await user.click(screen.getByRole('button', { name: 'Clear queue' }));
     expect(screen.getByText('The queue is empty')).toBeInTheDocument();
@@ -66,7 +66,7 @@ describe('QueueList and NowPlayingBar', () => {
     await user.click(within(upNext).getByRole('button', { name: 'More options for Song 2' }));
     await user.click(screen.getByRole('menuitem', { name: 'Move up' }));
     expect(player.snapshot.queue.items.slice(0, 3).map((t) => t.id)).toEqual(['s0', 's2', 's1']);
-    await user.click(within(upNext).getByRole('button', { name: 'Play Song 3' }));
+    await user.click(within(upNext).getByRole('button', { name: /^Play Song 3(,|$)/ }));
     expect(player.snapshot.queue.index).toBe(3);
     expect(
       within(screen.getByRole('list', { name: 'Up next' })).getAllByRole('listitem').length,
@@ -79,7 +79,7 @@ describe('QueueList and NowPlayingBar', () => {
     player.playTracks(tracks, 1);
     renderWithI18n(<NowPlayingBar />);
     const user = userEvent.setup();
-    expect(screen.getByRole('link', { name: 'Open now playing' })).toHaveTextContent('Carefree');
+    expect(screen.getByRole('link', { name: /open now playing$/i })).toHaveTextContent('Carefree');
     await user.click(screen.getByRole('button', { name: 'Pause' }));
     expect(player.snapshot.status).toBe('paused');
     await user.click(screen.getByRole('button', { name: 'Play' }));

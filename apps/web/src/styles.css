@@ -103,6 +103,126 @@ body {
   }
 }
 
+/*
+ * A song row too narrow to show its title beside the heart and the menu (large text on a phone,
+ * F68) drops the heart; the row's menu holds Add to favourites. In rem, so it follows the text size.
+ */
+.track-row {
+  container-type: inline-size;
+}
+@container (max-width: 17rem) {
+  .row-heart {
+    display: none;
+  }
+}
+/*
+ * The title keeps at least 6 rem (or the whole row): with less, the row wraps and its menu button
+ * takes a line of its own under the title. Narrower still (the text at 200 % on a phone), the art or
+ * the track number goes too, so the title keeps the room.
+ */
+.row-play {
+  min-width: min(100%, 6rem);
+}
+@container (max-width: 12rem) {
+  .row-art {
+    display: none;
+  }
+}
+
+/*
+ * Dialogs and sheets (Dialog.tsx) fit the screen, whatever the text size: at most 24 rem wide or
+ * the viewport less the margins, at most the visible height less the margins and the safe areas
+ * (a notch, the home indicator). The card's body scrolls when there is more.
+ */
+.dialog-overlay {
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+.dialog-card {
+  max-width: min(24rem, 100%);
+  max-height: 100%;
+  overflow-wrap: break-word;
+  container-type: inline-size;
+}
+/* In a card under 20 rem (large text on a phone) a row's picture goes, so its name keeps whole words. */
+@container (max-width: 20rem) {
+  .dialog-art {
+    display: none;
+  }
+}
+.dialog-x {
+  padding-inline: 1rem;
+}
+/*
+ * The title keeps its longest word whole: it shares the row with the close button while that word
+ * fits beside it, and otherwise the button wraps onto a row of its own above the title.
+ */
+.dialog-head {
+  flex-wrap: wrap-reverse;
+  align-items: start;
+}
+.dialog-title {
+  flex-basis: min-content;
+}
+
+/*
+ * Large text on a phone (F68): a screen under 22 em wide, so the browser's text at 125 % or more on
+ * a 390 px phone, or any 320 px one. No title, name or label is cut to an ellipsis there: every
+ * `truncate` wraps onto more lines instead, breaking inside a word only when the word alone is
+ * wider than its box. Rows and cards grow to fit (VirtualList measures them); the tab bar has its
+ * own rule (TabBar.tsx), since a one-word label cannot wrap.
+ */
+@media (max-width: 22em) {
+  .truncate {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: break-word;
+    /* A row item may still shrink below its longest word; that word alone then breaks. */
+    min-width: 0;
+  }
+  /*
+   * A dialog takes the whole width, with narrower inner margins: its margins would leave a word
+   * less room than it needs.
+   */
+  .dialog-overlay {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
+  .dialog-x {
+    padding-inline: 0.75rem;
+  }
+}
+
+/*
+ * Menus (F68): a popover is never wider than the screen less 8 px a side, and the sheet a narrow
+ * screen gets instead (Menu.tsx) takes at most 70 % of the height, scrolling beyond that.
+ */
+.menu-popover {
+  max-width: min(18rem, calc(100vw - 1rem));
+}
+.menu-sheet {
+  max-height: 70vh;
+}
+
+/*
+ * The Ask results (AskBar.tsx): in a list under 20 rem wide (large text on a phone) the art goes,
+ * so a title keeps the room for whole words.
+ */
+.ask-list {
+  container-type: inline-size;
+}
+@container (max-width: 20rem) {
+  .ask-art {
+    display: none;
+  }
+}
+
+/* A placeholder's label is a picture of the title beside it (PlaceholderArt): generated content. */
+.placeholder-label::before {
+  content: attr(data-label);
+}
+
 /* The playing row: a primary hairline on its left edge (DESIGN.md rule 8); not a shadow, a mark. */
 .row-playing {
   box-shadow: inset 2px 0 0 var(--primary);
@@ -127,4 +247,38 @@ body {
 input[type='search']::-webkit-search-cancel-button,
 input[type='search']::-webkit-search-decoration {
   appearance: none;
+}
+
+/*
+ * A screen's heading takes focus after a route change (lib/focus.ts) so a screen reader reads it;
+ * it is not a control, so it draws no ring.
+ */
+h1[tabindex='-1']:focus {
+  outline: none;
+}
+
+/*
+ * Touch targets (F68): on a touch screen every control is at least 44 x 44 px (WCAG 2.5.5). Not in
+ * a layer, so it wins over the 24 px `min-h-6` floor the pointer layout uses. Inline links in text
+ * are exempt by being inline; a checkbox's target is its label row; the screen-reader-only skip
+ * link keeps its 1 px box.
+ */
+@media (pointer: coarse) {
+  :where(
+    a[href],
+    button,
+    select,
+    summary,
+    [role='button'],
+    [role='radio'],
+    [role='tab'],
+    input:not([type='checkbox'], [type='radio'], [type='hidden'])
+  ):not(.sr-only) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  label:has(> span > input[type='checkbox']),
+  label:has(> input[type='checkbox']) {
+    min-height: 44px;
+  }
 }

@@ -63,7 +63,8 @@ export function SortBar({
       aria-label={t('library.sort')}
     >
       <Menu
-        label={t('library.sortBy')}
+        // The name holds the sort the button shows (WCAG 2.5.3).
+        label={t('library.sortByCurrent', { sort: t(sortLabelKey[sort]) })}
         icon="sort"
         align="start"
         trigger={
@@ -106,7 +107,10 @@ export function SortBar({
       ) : null}
       {onGenre && genres && genres.length ? (
         <Menu
-          label={t('library.filterGenre')}
+          // Named by what the button shows: the genre chosen, or "Genre" (WCAG 2.5.3).
+          label={
+            genre ? t('library.filterGenreCurrent', { value: genre }) : t('library.filterGenre')
+          }
           icon="filter"
           align="start"
           trigger={
@@ -135,7 +139,7 @@ export function SortBar({
       ) : null}
       {onYear && years && years.length ? (
         <Menu
-          label={t('library.filterYear')}
+          label={year ? t('library.filterYearCurrent', { value: year }) : t('library.filterYear')}
           icon="filter"
           align="start"
           trigger={

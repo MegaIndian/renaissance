@@ -183,7 +183,7 @@ export function Library() {
         <h1 className="text-heading font-semibold">{t('nav.library')}</h1>
         {mode === 'advanced' ? <SyncStatus /> : null}
       </div>
-      <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
+      <div data-scroll-x className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
         <SegmentedControl
           label={t('library.section')}
           value={section}
@@ -382,7 +382,7 @@ function AlbumGrid({ albums, view }: { albums: Album[]; view: View }) {
         renderItem={(album) => (
           <Link
             to={`/album/${encodeURIComponent(album.id)}`}
-            className="flex h-14 items-center gap-3 border-b border-border px-2 hover:bg-muted/40"
+            className="flex min-h-14 items-center gap-3 border-b border-border px-2 hover:bg-muted/40"
           >
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-body font-medium">{titleOf(album, t)}</span>
@@ -418,7 +418,7 @@ function ArtistGrid({ artists, view }: { artists: Artist[]; view: View }) {
         renderItem={(artist) => (
           <Link
             to={`/artist/${encodeURIComponent(artist.id)}`}
-            className="flex h-14 items-center gap-3 border-b border-border px-2 text-body font-medium hover:bg-muted/40"
+            className="flex min-h-14 items-center gap-3 border-b border-border px-2 text-body font-medium hover:bg-muted/40"
           >
             <span className="truncate">{artistNameOf(artist, t)}</span>
           </Link>

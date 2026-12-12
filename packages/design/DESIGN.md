@@ -60,9 +60,10 @@ nothing in an app defines its own colour, radius or font size.
 12. **Accessible by default.** Every control has a label from the catalogs (no literal strings in JSX;
     the lint fails on them); focus is visible (rule 7); every control is at least 24 × 24 px in
     advanced mode and 30 × 30 px in simple mode (segments, sidebar items, tabs, buttons; the Playwright
-    test in `apps/web/e2e` measures them); `tokens.css` turns animation and transitions off under
+    test in `apps/web/e2e` measures them), and at least 44 × 44 px on a touch screen; `tokens.css` turns animation and transitions off under
     `prefers-reduced-motion: reduce`, and mobile reads `AccessibilityInfo.isReduceMotionEnabled` through
     `useReducedMotion` and gets zero durations from the theme; type scales with the system setting.
+    The checklist a new screen follows is `docs/accessibility.md` (F68).
 
 ## Simple mode (the default for every profile)
 

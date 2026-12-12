@@ -54,9 +54,13 @@
     "errorLogCopy": "Copy",
     "errorLogCopied": "Error log copied",
     "errorLogEmpty": "No problems logged.",
+    "errorLogCount_one": "{{count, number}} problem logged, newest first",
+    "errorLogCount_other": "{{count, number}} problems logged, newest first",
     "errorLogFailed": "The request service could not be reached; showing this browser's own.",
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
-    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own."
+    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own.",
+    "shortcuts": "Keyboard shortcuts",
+    "shortcutsHelp": "Space plays or pauses, the arrows seek, N and P skip, M mutes and ? shows the full list."
   }
 }

@@ -16,6 +16,7 @@ import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
 import { Menu } from '../components/Menu';
 import { TrackRow } from '../components/TrackRow';
+import { useRovingRows } from '../components/useRovingRows';
 import { focusRing } from '../components/focus';
 
 /** Album page (F9): art, title, artist, year, genre, duration; play and shuffle; tracks split by disc. */
@@ -27,6 +28,7 @@ export function AlbumPage() {
   usePageTitle(album ? titleOf(album, t) : undefined);
   const { tracks } = useAlbumTracks(id);
   const player = usePlayer();
+  const roving = useRovingRows();
   const currentId = player.queue.items[player.queue.index]?.id;
   const paused = player.status !== 'playing' && player.status !== 'loading';
 
@@ -41,6 +43,7 @@ export function AlbumPage() {
       <EmptyState
         title={t(error && !isNotFound(error) ? 'error.unreachable' : 'album.notFound')}
         quiet
+        heading="h1"
       />
     );
   }
@@ -58,8 +61,9 @@ export function AlbumPage() {
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end">
-        <div className="w-40 shrink-0 sm:w-48">
+      {/* The text wraps under the art when the two do not fit side by side (large text, F68). */}
+      <header className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
+        <div className="w-40 max-w-full shrink-0 sm:w-48">
           <Artwork
             imageId={album.imageId}
             label={title}
@@ -68,7 +72,7 @@ export function AlbumPage() {
             className="shadow-art"
           />
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:basis-64">
           <h1 className="text-display font-semibold tracking-tight">{title}</h1>
           <p className="text-body">
             {album.artistIds[0] ? (
@@ -138,41 +142,44 @@ export function AlbumPage() {
       {tracks.length === 0 ? (
         <EmptyState title={t('library.nothingHere')} quiet />
       ) : (
-        discs.map((disc) => (
-          <section
-            key={disc.disc}
-            className="flex flex-col"
-            aria-label={
-              discs.length > 1 ? t('album.disc', { number: disc.disc }) : t('library.tracks')
-            }
-          >
-            {discs.length > 1 ? (
-              <h2 className="px-2 pb-1 text-label font-medium text-muted-foreground">
-                {t('album.disc', { number: disc.disc })}
-              </h2>
-            ) : null}
-            <ol>
-              {disc.tracks.map((track) => {
-                const index = tracks.indexOf(track);
-                return (
-                  <li key={track.id}>
-                    <TrackRow
-                      track={track}
-                      index={index}
-                      showNumber
-                      showArt={false}
-                      hideAlbumLink
-                      subtitle={track.artistName !== album.artistName ? track.artistName : ''}
-                      playing={track.id === currentId}
-                      paused={paused}
-                      onPlay={() => playNow(tracks, index)}
-                    />
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-        ))
+        // One list for the keyboard across every disc.
+        <div className="flex flex-col" {...roving}>
+          {discs.map((disc) => (
+            <section
+              key={disc.disc}
+              className="flex flex-col"
+              aria-label={
+                discs.length > 1 ? t('album.disc', { number: disc.disc }) : t('library.tracks')
+              }
+            >
+              {discs.length > 1 ? (
+                <h2 className="px-2 pb-1 text-label font-medium text-muted-foreground">
+                  {t('album.disc', { number: disc.disc })}
+                </h2>
+              ) : null}
+              <ol>
+                {disc.tracks.map((track) => {
+                  const index = tracks.indexOf(track);
+                  return (
+                    <li key={track.id} data-row-item>
+                      <TrackRow
+                        track={track}
+                        index={index}
+                        showNumber
+                        showArt={false}
+                        hideAlbumLink
+                        subtitle={track.artistName !== album.artistName ? track.artistName : ''}
+                        playing={track.id === currentId}
+                        paused={paused}
+                        onPlay={() => playNow(tracks, index)}
+                      />
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          ))}
+        </div>
       )}
     </div>
   );

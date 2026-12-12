@@ -39,7 +39,7 @@ describe('Home', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Good evening, Sahil');
     const mySongs = screen.getByRole('region', { name: 'My songs' });
     expect(
-      within(mySongs).getByRole('button', { name: 'Play Fluffing a Duck' }),
+      within(mySongs).getByRole('button', { name: /^Play Fluffing a Duck(,|$)/ }),
     ).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Recently played' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Made for you' })).toBeInTheDocument();
@@ -47,7 +47,7 @@ describe('Home', () => {
     expect(screen.queryByRole('region', { name: 'Recently added' })).not.toBeInTheDocument();
     await userEvent
       .setup()
-      .click(within(mySongs).getByRole('button', { name: 'Play Fluffing a Duck' }));
+      .click(within(mySongs).getByRole('button', { name: /^Play Fluffing a Duck(,|$)/ }));
     expect(player.snapshot.queue.items[0]?.id).toBe('t3');
     expect(player.snapshot.status).toBe('playing');
   });

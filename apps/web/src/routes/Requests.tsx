@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Artwork, colorIndex } from '../components/Artwork';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
+import { focusRing } from '../components/focus';
 import {
   cancelRequest,
   hubStore,
@@ -63,6 +64,7 @@ function RequestRow({ request }: { request: MusicRequest }) {
   const name = request.matched ?? { title: request.title, artist: request.artist };
   const active = ACTIVE.has(request.status);
   const status = requestStatusText(request, t);
+  const details = [name.artist, status].filter(Boolean).join(' · ');
   const ready = request.status === 'ready';
   const play = (): void => {
     if (!playRequest(request, t)) toast(t('requests.notListed'));
@@ -76,10 +78,8 @@ function RequestRow({ request }: { request: MusicRequest }) {
         size="xs"
       />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-medium">{name.title}</span>
-        <span className="truncate text-caption text-muted-foreground">
-          {[name.artist, status].filter(Boolean).join(' · ')}
-        </span>
+        <span className="truncate font-medium">{name.title}</span>{' '}
+        <span className="truncate text-caption text-muted-foreground">{details}</span>
       </span>
     </>
   );
@@ -89,8 +89,13 @@ function RequestRow({ request }: { request: MusicRequest }) {
         <button
           type="button"
           onClick={play}
-          aria-label={`${t('requests.play')}: ${name.title}`}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+          // The name holds every word the row shows (WCAG 2.5.3).
+          aria-label={
+            details
+              ? t('requests.playRow', { title: name.title, details })
+              : `${t('requests.play')}: ${name.title}`
+          }
+          className={`flex min-w-0 flex-1 items-center gap-3 rounded-sm text-left ${focusRing}`}
         >
           {body}
           <Icon name="play" className="size-4 shrink-0 text-success" />

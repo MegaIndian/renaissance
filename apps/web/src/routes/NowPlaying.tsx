@@ -116,15 +116,10 @@ export function NowPlaying() {
           <TransportControls size="lg" withModes wrap />
         </div>
         <div className="flex items-start justify-around" data-testid="now-playing-actions">
-          <button
-            type="button"
-            disabled
-            className={disabledButton}
-            aria-label={t('player.lyrics')}
-            aria-description={mode === 'advanced' ? t('player.lyricsLater') : undefined}
-          >
+          <button type="button" disabled className={disabledButton}>
             <Icon name="lyrics" className="size-5" />
-            <span>{t('player.lyrics')}</span>
+            {/* Named by what it shows: the label, and in advanced mode the phase hint too. */}
+            <span>{t('player.lyrics')}</span>{' '}
             {mode === 'advanced' ? (
               <span className="text-caption">{t('player.lyricsLater')}</span>
             ) : null}
@@ -147,15 +142,10 @@ export function NowPlaying() {
             <Icon name="queue" className="size-5" />
             <span>{t('player.queue')}</span>
           </Link>
-          <button
-            type="button"
-            disabled
-            className={disabledButton}
-            aria-label={t('player.cast')}
-            aria-description={mode === 'advanced' ? t('player.castLater') : undefined}
-          >
+          <button type="button" disabled className={disabledButton}>
             <Icon name="cast" className="size-5" />
-            <span>{t('player.cast')}</span>
+            {/* Named by what it shows: the label, and in advanced mode the phase hint too. */}
+            <span>{t('player.cast')}</span>{' '}
             {mode === 'advanced' ? (
               <span className="text-caption">{t('player.castLater')}</span>
             ) : null}

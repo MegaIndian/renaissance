@@ -8,7 +8,7 @@ import { playlistNameOf, titleOf } from '../lib/names';
 import { addToQueue, playNext, playNow } from '../lib/actions';
 import { movePlaylistEntry, removeFromPlaylist } from '../lib/playlist-actions';
 import { openDialog } from '../lib/dialogs';
-import { usePlaylistTracks, useLibrary } from '../lib/queries';
+import { usePlaylistTracks, useLibrary, useSession } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from '../components/Artwork';
@@ -34,6 +34,7 @@ export function PlaylistPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { snapshot, ready } = useLibrary();
+  const session = useSession();
   const { playlists } = snapshot;
   const playlist = playlists.find((p) => p.id === id);
   usePageTitle(playlist ? playlistNameOf(playlist, t) : undefined);
@@ -47,7 +48,11 @@ export function PlaylistPage() {
   const paused = player.status !== 'playing' && player.status !== 'loading';
 
   // While the cache loads from disk the playlist is not known yet; say nothing rather than "gone".
-  if (!playlist) return ready ? <EmptyState title={t('playlist.notFound')} quiet /> : null;
+  // Signed out there is no cache to wait for: the screen says the playlist is not there.
+  if (!playlist)
+    return ready || session.status === 'signedOut' ? (
+      <EmptyState title={t('playlist.notFound')} quiet heading="h1" />
+    ) : null;
   const total = tracks.reduce((sum, x) => sum + x.duration, 0);
 
   const drop = (to: number): void => {
@@ -62,8 +67,9 @@ export function PlaylistPage() {
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end">
-        <div className="w-40 shrink-0 sm:w-48">
+      {/* The text wraps under the art when the two do not fit side by side (large text, F68). */}
+      <header className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
+        <div className="w-40 max-w-full shrink-0 sm:w-48">
           <Artwork
             imageId={playlist.imageId}
             label={playlistNameOf(playlist, t)}
@@ -71,7 +77,7 @@ export function PlaylistPage() {
             size="lg"
           />
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:basis-64">
           <h1 className="text-display font-semibold tracking-tight">
             {playlistNameOf(playlist, t)}
           </h1>

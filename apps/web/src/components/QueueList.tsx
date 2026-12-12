@@ -12,6 +12,7 @@ import { EmptyState } from './EmptyState';
 import { useTrackRowHeight } from './TrackList';
 import { TrackRow } from './TrackRow';
 import { VirtualList } from './VirtualList';
+import { useRovingRows } from './useRovingRows';
 
 /**
  * The queue (F22): now playing, up next with drag to reorder (and Move up / Move down in each row's
@@ -24,6 +25,7 @@ export function QueueList() {
   const snapshot = usePlayer();
   const player = getPlayer();
   const rowHeight = useTrackRowHeight();
+  const historyKeys = useRovingRows<HTMLOListElement>();
   const { queue, status } = snapshot;
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -69,7 +71,7 @@ export function QueueList() {
         />
       </section>
       <section className="flex flex-col gap-2" aria-label={t('queue.upNext')}>
-        <div className="flex items-baseline justify-between gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <h2 className="text-label font-medium text-muted-foreground">
             {t('queue.upNext')} · {t('queue.count', { count: next.length })}
           </h2>
@@ -152,9 +154,9 @@ export function QueueList() {
       {history.length ? (
         <section className="flex flex-col gap-2" aria-label={t('queue.history')}>
           <h2 className="text-label font-medium text-muted-foreground">{t('queue.history')}</h2>
-          <ol className="flex flex-col">
+          <ol className="flex flex-col" {...historyKeys}>
             {history.map((track, i) => (
-              <li key={`${track.id}-${i}`}>
+              <li key={`${track.id}-${i}`} data-row-item>
                 <TrackRow
                   track={track}
                   index={i}

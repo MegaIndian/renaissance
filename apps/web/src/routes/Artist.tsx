@@ -66,6 +66,7 @@ export function ArtistPage() {
       <EmptyState
         title={t(error && !isNotFound(error) ? 'error.unreachable' : 'artist.notFound')}
         quiet
+        heading="h1"
       />
     );
   }
@@ -75,8 +76,9 @@ export function ArtistPage() {
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end">
-        <div className="w-32 shrink-0 sm:w-40">
+      {/* The text wraps under the art when the two do not fit side by side (large text, F68). */}
+      <header className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
+        <div className="w-32 max-w-full shrink-0 sm:w-40">
           <Artwork
             imageId={artist.imageId}
             label={name}
@@ -85,7 +87,7 @@ export function ArtistPage() {
             rounded="rounded-pill"
           />
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:basis-64">
           <h1 className="text-display font-semibold tracking-tight">{name}</h1>
           <p className="text-caption text-muted-foreground">
             {[

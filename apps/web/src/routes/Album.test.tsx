@@ -82,7 +82,7 @@ describe('Album, artist and playlist pages', () => {
     ).toBeInTheDocument();
     expect(await screen.findByText('Composer from Wisconsin.')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Albums' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Play Carefree' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Play Carefree(,|$)/ })).toBeInTheDocument();
   });
 
   it('playlist: tracks from the server, rename dialog, remove entry', async () => {
@@ -91,7 +91,9 @@ describe('Album, artist and playlist pages', () => {
     renderApp('/playlist/p1');
     const user = userEvent.setup();
     expect(await screen.findByRole('heading', { level: 1, name: 'Drive' })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Play Fluffing a Duck' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: /^Play Fluffing a Duck(,|$)/ }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'More' }));
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const dialog = screen.getByRole('dialog', { name: 'Rename' });
@@ -122,7 +124,7 @@ describe('Album, artist and playlist pages', () => {
         ),
     });
     renderApp('/playlist/p1');
-    expect(await screen.findByRole('button', { name: 'Play Song 0' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Play Song 0(,|$)/ })).toBeInTheDocument();
     expect(screen.getByText(/3,000 songs/)).toBeInTheDocument();
     const list = screen.getByRole('list', { name: 'Songs' });
     const rows = within(list).getAllByRole('listitem');
