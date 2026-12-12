@@ -50,6 +50,8 @@ services:
       ANTHROPIC_INTENT_MODEL: claude-opus-5-5
       # Sent to MusicBrainz in the User-Agent, as its etiquette asks.
       RENAISSANCE_CONTACT: <an email or project url>
+      # Optional crash reports (ADR 0025): a Sentry or GlitchTip DSN; unset keeps them on the hub.
+      # RENAISSANCE_SENTRY_DSN: <dsn>
     healthcheck:
       test:
         [

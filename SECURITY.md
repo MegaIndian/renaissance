@@ -23,3 +23,5 @@ or a plan within 30.
 - Keys exist on the hub only; the apps hold the hub address and a sign-in.
 - The hub never logs request bodies or headers.
 - Nothing leaves the house except the words typed and the metadata needed for a model call; no audio.
+- Crash reports leave the house only with an error service set on the hub (`RENAISSANCE_SENTRY_DSN`)
+  and, for the player's problems, a yes on that device; the hub scrubs them first (ADR 0025).

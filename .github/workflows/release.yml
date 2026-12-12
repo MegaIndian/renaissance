@@ -62,6 +62,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter web build
+        env:
+          # The release name on crash reports the hub forwards (ADR 0025).
+          VITE_BUILD_SHA: ${{ github.sha }}
       - name: Zip web build
         run: |
           cd apps/web/dist

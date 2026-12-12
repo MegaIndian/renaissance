@@ -435,6 +435,22 @@ when MusicBrainz then answered 503 past the retries or not at all, the rows the 
 `busy`. It goes to the profile that typed them alone; the app shows it when the box still holds those
 words.
 
+## Error log and crash reports (F71)
+
+`POST /log` (any profile) takes the player's problems (`{ entries: [{ at, kind, message, detail?,
+share? }], page?, build?, agent? }`, at most 25 entries, 64 kB) and keeps them in the hub's error
+log with the profile's name; `GET /log?limit=` (admins) reads them back with the hub's own warnings
+and errors. An entry carries `share: "errors"` or `"playing"` only when that device said yes to
+crash reports in Settings. With `RENAISSANCE_SENTRY_DSN` set, those entries and the hub's own errors
+are also forwarded as Sentry envelopes to Sentry or GlitchTip, scrubbed first: no token, key,
+password, cookie, server address, e-mail or profile name, URLs cut to their path, headers by
+allow-list, and no song, album or artist unless the entry says `playing` (ADR 0025). Forwarding is
+sampled (`RENAISSANCE_SENTRY_SAMPLE_RATE`), limited (`RENAISSANCE_SENTRY_PER_MINUTE`, one event per
+problem a minute, a pause on the service's 429) and never logged through the error log.
+
+`GET /log/reporting` (any profile) answers `{ "forwarding": false }` or `{ "forwarding": true,
+"host": "glitchtip.example" }`: the host name only, never the DSN.
+
 ## Rate limit
 
 Every route but `/health` is limited per client address: `RENAISSANCE_HUB_RATE_LIMIT` requests a
@@ -507,27 +523,30 @@ Environment variables only (`apps/hub/.env.example` lists every one; `docker/hub
 the TrueNAS layout). Nothing is read from a file except `.env` through Node's own
 `--env-file-if-exists` and the SQLite database.
 
-| Variable                                | Default                      | Meaning                                                                                               |
-| --------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `RENAISSANCE_HUB_HOST`, `_PORT`         | `0.0.0.0`, `8787`            | Where to listen                                                                                       |
-| `RENAISSANCE_HUB_CORS_ORIGINS`          | dev: `localhost:5173`        | Browser origins, comma separated; empty in production: same origin                                    |
-| `RENAISSANCE_HUB_TRUST_PROXY`           | `false`                      | Trust `x-forwarded-for` behind a reverse proxy                                                        |
-| `RENAISSANCE_HUB_RATE_LIMIT`            | `120`                        | Requests a minute per client address; 0 off                                                           |
-| `RENAISSANCE_HUB_DB`                    | `./data/hub.sqlite`          | The household database; `:memory:` keeps nothing                                                      |
-| `RENAISSANCE_FETCH_MODEL_PICK`          | `false`                      | Let the model break a tie between two close Soulseek files; needs `ANTHROPIC_API_KEY` too             |
-| `RENAISSANCE_HUB_DRY_RUN`               | `false`                      | Log writes to slskd, Lidarr, Navidrome, Jellyfin instead of sending                                   |
-| `RENAISSANCE_ALBUM_DEADLINE_DAYS`       | `7`                          | Days an album request waits on Lidarr before `not_found_in_time`                                      |
-| `RENAISSANCE_LIDARR_DOWNLOADS_DIR`      | `/downloads/complete`        | slskd's completed folder as Lidarr's container sees it                                                |
-| `RENAISSANCE_LIDARR_FAILED_IMPORTS_DIR` | `<downloads>/failed_imports` | Where soularr parks refused files, as Lidarr sees it; the album poll lists this folder, once per tick |
-| `RENAISSANCE_CONTACT`                   | repo URL                     | MusicBrainz `User-Agent` contact                                                                      |
-| `JELLYFIN_URL`, `JELLYFIN_API_KEY`      |                              | Token checks (`/Users/Me`), library lookups, `Library/Refresh`                                        |
-| `ANTHROPIC_API_KEY`                     |                              | Optional; only the tie pick uses it in F61                                                            |
-| `ANTHROPIC_INTENT_MODEL`                | `claude-opus-5-5`            | The model the tie pick (and later the intent engine) calls                                            |
-| `ANTHROPIC_ENRICHMENT_MODEL`            | `claude-haiku-5-5`           | Phase 4 enrichment batches                                                                            |
-| `LIDARR_URL`, `LIDARR_API_KEY`          |                              | Artists, albums, `ManualImport`, `RefreshArtist`                                                      |
-| `LIDARR_ROOT_FOLDER`                    | Lidarr's first               | Root folder for new artists                                                                           |
-| `SLSKD_URL`, `SLSKD_API_KEY`            |                              | Soulseek search and downloads                                                                         |
-| `NAVIDROME_URL`, `_USER`, `_PASSWORD`   |                              | Optional `startScan` after an import                                                                  |
+| Variable                                        | Default                      | Meaning                                                                                               |
+| ----------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `RENAISSANCE_HUB_HOST`, `_PORT`                 | `0.0.0.0`, `8787`            | Where to listen                                                                                       |
+| `RENAISSANCE_HUB_CORS_ORIGINS`                  | dev: `localhost:5173`        | Browser origins, comma separated; empty in production: same origin                                    |
+| `RENAISSANCE_HUB_TRUST_PROXY`                   | `false`                      | Trust `x-forwarded-for` behind a reverse proxy                                                        |
+| `RENAISSANCE_HUB_RATE_LIMIT`                    | `120`                        | Requests a minute per client address; 0 off                                                           |
+| `RENAISSANCE_HUB_DB`                            | `./data/hub.sqlite`          | The household database; `:memory:` keeps nothing                                                      |
+| `RENAISSANCE_FETCH_MODEL_PICK`                  | `false`                      | Let the model break a tie between two close Soulseek files; needs `ANTHROPIC_API_KEY` too             |
+| `RENAISSANCE_HUB_DRY_RUN`                       | `false`                      | Log writes to slskd, Lidarr, Navidrome, Jellyfin instead of sending                                   |
+| `RENAISSANCE_ALBUM_DEADLINE_DAYS`               | `7`                          | Days an album request waits on Lidarr before `not_found_in_time`                                      |
+| `RENAISSANCE_LIDARR_DOWNLOADS_DIR`              | `/downloads/complete`        | slskd's completed folder as Lidarr's container sees it                                                |
+| `RENAISSANCE_LIDARR_FAILED_IMPORTS_DIR`         | `<downloads>/failed_imports` | Where soularr parks refused files, as Lidarr sees it; the album poll lists this folder, once per tick |
+| `RENAISSANCE_CONTACT`                           | repo URL                     | MusicBrainz `User-Agent` contact                                                                      |
+| `RENAISSANCE_SENTRY_DSN`                        |                              | Optional Sentry or GlitchTip DSN; shared crash reports and the hub's errors are forwarded, scrubbed   |
+| `RENAISSANCE_SENTRY_SAMPLE_RATE`, `_PER_MINUTE` | `1`, `30`                    | Share of reports forwarded; most a minute across the house                                            |
+| `RENAISSANCE_BUILD_SHA`                         | `hub@<version>`              | The hub's release on forwarded events                                                                 |
+| `JELLYFIN_URL`, `JELLYFIN_API_KEY`              |                              | Token checks (`/Users/Me`), library lookups, `Library/Refresh`                                        |
+| `ANTHROPIC_API_KEY`                             |                              | Optional; only the tie pick uses it in F61                                                            |
+| `ANTHROPIC_INTENT_MODEL`                        | `claude-opus-5-5`            | The model the tie pick (and later the intent engine) calls                                            |
+| `ANTHROPIC_ENRICHMENT_MODEL`                    | `claude-haiku-5-5`           | Phase 4 enrichment batches                                                                            |
+| `LIDARR_URL`, `LIDARR_API_KEY`                  |                              | Artists, albums, `ManualImport`, `RefreshArtist`                                                      |
+| `LIDARR_ROOT_FOLDER`                            | Lidarr's first               | Root folder for new artists                                                                           |
+| `SLSKD_URL`, `SLSKD_API_KEY`                    |                              | Soulseek search and downloads                                                                         |
+| `NAVIDROME_URL`, `_USER`, `_PASSWORD`           |                              | Optional `startScan` after an import                                                                  |
 
 Secrets (`*_API_KEY`, `NAVIDROME_PASSWORD`) are typed as secrets: `describe()` reports presence
 only, request logging is off, error messages carry a path but never a query string or header. The

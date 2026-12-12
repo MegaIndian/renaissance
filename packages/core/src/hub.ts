@@ -377,6 +377,12 @@ export const ClientErrorEntry = z.object({
   message: z.string().min(1).max(500),
   /** Anything that helps: the song, the URL without its query, the browser's error name. */
   detail: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * This device's crash-report answer when the problem happened (F71, ADR 0025). Absent: the row
+   * stays in the hub's own log. `errors`: the hub may also forward it, scrubbed, to the error service
+   * it is set up with. `playing`: the same, keeping the song's title and artist.
+   */
+  share: z.enum(['errors', 'playing']).optional(),
 });
 export type ClientErrorEntry = z.infer<typeof ClientErrorEntry>;
 
@@ -402,6 +408,15 @@ export const ErrorLogRow = z.object({
   detail: z.record(z.string(), z.unknown()).optional(),
 });
 export type ErrorLogRow = z.infer<typeof ErrorLogRow>;
+
+/** `GET /log/reporting` (F71): whether the hub forwards shared reports, and to which host. */
+export const CrashReporting = z.object({
+  /** True when `RENAISSANCE_SENTRY_DSN` is set; false means reports stay in the hub's own log. */
+  forwarding: z.boolean(),
+  /** The error service's host name, never its key. */
+  host: z.string().optional(),
+});
+export type CrashReporting = z.infer<typeof CrashReporting>;
 
 // Library hits (the hub's Jellyfin search)
 

@@ -40,6 +40,8 @@ import type { Fetch } from './http.js';
 import { jellyfinLibrary } from './jellyfin/library.js';
 import type { JellyfinLibrary } from './jellyfin/library.js';
 import { teeLogger } from './log.js';
+import { crashForwarder } from './report/forward.js';
+import type { CrashForwarder } from './report/forward.js';
 import type { Logger } from './log.js';
 import { createRequestService } from './requests/service.js';
 import { askRoutes } from './routes/ask.js';
@@ -105,17 +107,31 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     forceCloseConnections: true,
   });
   const stores = options.stores ?? createStores(config.databasePath);
-  // Warnings and errors also go to the error log, read in the player's Settings.
-  const log: Logger = teeLogger(app.log, (level, obj, msg) =>
-    stores.errors.add({
-      source: 'hub',
-      level,
-      kind: typeof obj.kind === 'string' ? obj.kind : 'hub',
-      message: msg,
-      detail: scrubDetail(obj),
-    }),
-  );
   const doFetch = options.fetch ?? fetch;
+  // Crash reports (F71, ADR 0025): only with a DSN set. Its own failures go to the container's
+  // log (`app.log`), never through the tee below, so a dead error service cannot feed itself.
+  const forwarder: CrashForwarder | undefined = config.sentry
+    ? crashForwarder({
+        dsn: config.sentry.dsn,
+        sampleRate: config.sentry.sampleRate,
+        perMinute: config.sentry.perMinute,
+        release: config.buildSha ?? `hub@${version}`,
+        environment: config.environment,
+        version,
+        fetch: doFetch,
+        log: app.log,
+        names: () => stores.profiles.list().map((p) => p.name),
+      })
+    : undefined;
+  // Warnings and errors also go to the error log, read in the player's Settings; errors also to the
+  // error service when one is set.
+  const log: Logger = teeLogger(app.log, (level, obj, msg) => {
+    const kind = typeof obj.kind === 'string' ? obj.kind : 'hub';
+    const detail = scrubDetail(obj);
+    stores.errors.add({ source: 'hub', level, kind, message: msg, detail });
+    if (level === 'error' && kind !== 'crash-forward')
+      forwarder?.capture({ source: 'hub', level, kind, message: msg, detail });
+  });
   // An upstream failure a route did not catch is a hub-side 502 that names the service and
   // nothing else: Fastify's default would answer with Jellyfin's or Lidarr's own status and
   // message, so a revoked token read as the hub's 401 and a path leaked (production AI).
@@ -299,7 +315,12 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
       },
     });
   await previewRoutes(app, { deezer: options.deezer ?? deezer, log });
-  await logRoutes(app, { authenticator, errors: stores.errors, log });
+  await logRoutes(app, {
+    authenticator,
+    errors: stores.errors,
+    log,
+    ...(forwarder ? { forwarder } : {}),
+  });
   await discoverRoutes(app, {
     authenticator,
     discover,
@@ -355,6 +376,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     runner.stop();
     if (discoverTimer) clearInterval(discoverTimer);
     if (tagTimer) clearInterval(tagTimer);
+    await forwarder?.flush();
     if (!options.stores) stores.close();
   });
   return app;
