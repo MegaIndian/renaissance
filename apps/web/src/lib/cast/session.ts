@@ -5,13 +5,14 @@
  * play, pause, seek, next and volume drive it, and the queue carries on from song to song. Stopping
  * from the app brings the song back to this device at the same spot, still playing if it was; a
  * session that ends any other way (the TV turned off, another phone took over) leaves it paused here.
+ * A reload while casting rejoins the TV on its own (`rejoinCasting`) and follows the song it plays.
  *
  * Everything from the page comes in through `CastHost` (see `CastButton`), never by import.
  */
 import { castPlaybackSettings, RemoteAudioPort } from '@renaissance/core/remote-audio';
 import type { PlaybackSettings, Player, Store, Track } from '@renaissance/core';
 
-import { createCastControl } from './control';
+import { createCastControl, isLoopback } from './control';
 import type { CastControl } from './control';
 import { loadCastSdk } from './sdk';
 import type { CastContextLike, CastSdk } from './sdk';
@@ -26,6 +27,10 @@ export interface CastHost {
   t: (key: string, options?: Record<string, unknown>) => string;
   toast: (message: string, options?: { tone?: 'info' | 'danger' }) => void;
   debug: (message: string, error: unknown) => void;
+  /** The media server's address the app signed in to, which the TV fetches the stream from. */
+  serverUrl: () => string | null;
+  /** Kept across a reload: whether this page was casting, so the next load rejoins the TV. */
+  remember: (casting: boolean) => void;
 }
 
 interface Active {
@@ -40,6 +45,13 @@ let context: CastContextLike | null = null;
 let active: Active | null = null;
 
 const OFF: CastState = { status: 'off', device: null };
+/** How long a reloaded page waits for the TV's session to come back before it stops trying. */
+const REJOIN_MS = 10_000;
+/** How long a rejoined page waits for the TV to say which song it plays. */
+const ADOPT_MS = 10_000;
+
+/** Resolves a rejoin that is waiting for the TV's session. */
+let joined: (() => void) | null = null;
 
 /** Title, artist, album and the artwork for the TV's screen. */
 function describe(h: CastHost, track: Track) {
@@ -52,28 +64,67 @@ function describe(h: CastHost, track: Track) {
   };
 }
 
-function connect(h: CastHost, sdk: CastSdk, ctx: CastContextLike): void {
+/**
+ * Casting starts, or (`rejoin`) a session that was already there comes back: after a reload the TV
+ * is the truth, so nothing here plays and the queue follows the song the TV says it plays.
+ */
+function connect(h: CastHost, sdk: CastSdk, ctx: CastContextLike, rejoin = false): void {
   if (active) return;
   const control = createCastControl(sdk, ctx);
   const port = new RemoteAudioPort(control, { describe: (track) => describe(h, track) });
   const { status, volume } = h.player.snapshot;
   active = { control, port, localVolume: volume };
-  // The slider shows the TV's volume while casting, whichever remote changed it.
+  // The slider shows the TV's volume while casting, whichever remote changed it; setting it sends
+  // it to the TV, whose report of it must not set it again.
+  let following = false;
   control.onVolume((level) => {
-    if (Math.abs(level - h.player.snapshot.volume) > 0.005) h.player.setVolume(level);
+    if (following || Math.abs(level - h.player.snapshot.volume) <= 0.005) return;
+    following = true;
+    try {
+      h.player.setVolume(level);
+    } finally {
+      following = false;
+    }
   });
   h.player.setOutput(
     {
       audio: port,
-      // The TV fetches the stream on the home network, and plays only some codecs directly.
+      // The TV fetches the stream from the server on the home network, and plays only some codecs.
+      remote: true,
       network: () => 'wifi',
       settings: () => castPlaybackSettings(h.settings()),
     },
-    status === 'playing' || status === 'loading',
+    !rejoin && (status === 'playing' || status === 'loading'),
   );
+  if (rejoin) follow(h, control);
+  h.remember(true);
   const device = ctx.getCurrentSession()?.getCastDevice().friendlyName || h.t('cast.aTv');
   h.state.set({ status: 'on', device });
-  h.toast(h.t('cast.playingOn', { device }));
+  h.toast(h.t(rejoin ? 'cast.rejoined' : 'cast.playingOn', { device }));
+  joined?.();
+}
+
+/**
+ * The queue moves to the song the TV plays, at its spot, as soon as the TV says what that is (at
+ * once, or with its first report). A song this queue does not hold leaves the queue as it is.
+ */
+function follow(h: CastHost, control: CastControl): void {
+  let done = false;
+  const tryNow = (): void => {
+    if (done || active?.control !== control) return;
+    const now = control.current?.();
+    if (!now) return;
+    done = true;
+    stop();
+    clearTimeout(timer);
+    h.player.adopt(now);
+  };
+  const stop = control.on(tryNow);
+  const timer = setTimeout(() => {
+    done = true;
+    stop();
+  }, ADOPT_MS);
+  tryNow();
 }
 
 /** The sound comes back to this device; `resume` keeps it playing when it was. */
@@ -87,6 +138,7 @@ function handBack(h: CastHost, resume: boolean): void {
   player.setVolume(current.localVolume);
   current.port.destroy();
   current.control.dispose();
+  h.remember(false);
   h.state.set(OFF);
 }
 
@@ -100,11 +152,10 @@ function setUp(sdk: CastSdk): CastContextLike {
   const { SessionState, CastContextEventType } = sdk.framework;
   ctx.addEventListener(CastContextEventType.SESSION_STATE_CHANGED, ({ sessionState }) => {
     if (!host) return;
-    if (
-      sessionState === SessionState.SESSION_STARTED ||
-      sessionState === SessionState.SESSION_RESUMED
-    ) {
+    if (sessionState === SessionState.SESSION_STARTED) {
       connect(host, sdk, ctx);
+    } else if (sessionState === SessionState.SESSION_RESUMED) {
+      connect(host, sdk, ctx, true);
     } else if (sessionState === SessionState.SESSION_ENDED && active) {
       handBack(host, false);
       host.toast(host.t('cast.ended'));
@@ -117,6 +168,12 @@ function setUp(sdk: CastSdk): CastContextLike {
 /** Load the SDK if needed, open the device picker, and cast to the TV chosen. */
 export async function startCasting(h: CastHost): Promise<void> {
   if (h.state.get().status !== 'off') return;
+  // The TV fetches the stream itself: on the TV, `localhost` is the TV.
+  const server = h.serverUrl();
+  if (server && isLoopback(server)) {
+    h.toast(h.t('cast.localhost'), { tone: 'danger' });
+    return;
+  }
   host = h;
   h.state.set({ status: 'connecting', device: null });
   try {
@@ -133,6 +190,39 @@ export async function startCasting(h: CastHost): Promise<void> {
     }
   } finally {
     if (!active) h.state.set(OFF);
+  }
+}
+
+/**
+ * After a reload while casting: load the SDK, which joins this site's session on the TV by itself
+ * (origin-scoped auto-join), and follow what the TV plays. Nothing plays here meanwhile; no
+ * session within a few seconds (the TV was turned off) and casting is forgotten.
+ */
+export async function rejoinCasting(h: CastHost): Promise<void> {
+  if (h.state.get().status !== 'off') return;
+  host = h;
+  h.state.set({ status: 'connecting', device: null });
+  try {
+    const sdk = await loadCastSdk();
+    const ctx = setUp(sdk);
+    if (!active && ctx.getCurrentSession()) connect(h, sdk, ctx, true);
+    if (!active) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, REJOIN_MS);
+        joined = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+    }
+  } catch (error) {
+    h.debug('cast rejoin failed', error);
+  } finally {
+    joined = null;
+    if (!active) {
+      h.remember(false);
+      h.state.set(OFF);
+    }
   }
 }
 
@@ -156,4 +246,5 @@ export function resetCastForTests(): void {
   host = null;
   active = null;
   context = null;
+  joined = null;
 }

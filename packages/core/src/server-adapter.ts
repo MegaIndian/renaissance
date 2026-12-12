@@ -238,7 +238,8 @@ export interface ServerAdapter {
   /**
    * The URL a track plays from. `direct`: the policy chose direct play, so the file itself is
    * served as it is (no negotiation, no transcode: the fastest start); otherwise the server may
-   * transcode to the quality asked.
+   * transcode to the quality asked. `remote`: the URL is for a receiver on the home network (a cast
+   * TV), so it must be the server's own address, never a helper next to this page.
    */
   streamUrl(
     session: Session,
@@ -246,6 +247,7 @@ export interface ServerAdapter {
     quality: StreamQuality,
     playSessionId?: string,
     direct?: boolean,
+    options?: { remote?: boolean },
   ): string;
   downloadUrl(session: Session, track: Track): string;
   imageUrl(session: Session, imageId: string, width?: number): string;

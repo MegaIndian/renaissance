@@ -1,4 +1,4 @@
-import { Player, createStore, defaultPlaybackSettings } from '@renaissance/core';
+import { Player, createStore, defaultPlaybackSettings, replace } from '@renaissance/core';
 import type { RemoteChange } from '@renaissance/core/remote-audio';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,16 +8,26 @@ import { toast, toastStore } from '../toast';
 import { createCastControl } from './control';
 import { loadCastSdk, resetCastSdkForTests } from './sdk';
 import type { CastSdk } from './sdk';
-import { resetCastForTests, startCasting, stopCasting } from './session';
+import { rejoinCasting, resetCastForTests, startCasting, stopCasting } from './session';
 import type { CastHost } from './session';
 import type { CastState } from './state';
 import { castSupport, castSupported } from './support';
 
 const castStore = createStore<CastState>({ status: 'off', device: null });
 let castHost: CastHost;
+/** What the page kept for the next reload: true while casting. */
+let remembered: boolean[] = [];
 
 /** A stand-in for Google's Cast sender: one TV, every call recorded. */
-function fakeSdk(options: { device?: string; refuseLoad?: boolean; holdLoads?: boolean } = {}) {
+function fakeSdk(
+  options: {
+    device?: string;
+    refuseLoad?: boolean;
+    holdLoads?: boolean;
+    /** The receiver reports a volume change before `setVolumeLevel` returns, as a stub SDK may. */
+    echoVolume?: boolean;
+  } = {},
+) {
   const log: string[] = [];
   /** With `holdLoads`, each load waits here for the receiver's answer (an error code or none). */
   const held: ((failure?: string) => void)[] = [];
@@ -26,6 +36,8 @@ function fakeSdk(options: { device?: string; refuseLoad?: boolean; holdLoads?: b
   let sessionHandler: ((e: { sessionState: string }) => void) | null = null;
   let idleReason: string | null = null;
   let mediaGone = false;
+  /** What the receiver plays, as its media session says (a song an earlier visit sent). */
+  let playing: { trackId: string; state: string; time: number } | null = null;
   const castSession = {
     loadMedia: (request: (typeof loads)[number]) => {
       loads.push(request);
@@ -34,7 +46,15 @@ function fakeSdk(options: { device?: string; refuseLoad?: boolean; holdLoads?: b
       }
       return Promise.resolve(options.refuseLoad ? 'LOAD_FAILED' : undefined);
     },
-    getMediaSession: () => (mediaGone ? null : { idleReason }),
+    getMediaSession: () =>
+      mediaGone
+        ? null
+        : {
+            idleReason,
+            playerState: playing?.state ?? null,
+            media: playing ? { customData: { trackId: playing.trackId } } : null,
+            getEstimatedTime: () => playing?.time ?? 0,
+          },
     getCastDevice: () => ({ friendlyName: options.device ?? 'Living Room TV' }),
   };
   let current: typeof castSession | null = null;
@@ -77,6 +97,9 @@ function fakeSdk(options: { device?: string; refuseLoad?: boolean; holdLoads?: b
     }
     setVolumeLevel() {
       log.push(`volume ${remote.volumeLevel}`);
+      if (options.echoVolume) {
+        for (const h of [...changeHandlers]) h({ field: 'volumeLevel', value: remote.volumeLevel });
+      }
     }
     addEventListener(_t: string, h: (e: { field: string; value: unknown }) => void) {
       changeHandlers.add(h);
@@ -133,6 +156,14 @@ function fakeSdk(options: { device?: string; refuseLoad?: boolean; holdLoads?: b
     held,
     remote,
     fire,
+    /** The receiver already plays this song (sent by an earlier visit of the page). */
+    plays(trackId: string, state: string, time: number) {
+      playing = { trackId, state, time };
+    },
+    /** A session to this site is already up, as the SDK's auto-join finds it after a reload. */
+    joinExisting() {
+      current = castSession;
+    },
     /** The session drops its media, as the sender does once a song is over. */
     dropMedia() {
       mediaGone = true;
@@ -166,9 +197,10 @@ function installSdk(fake: Fake): void {
 /** The page as the cast code sees it: core's player over a fake device output. */
 function newPlayer() {
   const audio = new FakeAudio();
+  const { adapter } = fakeAdapter();
   const player = new Player({
     audio,
-    adapter: fakeAdapter().adapter,
+    adapter,
     session: () => session,
     reporter: null,
   });
@@ -180,14 +212,17 @@ function newPlayer() {
     t: (key, options = {}) => i18n.t(key, options),
     toast,
     debug: () => undefined,
+    serverUrl: () => 'http://demo.local',
+    remember: (casting) => remembered.push(casting),
   };
-  return { audio, player };
+  return { audio, player, adapter };
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   resetCastForTests();
+  remembered = [];
   castStore.set({ status: 'off', device: null });
   resetCastSdkForTests();
 });
@@ -251,12 +286,13 @@ describe('createCastControl', () => {
     const changes: RemoteChange[] = [];
     control.on((c) => changes.push(c));
     await control.load({
-      url: '/flac/1?ApiKey=t',
+      url: 'http://jellyfin.lan:8096/Audio/1/stream?ApiKey=t',
       contentType: 'audio/flac',
       position: 12,
       duration: 200,
       autoplay: true,
       metadata: { title: 'One', artist: 'A', album: 'LP', images: ['/art/1.jpg'] },
+      trackId: '1',
     });
     const sent = fake.loads[0] as unknown as {
       autoplay: boolean;
@@ -267,9 +303,11 @@ describe('createCastControl', () => {
         streamType: string;
         duration: number;
         metadata: { title: string; artist: string; albumName: string; images: { url: string }[] };
+        customData: unknown;
       };
     };
-    expect(sent.media.contentId).toBe('https://app.example/flac/1?ApiKey=t');
+    expect(sent.media.contentId).toBe('http://jellyfin.lan:8096/Audio/1/stream?ApiKey=t');
+    expect(sent.media.customData).toEqual({ trackId: '1' });
     expect(sent.media.contentType).toBe('audio/flac');
     expect(sent.media.streamType).toBe('BUFFERED');
     expect(sent.media.metadata).toMatchObject({ title: 'One', artist: 'A', albumName: 'LP' });
@@ -324,6 +362,55 @@ describe('createCastControl', () => {
     expect(volumes).toEqual([0.7]);
   });
 
+  it('refuses a stream the TV cannot fetch: a path on this page or a localhost address', async () => {
+    const fake = fakeSdk();
+    fake.context.requestSession();
+    const control = createCastControl(fake.sdk, fake.context, 'https://music.example.ts.net/');
+    const request = {
+      contentType: 'audio/flac',
+      position: 0,
+      duration: null,
+      autoplay: true,
+      metadata: null,
+      trackId: '1',
+    };
+    for (const url of [
+      '/flac/1?ApiKey=t',
+      'http://localhost:8096/Audio/1/stream',
+      'http://127.0.0.1:8096/Audio/1/stream',
+      'http://[::1]:8096/Audio/1/stream',
+    ]) {
+      await expect(control.load({ ...request, url })).rejects.toThrow('cast-unreachable');
+    }
+    expect(fake.loads).toEqual([]);
+  });
+
+  it('a volume the receiver reports back at once is not taken as a change from the TV', () => {
+    const fake = fakeSdk({ echoVolume: true });
+    fake.context.requestSession();
+    const control = createCastControl(fake.sdk, fake.context);
+    const volumes: number[] = [];
+    control.onVolume((v) => volumes.push(v));
+    control.setVolume(0.3);
+    fake.change('volumeLevel', 0.3); // the same report again, later
+    expect(volumes).toEqual([]);
+    fake.change('volumeLevel', 0.8); // the TV's own remote
+    expect(volumes).toEqual([0.8]);
+  });
+
+  it('says which of this app’s songs the receiver plays and where, or null', () => {
+    const fake = fakeSdk();
+    fake.context.requestSession();
+    const control = createCastControl(fake.sdk, fake.context);
+    expect(control.current?.()).toBeNull();
+    fake.plays('t2', 'PLAYING', 77);
+    expect(control.current?.()).toEqual({ trackId: 't2', position: 77, playing: true });
+    fake.plays('t2', 'PAUSED', 80);
+    expect(control.current?.()).toEqual({ trackId: 't2', position: 80, playing: false });
+    fake.plays('t2', 'IDLE', 0);
+    expect(control.current?.()).toBeNull();
+  });
+
   it('a load with no session, or one the receiver refuses, rejects', async () => {
     const fake = fakeSdk({ refuseLoad: true });
     const control = createCastControl(fake.sdk, fake.context);
@@ -334,6 +421,7 @@ describe('createCastControl', () => {
       duration: null,
       autoplay: true,
       metadata: null,
+      trackId: null,
     };
     await expect(control.load(request)).rejects.toThrow('cast-no-session');
     fake.context.requestSession();
@@ -513,6 +601,132 @@ describe('casting session', () => {
     expect(castStore.get()).toEqual({ status: 'on', device: 'Den' });
     fake.fire('SESSION_RESUMED'); // already connected: nothing doubles
     expect(castStore.get().device).toBe('Den');
+  });
+});
+
+describe('casting after a reload', () => {
+  /** The page as a reload leaves it: the queue back, paused at the spot it last saved. */
+  function reloaded() {
+    const page = newPlayer();
+    page.player.restore(replace(page.player.snapshot.queue, tracks.slice(0, 3), 0), 12);
+    page.audio.log = [];
+    return page;
+  }
+
+  it('rejoins the TV by itself and follows the song and spot it plays, playing nothing here', async () => {
+    const fake = fakeSdk({ device: 'Den' });
+    installSdk(fake);
+    const { audio, player } = reloaded();
+    fake.joinExisting();
+    fake.plays('t2', 'PLAYING', 77);
+    await rejoinCasting(castHost);
+    expect(castStore.get()).toEqual({ status: 'on', device: 'Den' });
+    expect(toastStore.get()?.message).toBe('Still playing on Den');
+    expect(player.snapshot).toMatchObject({ status: 'playing', position: 77 });
+    expect(player.snapshot.queue.index).toBe(1);
+    expect(fake.loads).toEqual([]);
+    expect(audio.log.filter((l) => l.startsWith('play') || l.startsWith('load'))).toEqual([]);
+    expect(remembered.at(-1)).toBe(true);
+    // The app's controls drive the TV's song, and its end moves the queue on there.
+    player.pause();
+    expect(fake.log).toEqual(['pause']);
+    fake.change('currentTime', 90);
+    expect(player.snapshot.position).toBe(90);
+    fake.change('playerState', 'IDLE', 'FINISHED');
+    await flush();
+    expect(fake.loads).toHaveLength(1);
+    expect(player.snapshot.queue.index).toBe(2);
+    stopCasting();
+    expect(remembered.at(-1)).toBe(false);
+  });
+
+  it('follows the TV once it says what it plays, when the session comes back before its song', async () => {
+    const fake = fakeSdk();
+    installSdk(fake);
+    const { player } = reloaded();
+    fake.joinExisting();
+    await rejoinCasting(castHost);
+    expect(player.snapshot).toMatchObject({ status: 'paused', position: 12 });
+    fake.plays('t3', 'PAUSED', 41);
+    fake.remote.isPaused = true;
+    fake.change('playerState', 'PAUSED');
+    expect(player.snapshot).toMatchObject({ status: 'paused', position: 41 });
+    expect(player.snapshot.queue.index).toBe(2);
+    expect(fake.loads).toEqual([]);
+    // Play resumes the TV's song where it is, without sending it again.
+    await player.play();
+    expect(fake.log).toEqual(['play']);
+    expect(fake.loads).toEqual([]);
+  });
+
+  it('a TV playing a song this queue does not hold leaves the queue as it is', async () => {
+    const fake = fakeSdk();
+    installSdk(fake);
+    const { player } = reloaded();
+    fake.joinExisting();
+    fake.plays('elsewhere', 'PLAYING', 5);
+    await rejoinCasting(castHost);
+    expect(player.snapshot).toMatchObject({ status: 'paused', position: 12 });
+    expect(player.snapshot.queue.index).toBe(0);
+  });
+
+  it('no session comes back (the TV was turned off): casting is forgotten and nothing plays', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = fakeSdk();
+      installSdk(fake);
+      const { audio, player } = reloaded();
+      const pending = rejoinCasting(castHost);
+      expect(castStore.get().status).toBe('connecting');
+      await vi.advanceTimersByTimeAsync(10_000);
+      await pending;
+      expect(castStore.get().status).toBe('off');
+      expect(remembered).toEqual([false]);
+      expect(player.snapshot.status).toBe('paused');
+      expect(audio.log).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a volume the TV reports back while it is set does not loop', async () => {
+    const fake = fakeSdk({ echoVolume: true });
+    installSdk(fake);
+    const { player } = newPlayer();
+    player.playTracks(tracks.slice(0, 2), 0);
+    await startCasting(castHost);
+    await flush();
+    player.setVolume(0.33);
+    expect(player.snapshot.volume).toBe(0.33);
+    expect(fake.log.filter((l) => l.startsWith('volume'))).toEqual(['volume 0.33']);
+    fake.change('volumeLevel', 0.7); // the TV's own remote
+    expect(player.snapshot.volume).toBe(0.7);
+  });
+
+  it('a server signed in to as localhost cannot be cast from, and says why', async () => {
+    const fake = fakeSdk();
+    installSdk(fake);
+    newPlayer();
+    castHost.serverUrl = () => 'http://localhost:8096';
+    await startCasting(castHost);
+    expect(toastStore.get()).toMatchObject({
+      message:
+        "The TV can't reach a server at localhost. Sign in with the server's network address to cast.",
+      tone: 'danger',
+    });
+    expect(document.head.append).not.toHaveBeenCalled();
+    expect(castStore.get().status).toBe('off');
+  });
+
+  it('casting sends the server’s own stream address, never the page’s FLAC helper', async () => {
+    const fake = fakeSdk();
+    installSdk(fake);
+    const { player, adapter } = newPlayer();
+    const streamUrl = vi.spyOn(adapter, 'streamUrl');
+    player.playTracks(tracks.slice(0, 2), 0);
+    await startCasting(castHost);
+    await flush();
+    expect(streamUrl.mock.calls.at(-1)?.[5]).toEqual({ remote: true });
   });
 });
 

@@ -27,6 +27,15 @@ export interface RemoteLoadRequest {
   duration: number | null;
   autoplay: boolean;
   metadata: RemoteMetadata | null;
+  /** The song's id, kept on the receiver so a page that rejoins it knows what it plays. */
+  trackId: string | null;
+}
+
+/** What the receiver plays now, as a page that rejoins it finds it. */
+export interface RemoteNow {
+  trackId: string;
+  position: number;
+  playing: boolean;
 }
 
 export type RemoteState = 'idle' | 'playing' | 'paused' | 'buffering';
@@ -48,6 +57,8 @@ export interface RemoteControl {
   seek(seconds: number): void;
   setVolume(volume: number): void;
   on(listener: (change: RemoteChange) => void): () => void;
+  /** The song this app put on the receiver and where it is, or null when it holds none. */
+  current?(): RemoteNow | null;
 }
 
 /**
@@ -191,6 +202,7 @@ export class RemoteAudioPort implements AudioPort {
       duration: track?.duration || null,
       autoplay: true,
       metadata: track && this.options.describe ? this.options.describe(track) : null,
+      trackId: track?.id ?? null,
     };
     this.last = song;
     this.stale = false;
@@ -232,6 +244,21 @@ export class RemoteAudioPort implements AudioPort {
     this.stale = false;
     this.pos = position;
     this.dur = source?.track.duration ?? 0;
+  }
+
+  /** The receiver already plays this song (rejoined after a reload): follow it, send nothing. */
+  adopt(url: string, position: number, source: AudioSource, playing: boolean): void {
+    this.generation += 1;
+    this.pending = null;
+    this.loading = false;
+    this.pauseAfterLoad = false;
+    this.seekAfterLoad = null;
+    this.last = { url, position, source };
+    this.stale = false;
+    this.live = true;
+    this.pos = position;
+    this.dur = source.track.duration ?? 0;
+    this.emit({ type: playing ? 'playing' : 'paused' });
   }
 
   play(): Promise<void> {

@@ -3,9 +3,17 @@
  * Only the parts Renaissance uses are typed here; the unit tests hand in a fake with the same shape.
  */
 
+/** The receiver's song (`chrome.cast.media.Media`): what it is, its state and where it is. */
+export interface CastMediaSessionLike {
+  idleReason?: string | null;
+  playerState?: string | null;
+  media?: { customData?: unknown } | null;
+  getEstimatedTime?(): number;
+}
+
 export interface CastSessionLike {
   loadMedia(request: unknown): Promise<string | undefined | void>;
-  getMediaSession(): { idleReason?: string | null } | null;
+  getMediaSession(): CastMediaSessionLike | null;
   getCastDevice(): { friendlyName?: string };
 }
 
@@ -47,6 +55,7 @@ export interface CastMediaInfoLike {
   streamType?: string;
   duration?: number | null;
   metadata?: CastMetadataLike;
+  customData?: unknown;
 }
 
 export interface CastLoadRequestLike {

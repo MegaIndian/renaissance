@@ -43,6 +43,11 @@ export interface AudioPort {
   duration(): number;
   on(listener: (event: AudioEvent) => void): () => void;
   destroy(): void;
+  /**
+   * A remote output that already holds this source (a TV rejoined after a reload) takes it as its
+   * current song at `position` without fetching it again. Absent on the device's own output.
+   */
+  adopt?(url: string, position: number, source: AudioSource, playing: boolean): void;
 }
 
 export type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error';
@@ -67,6 +72,8 @@ export interface PlayerSnapshot {
  */
 export interface PlayerOutput {
   audio: AudioPort;
+  /** A receiver elsewhere on the network: stream URLs are the server's own address. */
+  remote?: boolean;
   network?: () => NetworkClass;
   settings?: () => PlaybackSettings;
 }
@@ -153,6 +160,44 @@ export class Player {
     }
   }
 
+  /**
+   * The remote output already plays a song of this queue (a TV rejoined after a reload): the
+   * receiver is the truth, so the queue moves to that song, at the receiver's position and play
+   * state, without sending it again or counting a play. False, and nothing changes, when the song
+   * is not in the queue or the sound is on this device.
+   */
+  adopt(now: { trackId: string; position: number; playing: boolean }): boolean {
+    if (this.onDevice) return false;
+    const before = this.queue;
+    const index =
+      Q.current(before)?.id === now.trackId
+        ? before.index
+        : before.items.findIndex((track) => track.id === now.trackId);
+    if (index < 0) return false;
+    const queue = index === before.index ? before : Q.jumpTo(before, index);
+    const track = Q.current(queue);
+    const key = queue.keys[queue.index];
+    const stream = track ? this.streamFor(track) : null;
+    if (!track || key === undefined || !stream) return false;
+    const position = Math.max(0, now.position);
+    const source = { track, method: stream.method };
+    if (this.out.audio.adopt) this.out.audio.adopt(stream.url, position, source, now.playing);
+    else this.out.audio.load(stream.url, position, source);
+    this.loadedKey = key;
+    this.preloaded = null;
+    this.patch({
+      queue,
+      status: now.playing ? 'playing' : 'paused',
+      position,
+      duration: track.duration,
+      method: stream.method,
+      quality: stream.quality,
+      error: null,
+    });
+    this.preloadNext(queue);
+    return true;
+  }
+
   get snapshot(): PlayerSnapshot {
     return this.store.get();
   }
@@ -196,6 +241,7 @@ export class Player {
         decision.quality,
         playSessionId,
         decision.method === 'direct',
+        ...(this.out.remote ? [{ remote: true }] : []),
       ),
       method: decision.method,
       quality: decision.quality,

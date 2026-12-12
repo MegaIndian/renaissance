@@ -23,24 +23,57 @@ that and leave two queues to reconcile when casting stops.
    FLAC, Opus, Vorbis, WAV) and the network counts as Wi-Fi; everything else is transcoded to MP3 by
    Jellyfin.
 4. On web, the Cast SDK is loaded from Google only when someone presses the cast button, which shows
-   only in Chrome and Edge on a secure page. The cast code gets the page's player, store and helpers
-   handed in rather than importing them, so the shell's chunks are unchanged.
-5. The stream URL handed to the TV is the same URL the page plays, so it carries the token in the
-   query (ADR 0011). It goes from the browser to the receiver over the Cast channel, which is
-   encrypted; the app never logs it. Image URLs stay anonymous (ADR 0008).
+   only in Chrome and Edge on a secure page, or when a page reloaded while casting rejoins the TV.
+   The cast code gets the page's player, store and helpers handed in rather than importing them, so
+   the shell's chunks are unchanged.
+5. The page's Content-Security-Policy allows exactly the three scripts Google's sender loads, by
+   full path: `https://www.gstatic.com/cv/js/sender/v1/cast_sender.js`, the framework it adds
+   (`.../cast/sdk/libs/sender/1.0/cast_framework.js`) and Chrome's versioned sender under
+   `.../eureka/clank/`. Nothing else on gstatic, no `unsafe-*`, no frames: the sender adds none.
+   Connections are already `connect-src *`. `e2e/cast.spec.ts` loads the built page with stand-in
+   scripts and checks the page's own policy lets those three load and blocks the rest.
+6. The stream URL handed to the TV is the Jellyfin server's own address, never a helper next to the
+   page (the picture-free `/flac` proxy sits behind the player's VPN name, which a TV cannot
+   resolve), and an address the TV would read as itself (`localhost`, `127.x`, `::1`) is refused
+   before anything is sent, with a sentence saying so. It carries the token in the query
+   (ADR 0011). It goes from the browser to the receiver over the Cast channel, which is encrypted;
+   the app never logs it. Image URLs stay anonymous (ADR 0008).
+7. The TV is the truth about what plays. Each song is sent with its id; a page reloaded while
+   casting loads the SDK, which rejoins this site's session by itself (origin-scoped auto-join), and
+   the queue moves to the TV's song at the TV's position and play state (`Player.adopt`), without
+   sending it again or counting a play. Nothing plays on the device meanwhile. No session within ten
+   seconds (the TV was turned off) and casting is forgotten.
 
 ## Consequences
 
 - The receiver holds the token for as long as the URL is in use, as Jellyfin's own cast support
   does. Signing out revokes it on the server, which stops the TV too.
-- The Jellyfin address must be reachable from the TV: a server the browser reaches through
-  `localhost` or a VPN the TV is not on cannot be cast from.
+- The token is readable by more than the TV: the media's address is part of the receiver's media
+  status, so any sender that joins the same Cast session (another phone or laptop on the home
+  network with the same receiver app, the Default Media Receiver) can read it, and with it act as
+  this user on Jellyfin until the token is revoked. Jellyfin (10.x and 12) has no short-lived or
+  stream-scoped tokens: an access token is per device and lasts until revoked, and API keys are
+  server-wide. What reduces it: the token is the device's own (revoking that device in Jellyfin's
+  dashboard, or signing out, ends it and stops the TV), casting is only offered on a secure page, and
+  the address is never logged. A per-cast token would need a second sign-in with the password for
+  every cast; a stream-only token would need a Jellyfin plugin or a proxy that mints signed stream
+  URLs. Both are left for later; until then the exposure is limited to the home network's Cast
+  devices and is documented here.
+- The Jellyfin address must be reachable from the TV: a server signed in to as `localhost` is
+  refused with a sentence; one the browser reaches only through a VPN the TV is not on fails to
+  load on the TV ("Could not cast"). FLACs cast in full, embedded pictures included, since the TV
+  cannot use the `/flac` proxy.
+- A server that serves the page with its own `Content-Security-Policy` header must allow the same
+  three scripts, or the header's stricter policy wins and casting fails to start. The player's
+  current `serve.mjs` sends none, so the page's meta policy is the only one.
 - A song stopped from the TV's remote or another phone shows as paused in the app, and the next
   play sends it to the TV again from the same spot. The TV's volume is shown on the slider while
   casting and is not kept as the browser's own volume.
-- A refresh while casting leaves the TV playing and brings the page back paused, so the song never
-  plays in two places; pressing the cast button rejoins the TV. Until the page sends a song, the
-  TV's reports about what it is playing are ignored, so the paused queue here stays as it was.
+- A refresh while casting rejoins the TV and shows its song and spot; the song never plays in two
+  places. A TV playing a song this queue does not hold (another device's) leaves the queue as it
+  is, and its reports are ignored until the page sends a song.
+- The TV reports a volume set from the app back (sometimes before the call returns); that echo is
+  ignored, so the slider and the TV cannot set each other in a loop.
 - A load the receiver drops for a newer one (Next pressed twice quickly) settles quietly instead
   of marking the song as failed.
 - This is the web half of F51. The cast button exists on web only until the mobile row adds its

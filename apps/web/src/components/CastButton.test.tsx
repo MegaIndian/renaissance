@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -6,16 +6,28 @@ import { castStore } from '../lib/cast/state';
 import { catalogSource, i18n } from '../lib/i18n';
 import { getPlayer } from '../lib/player';
 import { renderWithI18n } from '../test/render';
-import { CastButton } from './CastButton';
+import { CastButton, resetCastRejoinForTests, useCastRejoin } from './CastButton';
 
-const session = vi.hoisted(() => ({ startCasting: vi.fn(), stopCasting: vi.fn() }));
+const session = vi.hoisted(() => ({
+  startCasting: vi.fn(),
+  stopCasting: vi.fn(),
+  rejoinCasting: vi.fn(),
+}));
 vi.mock('../lib/cast/session', () => session);
 
-const support = vi.hoisted(() => ({ supported: true }));
-vi.mock('../lib/cast/support', () => ({ castSupported: () => support.supported }));
+const support = vi.hoisted(() => ({ supported: true, wasOn: false, remembered: [] as boolean[] }));
+vi.mock('../lib/cast/support', () => ({
+  castSupported: () => support.supported,
+  castWasOn: () => support.wasOn,
+  rememberCasting: (on: boolean) => support.remembered.push(on),
+}));
 
 beforeEach(() => {
   support.supported = true;
+  support.wasOn = false;
+  support.remembered = [];
+  resetCastRejoinForTests();
+  session.rejoinCasting.mockClear();
   castStore.set({ status: 'off', device: null });
   session.startCasting.mockClear();
   session.stopCasting.mockClear();
@@ -38,6 +50,8 @@ describe('CastButton', () => {
     expect(host.state).toBe(castStore);
     expect(host.t('cast.aTv')).toBe('the TV');
     expect(host.settings().directPlayCodecs.length).toBeGreaterThan(0);
+    host.remember(true);
+    expect(support.remembered).toEqual([true]);
     act(() => castStore.set({ status: 'connecting', device: null }));
     expect(screen.getByRole('button', { name: 'Connecting to a TV…' })).toBeDisabled();
     act(() => castStore.set({ status: 'on', device: 'Den' }));
@@ -77,5 +91,29 @@ describe('CastButton', () => {
     expect(screen.getByText('Den')).toBeInTheDocument();
     act(() => castStore.set({ status: 'on', device: null }));
     expect(screen.getByRole('button', { name: 'Stop casting to the TV' })).toBeInTheDocument();
+  });
+
+  it('a page reloaded while casting rejoins the TV once its queue is back, and only once', async () => {
+    support.wasOn = true;
+    const { rerender } = renderHook(({ ready }) => useCastRejoin(ready), {
+      initialProps: { ready: false },
+    });
+    expect(session.rejoinCasting).not.toHaveBeenCalled();
+    rerender({ ready: true });
+    await vi.waitFor(() => expect(session.rejoinCasting).toHaveBeenCalledOnce());
+    expect(session.rejoinCasting.mock.calls[0]?.[0].player).toBe(getPlayer());
+    renderHook(() => useCastRejoin(true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(session.rejoinCasting).toHaveBeenCalledOnce();
+  });
+
+  it('a page that was not casting, or a browser that cannot, loads nothing', async () => {
+    renderHook(() => useCastRejoin(true));
+    support.wasOn = true;
+    support.supported = false;
+    resetCastRejoinForTests();
+    renderHook(() => useCastRejoin(true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(session.rejoinCasting).not.toHaveBeenCalled();
   });
 });

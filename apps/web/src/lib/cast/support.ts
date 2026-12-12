@@ -20,3 +20,23 @@ export function castSupport(
 export function castSupported(): boolean {
   return castSupport() === 'yes';
 }
+
+const CASTING_KEY = 'renaissance.casting';
+
+/** Kept across a reload: this page was casting when it went away, so the next load rejoins. */
+export function rememberCasting(casting: boolean): void {
+  try {
+    if (casting) localStorage.setItem(CASTING_KEY, '1');
+    else localStorage.removeItem(CASTING_KEY);
+  } catch {
+    // No storage (a private window): a reload then shows the TV as a choice again.
+  }
+}
+
+export function castWasOn(): boolean {
+  try {
+    return localStorage.getItem(CASTING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}

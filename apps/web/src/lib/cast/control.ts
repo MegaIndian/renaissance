@@ -1,13 +1,15 @@
 /**
  * The Cast SDK presented as core's `RemoteControl`: a `RemotePlayer` and its controller for play,
  * pause, seek, volume and the receiver's state, and the current session for loading a song. Every
- * url sent is absolute, since the TV resolves nothing against this page.
+ * url sent is absolute, since the TV resolves nothing against this page; a stream the TV cannot
+ * fetch (a path on this page, a `localhost` address) is refused before it is sent.
  */
 import type {
   RemoteChange,
   RemoteControl,
   RemoteIdleReason,
   RemoteLoadRequest,
+  RemoteNow,
   RemoteState,
 } from '@renaissance/core/remote-audio';
 
@@ -29,6 +31,39 @@ const IDLE_REASONS: Record<string, RemoteIdleReason> = {
 
 function absolute(url: string, base: string): string {
   return new URL(url, base).toString();
+}
+
+/** `localhost`, 127.x, ::1 and 0.0.0.0: on the TV these name the TV itself. */
+export function isLoopback(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    return (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      /^127\./.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The stream as the TV fetches it: an absolute address that is not the TV itself. */
+function reachable(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('cast-unreachable');
+  }
+  if (isLoopback(parsed.href)) throw new Error('cast-unreachable');
+  return parsed.toString();
+}
+
+function trackIdOf(customData: unknown): string | null {
+  const id = (customData as { trackId?: unknown } | null | undefined)?.trackId;
+  return typeof id === 'string' && id ? id : null;
 }
 
 export interface CastControl extends RemoteControl {
@@ -53,10 +88,19 @@ export function createCastControl(
    * it, and the idle reason (finished or stopped) is only on it.
    */
   let media: { idleReason?: string | null } | null = null;
+  /**
+   * The volume this app last sent, and whether it is being sent now: the receiver reports it back
+   * (sometimes before `setVolumeLevel` returns), and that echo is not a change from the TV.
+   */
+  let sentVolume: number | null = null;
+  let sendingVolume = false;
 
   const onChange = (event: { field: string; value: unknown }): void => {
     media = context.getCurrentSession()?.getMediaSession() ?? media;
     if (event.field === 'volumeLevel' && typeof event.value === 'number') {
+      if (sendingVolume) return;
+      if (sentVolume !== null && Math.abs(event.value - sentVolume) < 0.005) return;
+      sentVolume = null;
       for (const listener of volumeListeners) listener(event.value);
       return;
     }
@@ -84,9 +128,10 @@ export function createCastControl(
       const session = context.getCurrentSession();
       if (!session) throw new Error('cast-no-session');
       const { media, Image } = sdk.chromeCast;
-      const info = new media.MediaInfo(absolute(request.url, base), request.contentType);
+      const info = new media.MediaInfo(reachable(request.url), request.contentType);
       info.streamType = media.StreamType.BUFFERED;
       info.duration = request.duration;
+      if (request.trackId) info.customData = { trackId: request.trackId };
       if (request.metadata) {
         const metadata = new media.MusicTrackMediaMetadata();
         metadata.title = request.metadata.title;
@@ -112,8 +157,27 @@ export function createCastControl(
       controller.seek();
     },
     setVolume(volume: number) {
+      if (sendingVolume) return;
+      sentVolume = volume;
       remote.volumeLevel = volume;
-      controller.setVolumeLevel();
+      sendingVolume = true;
+      try {
+        controller.setVolumeLevel();
+      } finally {
+        sendingVolume = false;
+      }
+    },
+    current(): RemoteNow | null {
+      const now = context.getCurrentSession()?.getMediaSession();
+      const trackId = trackIdOf(now?.media?.customData);
+      const state = STATES[now?.playerState ?? ''];
+      if (!now || !trackId || !state || state === 'idle') return null;
+      const estimated = now.getEstimatedTime?.();
+      return {
+        trackId,
+        position: typeof estimated === 'number' && estimated >= 0 ? estimated : remote.currentTime,
+        playing: state === 'playing' || state === 'buffering',
+      };
     },
     on(listener) {
       listeners.add(listener);

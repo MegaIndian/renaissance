@@ -1,15 +1,16 @@
 import { playbackSettingsFrom } from '@renaissance/core';
-import { Component, Suspense } from 'react';
+import { Component, Suspense, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { CastHost } from '../lib/cast/session';
 import { castStore } from '../lib/cast/state';
-import { castSupported } from '../lib/cast/support';
+import { castSupported, castWasOn, rememberCasting } from '../lib/cast/support';
 import { reportError } from '../lib/errors';
 import { i18n, useStrings, withStrings } from '../lib/i18n';
 import { debug } from '../lib/log';
 import { artworkUrl, getPlayer } from '../lib/player';
+import { sessionStore } from '../lib/session';
 import { settingsStore } from '../lib/settings';
 import { toast } from '../lib/toast';
 import { useStoreValue } from '../lib/useStore';
@@ -30,6 +31,8 @@ function host(): CastHost {
     t: (key, options = {}) => i18n.t(key, options),
     toast,
     debug,
+    serverUrl: () => sessionStore.get().session?.server.url ?? null,
+    remember: rememberCasting,
   };
 }
 
@@ -38,6 +41,27 @@ function toggleCast(on: boolean): void {
   void withStrings(() => import('../lib/cast/session'), ['cast'])()
     .then((m) => (on ? m.stopCasting() : m.startCasting(host())))
     .catch((error: unknown) => reportError('cast', 'the cast code would not load', {}, error));
+}
+
+let rejoinTried = false;
+
+/**
+ * A page reloaded while it was casting rejoins the TV once its queue is back (`ready`), instead of
+ * showing the TV as a choice while it plays on: the cast code loads and follows what the TV plays.
+ */
+export function useCastRejoin(ready: boolean): void {
+  useEffect(() => {
+    if (!ready || rejoinTried || !castSupported() || !castWasOn()) return;
+    rejoinTried = true;
+    void withStrings(() => import('../lib/cast/session'), ['cast'])()
+      .then((m) => m.rejoinCasting(host()))
+      .catch((error: unknown) => reportError('cast', 'the cast code would not load', {}, error));
+  }, [ready]);
+}
+
+/** For tests. */
+export function resetCastRejoinForTests(): void {
+  rejoinTried = false;
 }
 
 /**

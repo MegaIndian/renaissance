@@ -77,6 +77,7 @@ describe('RemoteAudioPort', () => {
         duration: 200,
         autoplay: true,
         metadata: { title: 'Track 1', artist: 'Artist', album: 'LP', images: ['art'] },
+        trackId: '1',
       },
     ]);
     expect(events).toEqual([{ type: 'playing' }]);
@@ -226,6 +227,29 @@ describe('RemoteAudioPort', () => {
     await port.play();
     control.emit({ type: 'time', position: 11 });
     expect(events.at(-1)).toEqual({ type: 'time', position: 11, duration: 200 });
+  });
+
+  it('adopting a song the receiver already plays sends nothing and follows its reports', async () => {
+    const { control, port, events } = setup();
+    port.adopt('http://h/a.flac', 40, { track: song, method: 'direct' }, true);
+    expect(control.loads).toEqual([]);
+    expect(events).toEqual([{ type: 'playing' }]);
+    expect(port.position()).toBe(40);
+    expect(port.duration()).toBe(200);
+    control.emit({ type: 'time', position: 41 });
+    expect(events.at(-1)).toEqual({ type: 'time', position: 41, duration: 200 });
+    port.pause();
+    await port.play();
+    expect(control.log).toEqual(['pause', 'play']);
+    control.emit({ type: 'state', state: 'idle', idleReason: 'finished' });
+    expect(events.at(-1)).toEqual({ type: 'ended' });
+    // Stopped on the TV after an adopt: the next play sends the song again from its spot.
+    port.adopt('http://h/a.flac', 50, { track: song, method: 'direct' }, false);
+    expect(events.at(-1)).toEqual({ type: 'paused' });
+    control.emit({ type: 'state', state: 'idle', idleReason: 'interrupted' });
+    await port.play();
+    expect(control.loads).toHaveLength(1);
+    expect(control.loads[0]).toMatchObject({ url: 'http://h/a.flac', position: 50, trackId: '1' });
   });
 
   it('a load replaced by a newer one settles quietly (a fast Next, Next)', async () => {

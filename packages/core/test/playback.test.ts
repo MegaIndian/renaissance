@@ -83,8 +83,15 @@ function setup(options: { reports?: PlaybackReport[]; network?: 'wifi' | 'cellul
   const reports = options.reports ?? [];
   let now = 0;
   const adapter = {
-    streamUrl: (_s: unknown, t: Track, quality: StreamQuality, ps?: string) =>
-      `http://h/Audio/${t.id}/universal?q=${quality === 'original' ? 'o' : quality.maxBitrate}&ps=${ps ?? ''}`,
+    streamUrl: (
+      _s: unknown,
+      t: Track,
+      quality: StreamQuality,
+      ps?: string,
+      _direct?: boolean,
+      options?: { remote?: boolean },
+    ) =>
+      `http://h/Audio/${t.id}/universal?q=${quality === 'original' ? 'o' : quality.maxBitrate}&ps=${ps ?? ''}${options?.remote ? '&remote=1' : ''}`,
     reportPlayback: (_s: unknown, r: PlaybackReport) => {
       reports.push(r);
       return Promise.resolve();
@@ -530,6 +537,45 @@ describe('Player.setOutput (casting, F51)', () => {
     player.setOutput({ audio: cast }, true);
     expect(cast.log).toEqual([]);
     expect(player.snapshot.status).toBe('idle');
+  });
+
+  it('a remote output gets the server’s own stream address', () => {
+    const { audio, cast, player } = withCast();
+    player.playTracks(tracks, 0);
+    expect(audio.current).not.toContain('remote=1');
+    player.setOutput({ audio: cast, remote: true }, true);
+    expect(cast.current).toContain('remote=1');
+  });
+
+  it('adopt follows the song a remote output already plays: no load, no play counted', () => {
+    const reports: PlaybackReport[] = [];
+    const ctx = setup({ reports });
+    const { player } = ctx;
+    const cast = new FakeAudio();
+    const adopted: string[] = [];
+    const port = Object.assign(cast, {
+      adopt: (url: string, position: number, _s: unknown, playing: boolean) =>
+        adopted.push(`${new URL(url).pathname}@${position} ${playing ? 'playing' : 'paused'}`),
+    });
+    player.playTracks(tracks, 0);
+    player.pause();
+    expect(player.adopt({ trackId: '2', position: 5, playing: true })).toBe(false); // on device
+    player.setOutput({ audio: port, remote: true }, false);
+    const before = reports.length;
+    cast.log = [];
+    expect(player.adopt({ trackId: 'nope', position: 5, playing: true })).toBe(false);
+    expect(player.adopt({ trackId: '2', position: 33, playing: true })).toBe(true);
+    expect(adopted).toEqual(['/Audio/2/universal@33 playing']);
+    expect(cast.log.filter((l) => l.startsWith('load') || l === 'play')).toEqual([]);
+    expect(player.snapshot).toMatchObject({ status: 'playing', position: 33 });
+    expect(player.snapshot.queue.index).toBe(1);
+    expect(reports).toHaveLength(before);
+    // Without its own adopt, the output is loaded at that spot instead.
+    const plain = new FakeAudio();
+    player.setOutput({ audio: plain, remote: true }, false);
+    expect(player.adopt({ trackId: '3', position: 9, playing: false })).toBe(true);
+    expect(plain.log).toContain('load /Audio/3/universal@9');
+    expect(player.snapshot.status).toBe('paused');
   });
 
   it('a paused song stays paused on the new output; destroy ends both', () => {
