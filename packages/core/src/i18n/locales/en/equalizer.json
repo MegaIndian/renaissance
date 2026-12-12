@@ -1,7 +1,6 @@
 {
   "equalizer": {
     "title": "Equalizer",
-    "settingsHelp": "Ten bands and presets, with settings kept for each speaker and pair of headphones.",
     "statusOn": "On · {{preset}}",
     "statusOff": "Off",
     "enabled": "Equalizer on",
@@ -32,6 +31,7 @@
       "acoustic": "Acoustic"
     },
     "custom": "Your own",
+    "chosen": "{{preset}} on {{output}}",
     "bands": "Bands",
     "bandValue": "{{value}} dB",
     "lower": "Lower {{band}}",

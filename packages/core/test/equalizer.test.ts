@@ -15,12 +15,15 @@ import {
   peakBoostDb,
   presetCurve,
   responseDb,
+  restoreRoute,
   routeSetting,
   saveCustomPreset,
   setBand,
   setEnabled,
   setGuard,
   setPreamp,
+  undoDelete,
+  undoSave,
 } from '../src/equalizer';
 import type { EqState, OutputRoute } from '../src/equalizer';
 
@@ -288,5 +291,63 @@ describe('stored state', () => {
     expect(parseEqState(null)).toEqual(defaultEqState);
     expect(parseEqState('x')).toEqual(defaultEqState);
     expect(parseEqState({ routes: null, custom: 'x' })).toEqual(defaultEqState);
+  });
+});
+
+describe('undo', () => {
+  it('a preset choice undoes to the output’s own curve and leaves other outputs alone', () => {
+    let before = setBand(choosePreset(defaultEqState, speaker, 'rock'), speaker, 0, -7);
+    before = choosePreset(before, airpods, 'vocal');
+    let state = choosePreset(before, speaker, 'flat');
+    state = choosePreset(state, airpods, 'classical');
+    const undone = restoreRoute(state, before, speaker.key);
+    expect(routeSetting(undone, speaker)).toEqual(routeSetting(before, speaker));
+    expect(routeSetting(undone, airpods).preset).toBe('classical');
+    // An output that had no memory before loses it again.
+    const fresh = choosePreset(defaultEqState, sony, 'rock');
+    expect(restoreRoute(fresh, defaultEqState, sony.key).routes).toEqual({});
+  });
+
+  it('a save undoes only the save', () => {
+    const before = setBand(choosePreset(defaultEqState, speaker, 'vocal'), speaker, 2, 4);
+    let { state } = saveCustomPreset(before, speaker, 'Mine');
+    state = setGuard(choosePreset(state, airpods, 'custom:1'), false);
+    const undone = undoSave(state, before, 'custom:1', speaker.key);
+    expect(undone.custom).toEqual([]);
+    expect(routeSetting(undone, speaker).preset).toBeNull();
+    expect(undone.guard).toBe(false);
+    expect(routeSetting(undone, airpods).gains).toEqual(routeSetting(state, airpods).gains);
+  });
+
+  it('a save over an existing preset undoes to the old curve', () => {
+    const first = saveCustomPreset(choosePreset(defaultEqState, speaker, 'rock'), speaker, 'Mine');
+    const before = setBand(first.state, speaker, 0, -9);
+    const { state } = saveCustomPreset(before, speaker, 'Mine');
+    const undone = undoSave(state, before, 'custom:1', speaker.key);
+    expect(undone.custom[0]?.gains[0]).toBe(builtInPresets.rock.gains[0]);
+  });
+
+  it('a delete undoes only the delete', () => {
+    let before = saveCustomPreset(
+      choosePreset(defaultEqState, speaker, 'rock'),
+      speaker,
+      'A',
+    ).state;
+    before = saveCustomPreset(setBand(before, speaker, 1, 1), speaker, 'B').state;
+    before = choosePreset(before, airpods, 'custom:1');
+    before = choosePreset(before, sony, 'custom:1');
+    let state = deleteCustomPreset(before, 'custom:1');
+    state = setBand(state, sony, 9, 3);
+    const undone = undoDelete(state, before, 'custom:1');
+    expect(undone.custom.map((p) => p.id)).toEqual(['custom:1', 'custom:2']);
+    expect(routeSetting(undone, airpods).preset).toBe('custom:1');
+    expect(routeSetting(undone, sony).preset).toBeNull();
+    expect(routeSetting(undone, sony).gains[9]).toBe(3);
+    expect(undoDelete(undone, before, 'custom:1')).toBe(undone);
+    expect(undoDelete(state, before, 'custom:9')).toBe(state);
+  });
+
+  it('moving the preamp turns the equalizer on', () => {
+    expect(routeSetting(setPreamp(defaultEqState, speaker, 2), speaker).enabled).toBe(true);
   });
 });

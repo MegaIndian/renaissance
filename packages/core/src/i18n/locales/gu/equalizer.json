@@ -1,7 +1,6 @@
 {
   "equalizer": {
     "title": "ઇક્વલાઇઝર",
-    "settingsHelp": "દસ બૅન્ડ અને પ્રીસેટ, દરેક સ્પીકર અને હેડફોન માટે અલગ સેટિંગ્સ સાથે.",
     "statusOn": "ચાલુ · {{preset}}",
     "statusOff": "બંધ",
     "enabled": "ઇક્વલાઇઝર ચાલુ",
@@ -32,6 +31,7 @@
       "acoustic": "અકૉસ્ટિક"
     },
     "custom": "તમારું પોતાનું",
+    "chosen": "{{output}}: {{preset}}",
     "bands": "બૅન્ડ",
     "bandValue": "{{value}} dB",
     "lower": "{{band}} ઘટાડો",

@@ -64,6 +64,17 @@ describe('equalizer screen', () => {
     expect(current().enabled).toBe(false);
   });
 
+  it('choosing a preset says so and can be undone back to the listener’s own curve', async () => {
+    await renderWithApp(<EqualizerScreen />);
+    await fireEvent.press(screen.getByTestId('band-500-up'));
+    await fireEvent.press(screen.getByTestId('preset-rock'));
+    expect(toastStore.get()?.message).toBe('Rock on Phone speaker');
+    expect(current().preset).toBe('rock');
+    await act(async () => toastStore.get()?.undo?.());
+    expect(current()).toMatchObject({ preset: null, enabled: true });
+    expect(current().gains[4]).toBe(1);
+  });
+
   it('a Bluetooth device shows its own name', async () => {
     outputStore.set({ key: 'bluetooth:aa', kind: 'bluetooth', name: 'Kitchen speaker' });
     await renderWithApp(<EqualizerScreen />);

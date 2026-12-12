@@ -37,7 +37,7 @@ export const builtInPresetIds = [
 ] as const;
 export type BuiltInPresetId = (typeof builtInPresetIds)[number];
 
-/** Built-in curves, 31 Hz first. Names come from the `equalizer.presets.<id>` strings. */
+/** Built-in curves, 31 Hz first. Names come from the `equalizer.preset.<id>` strings. */
 export const builtInPresets: Record<BuiltInPresetId, EqCurve> = {
   flat: { gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], preamp: 0 },
   bassBoost: { gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0], preamp: 0 },
@@ -219,7 +219,60 @@ export function setBand(state: EqState, route: OutputRoute, band: number, gain: 
 }
 
 export function setPreamp(state: EqState, route: OutputRoute, preamp: number): EqState {
-  return withRoute(state, route, (s) => ({ ...s, preamp: clamp(preamp), preset: null }));
+  return withRoute(state, route, (s) => ({
+    ...s,
+    preamp: clamp(preamp),
+    preset: null,
+    enabled: true,
+  }));
+}
+
+/** Put one output's remembered curve back as it was in `before` (the undo of a preset choice). */
+export function restoreRoute(state: EqState, before: EqState, key: string): EqState {
+  const routes = { ...state.routes };
+  const previous = before.routes[key];
+  if (previous) routes[key] = previous;
+  else delete routes[key];
+  return { ...state, routes };
+}
+
+/**
+ * Undo one save: the preset goes back to what it was in `before` (gone, or its old curve), and the
+ * output that saved it goes back to its old preset. Later changes stay.
+ */
+export function undoSave(state: EqState, before: EqState, id: string, key: string): EqState {
+  const old = before.custom.find((p) => p.id === id);
+  const custom = old
+    ? state.custom.map((p) => (p.id === id ? old : p))
+    : state.custom.filter((p) => p.id !== id);
+  const routes = { ...state.routes };
+  const route = routes[key];
+  if (route && route.preset === id)
+    routes[key] = { ...route, preset: before.routes[key]?.preset ?? null };
+  return { ...state, custom, routes };
+}
+
+/**
+ * Undo one delete: the preset comes back in its old place, and outputs that used it and have not
+ * been changed since select it again. Later changes stay.
+ */
+export function undoDelete(state: EqState, before: EqState, id: string): EqState {
+  const old = before.custom.find((p) => p.id === id);
+  if (!old || state.custom.some((p) => p.id === id)) return state;
+  const index = before.custom.indexOf(old);
+  const custom = [...state.custom];
+  custom.splice(Math.min(index, custom.length), 0, old);
+  const routes: Record<string, RouteSetting> = {};
+  for (const [key, setting] of Object.entries(state.routes)) {
+    const was = before.routes[key];
+    const untouched =
+      was?.preset === id &&
+      setting.preset === null &&
+      setting.preamp === was.preamp &&
+      setting.gains.every((g, i) => g === was.gains[i]);
+    routes[key] = untouched ? { ...setting, preset: id } : setting;
+  }
+  return { ...state, custom, routes };
 }
 
 export function setEnabled(state: EqState, route: OutputRoute, enabled: boolean): EqState {

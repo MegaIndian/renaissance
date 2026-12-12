@@ -27,3 +27,6 @@ clipping guard uses the same filter formulas to find the curve's real peak.
   the ExoPlayer session id, which RNTP 4.1.2 does not expose, and gives the device's own band count
   (usually five), not ten. The screen says the equalizer is unavailable there.
 - ReplayGain (F30) stays on the player volume, after the tap, so the two do not interact.
+- Web is not part of this change. Its equalizer is the Web Audio chain ADR 0003 describes (ten
+  `BiquadFilterNode`s) over the same `@renaissance/core/equalizer` state, with a screen of the same
+  name, in a later change. Web has no output routes, so it keeps one curve.

@@ -11,6 +11,9 @@ import {
   setEnabled,
   setGuard,
   setPreamp,
+  restoreRoute,
+  undoDelete,
+  undoSave,
 } from '@renaissance/core/equalizer';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -73,17 +76,31 @@ function EqualizerContent() {
     const name = naming ?? '';
     const { state: next, id } = saveCustomPreset(before, outputStore.get(), name);
     if (!id) return;
+    const key = outputStore.get().key;
     equalizerStore.set(next);
     setNaming(null);
-    toast(t('equalizer.saved', { name: name.trim() }), { undo: () => equalizerStore.set(before) });
+    toast(t('equalizer.saved', { name: name.trim() }), {
+      undo: () => equalizerStore.set((s) => undoSave(s, before, id, key)),
+    });
   };
 
   const remove = () => {
     if (!selectedCustom) return;
     const before = equalizerStore.get();
-    equalizerStore.set(deleteCustomPreset(before, selectedCustom.id));
+    const id = selectedCustom.id;
+    equalizerStore.set(deleteCustomPreset(before, id));
     toast(t('equalizer.deleted', { name: selectedCustom.name }), {
-      undo: () => equalizerStore.set(before),
+      undo: () => equalizerStore.set((s) => undoDelete(s, before, id)),
+    });
+  };
+
+  /** Choosing a preset replaces this output's curve, so it can be undone. */
+  const choose = (id: string, name: string) => {
+    const before = equalizerStore.get();
+    const current = outputStore.get();
+    equalizerStore.set(choosePreset(before, current, id));
+    toast(t('equalizer.chosen', { preset: name, output: outputLabel(t, current) }), {
+      undo: () => equalizerStore.set((s) => restoreRoute(s, before, current.key)),
     });
   };
 
@@ -123,10 +140,12 @@ function EqualizerContent() {
               testID={`preset-${preset.id}`}
               label={preset.name}
               active={setting.enabled && setting.preset === preset.id}
-              onPress={() => updateEqualizer((s, r) => choosePreset(s, r, preset.id))}
+              onPress={() => choose(preset.id, preset.name)}
             />
           ))}
-          {setting.preset === null ? <Chip label={t('equalizer.custom')} active disabled /> : null}
+          {setting.preset === null ? (
+            <Chip label={t('equalizer.custom')} active={setting.enabled} disabled />
+          ) : null}
         </View>
         {naming === null ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[2] }}>

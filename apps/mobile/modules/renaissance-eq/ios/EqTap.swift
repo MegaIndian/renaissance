@@ -7,38 +7,65 @@ let eqFrequencies: [Double] = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16
 let eqBandCount = 10
 let eqQ = 2.0.squareRoot()
 
-/** The curve JavaScript set last; the audio thread reads it without waiting. */
+/** A lock with a fixed address, shared by the JavaScript thread and the audio thread. */
+final class EqLock {
+  private let pointer: UnsafeMutablePointer<os_unfair_lock> = {
+    let lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+    lock.initialize(to: os_unfair_lock())
+    return lock
+  }()
+
+  deinit {
+    pointer.deinitialize(count: 1)
+    pointer.deallocate()
+  }
+
+  func lock() { os_unfair_lock_lock(pointer) }
+  func unlock() { os_unfair_lock_unlock(pointer) }
+  func tryLock() -> Bool { os_unfair_lock_trylock(pointer) }
+}
+
+/**
+ * The curve JavaScript set last. The audio thread copies it out without waiting and without
+ * touching a Swift array, so it never allocates or frees memory while rendering.
+ */
 final class EqSettings {
   static let shared = EqSettings()
 
-  struct Snapshot {
-    var enabled = false
-    var gains = [Double](repeating: 0, count: eqBandCount)
-    var preamp = 0.0
-    var generation = 0
+  private let lock = EqLock()
+  private var enabled = false
+  private let gains = UnsafeMutablePointer<Double>.allocate(capacity: eqBandCount)
+  private var preamp = 0.0
+  private var generation = 0
+
+  private init() {
+    gains.initialize(repeating: 0, count: eqBandCount)
   }
 
-  private var lock = os_unfair_lock()
-  private var value = Snapshot()
-
-  func update(enabled: Bool, gains: [Double], preamp: Double) {
-    var clean = [Double](repeating: 0, count: eqBandCount)
-    for i in 0..<min(eqBandCount, gains.count) {
-      clean[i] = max(-12, min(12, gains[i].isFinite ? gains[i] : 0))
+  func update(enabled: Bool, gains new: [Double], preamp: Double) {
+    lock.lock()
+    for i in 0..<eqBandCount {
+      let gain = i < new.count && new[i].isFinite ? new[i] : 0
+      gains[i] = max(-12, min(12, gain))
     }
-    os_unfair_lock_lock(&lock)
-    value.enabled = enabled
-    value.gains = clean
-    value.preamp = max(-24, min(12, preamp.isFinite ? preamp : 0))
-    value.generation += 1
-    os_unfair_lock_unlock(&lock)
+    self.enabled = enabled
+    self.preamp = max(-24, min(12, preamp.isFinite ? preamp : 0))
+    generation += 1
+    lock.unlock()
   }
 
-  /** The audio thread's read: nil while JavaScript is writing, and the tap keeps its last curve. */
-  func trySnapshot(newerThan generation: Int) -> Snapshot? {
-    guard os_unfair_lock_trylock(&lock) else { return nil }
-    defer { os_unfair_lock_unlock(&lock) }
-    return value.generation == generation ? nil : value
+  /**
+   * The audio thread's read: copies the gains into `into` and returns the rest when the curve is
+   * newer than `generation`; nil while JavaScript is writing or nothing changed.
+   */
+  func tryCopy(
+    into out: UnsafeMutablePointer<Double>, newerThan seen: Int
+  ) -> (enabled: Bool, preamp: Double, generation: Int)? {
+    guard lock.tryLock() else { return nil }
+    defer { lock.unlock() }
+    guard generation != seen else { return nil }
+    out.update(from: gains, count: eqBandCount)
+    return (enabled, preamp, generation)
   }
 }
 
@@ -46,7 +73,7 @@ final class EqSettings {
 final class EqStats {
   static let shared = EqStats()
 
-  private var lock = os_unfair_lock()
+  private let lock = EqLock()
   private var attached = 0
   private var frames = 0
   private var sampleRate = 0.0
@@ -56,31 +83,31 @@ final class EqStats {
   private var enabled = false
 
   func didAttach() {
-    os_unfair_lock_lock(&lock)
+    lock.lock()
     attached += 1
-    os_unfair_lock_unlock(&lock)
+    lock.unlock()
   }
 
   func add(frames count: Int, sampleRate rate: Double, inSquares i: Double, outSquares o: Double,
            samples n: Int, enabled on: Bool) {
-    guard os_unfair_lock_trylock(&lock) else { return }
+    guard lock.tryLock() else { return }
     frames += count
     sampleRate = rate
     inSquares += i
     outSquares += o
     samples += n
     enabled = on
-    os_unfair_lock_unlock(&lock)
+    lock.unlock()
   }
 
   func read() -> [String: Any] {
-    os_unfair_lock_lock(&lock)
+    lock.lock()
     defer {
       frames = 0
       inSquares = 0
       outSquares = 0
       samples = 0
-      os_unfair_lock_unlock(&lock)
+      lock.unlock()
     }
     let db = { (squares: Double) -> Double in
       self.samples > 0 && squares > 0 ? 10 * log10(squares / Double(self.samples)) : -120
@@ -107,6 +134,8 @@ final class EqTapContext {
   /** b0, b1, b2, a1, a2 per band, normalised by a0; raw memory so the audio thread never allocates. */
   let coefficients = UnsafeMutablePointer<Double>.allocate(capacity: eqBandCount * 5)
   let active = UnsafeMutablePointer<Bool>.allocate(capacity: eqBandCount)
+  /** The gains copied from EqSettings on the audio thread. */
+  let gains = UnsafeMutablePointer<Double>.allocate(capacity: eqBandCount)
   /** z1, z2 per channel per band. */
   var state = UnsafeMutablePointer<Double>.allocate(capacity: 0)
   var stateCount = 0
@@ -114,11 +143,13 @@ final class EqTapContext {
   init() {
     coefficients.initialize(repeating: 0, count: eqBandCount * 5)
     active.initialize(repeating: false, count: eqBandCount)
+    gains.initialize(repeating: 0, count: eqBandCount)
   }
 
   deinit {
     coefficients.deallocate()
     active.deallocate()
+    gains.deallocate()
     state.deallocate()
   }
 
@@ -133,16 +164,26 @@ final class EqTapContext {
     ready = true
   }
 
-  func apply(_ snapshot: EqSettings.Snapshot) {
+  /** Take the curve in `gains`; called on the audio thread, so nothing here allocates. */
+  func apply(enabled on: Bool, preamp db: Double, generation: Int) {
     let wasEnabled = enabled
-    generation = snapshot.generation
-    enabled = snapshot.enabled
-    preamp = pow(10, snapshot.preamp / 20)
+    self.generation = generation
+    enabled = on
+    preamp = pow(10, db / 20)
     for band in 0..<eqBandCount {
-      let gain = snapshot.gains[band]
+      let gain = gains[band]
       let centre = eqFrequencies[band]
+      let wasActive = active[band]
       active[band] = gain != 0 && centre < sampleRate / 2
       guard active[band] else { continue }
+      // A band coming back from 0 dB starts from silence, not from where it stopped.
+      if !wasActive {
+        for channel in 0..<channels {
+          let s = state + (channel * eqBandCount + band) * 2
+          s[0] = 0
+          s[1] = 0
+        }
+      }
       // RBJ peaking filter.
       let a = pow(10, gain / 40)
       let w0 = 2 * Double.pi * centre / sampleRate
@@ -213,8 +254,8 @@ private func eqProcess(
   let context = Unmanaged<EqTapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap))
     .takeUnretainedValue()
   guard context.ready else { return }
-  if let snapshot = EqSettings.shared.trySnapshot(newerThan: context.generation) {
-    context.apply(snapshot)
+  if let curve = EqSettings.shared.tryCopy(into: context.gains, newerThan: context.generation) {
+    context.apply(enabled: curve.enabled, preamp: curve.preamp, generation: curve.generation)
   }
   let frames = Int(framesOut.pointee)
   let enabled = context.enabled
