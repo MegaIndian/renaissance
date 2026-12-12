@@ -57,6 +57,8 @@
     "errorLogFailed": "The request service could not be reached; showing this browser's own.",
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
-    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own."
+    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own.",
+    "importSpotify": "Import from Spotify",
+    "importSpotifyBody": "Bring a Spotify playlist over from an Exportify CSV file."
   }
 }

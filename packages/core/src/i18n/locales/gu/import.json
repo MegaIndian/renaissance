@@ -1,0 +1,54 @@
+{
+  "import": {
+    "title": "Spotify પ્લેલિસ્ટ ઇમ્પોર્ટ કરો",
+    "intro": "Exportify (exportify.net) વડે પ્લેલિસ્ટ એક્સપોર્ટ કરો, પછી તેની CSV ફાઇલ અહીં મૂકો. ગીતો તમારી લાઇબ્રેરી સાથે સરખાવાય છે; કંઈ ડાઉનલોડ થતું નથી.",
+    "drop": "CSV ફાઇલ અહીં મૂકો",
+    "dropActive": "ઇમ્પોર્ટ કરવા માટે છોડો",
+    "choose": "ફાઇલ પસંદ કરો",
+    "fileLabel": "Spotify પ્લેલિસ્ટની CSV ફાઇલ",
+    "waitLibrary": "તમારી લાઇબ્રેરી હજી લોડ થાય છે. તે પૂરી થાય પછી ઇમ્પોર્ટ કામ કરશે.",
+    "matching": "{{total, number}} માંથી {{done, number}} ગીતો સરખાવ્યાં",
+    "progress": "સરખામણીની પ્રગતિ",
+    "cancel": "રદ કરો",
+    "error": {
+      "notCsv": "આ ફાઇલ CSV નથી. exportify.net પરથી પ્લેલિસ્ટ એક્સપોર્ટ કરો અને CSV ફાઇલ પસંદ કરો.",
+      "empty": "આ CSV માં કોઈ ગીત નથી.",
+      "columns": "આ CSV માં Track Name કે Artist Name(s) કૉલમ નથી. exportify.net પરથી પ્લેલિસ્ટ ફરી એક્સપોર્ટ કરો.",
+      "read": "ફાઇલ વાંચી શકાઈ નહીં."
+    },
+    "skipped_one": "શીર્ષક વગરની {{count, number}} હરોળ છોડી દીધી",
+    "skipped_other": "શીર્ષક વગરની {{count, number}} હરોળો છોડી દીધી",
+    "summary": "{{total, number}} માંથી {{matched, number}} ગીતો તમારી લાઇબ્રેરીમાં છે",
+    "name": "પ્લેલિસ્ટનું નામ",
+    "groups": "પરિણામો",
+    "group": {
+      "matched": "મળ્યાં {{count, number}}",
+      "uncertain": "તપાસવાનાં {{count, number}}",
+      "missing": "ખૂટતાં {{count, number}}"
+    },
+    "via": {
+      "isrc": "એ જ ISRC",
+      "exact": "એ જ શીર્ષક, કલાકાર અને લંબાઈ",
+      "fuzzy": "લગભગ સરખું, {{percent}} %",
+      "confirmed": "તમે પસંદ કર્યું"
+    },
+    "uncertainBody": "આ ગીતો નજીક છે પણ ચોક્કસ નથી. સાચું ગીત પસંદ કરો, અથવા આમાંથી કોઈ નહીં.",
+    "spotify": "Spotify પર: {{title}} · {{artist}}",
+    "alike": "{{percent}} % સરખું",
+    "choices": "{{title}} હોઈ શકે એવાં ગીતો",
+    "none": "આમાંથી કોઈ નહીં",
+    "useBest": "દરેક માટે સૌથી નજીકનું ગીત લો",
+    "checked": "તપાસેલાં {{count, number}}",
+    "toCheck_one": "તપાસવાનું {{count, number}} ગીત તમે પસંદ ન કરો ત્યાં સુધી બહાર રહેશે",
+    "toCheck_other": "તપાસવાનાં {{count, number}} ગીતો તમે પસંદ ન કરો ત્યાં સુધી બહાર રહેશે",
+    "missingBody": "આ ગીતો તમારી લાઇબ્રેરીમાં નથી. યાદી અહીં રહે છે જેથી તેમની વિનંતી કરી શકાય.",
+    "requestMissing": "ખૂટતાં ગીતો મંગાવો",
+    "comingNext": "ટૂંક સમયમાં",
+    "empty": "આ જૂથમાં કંઈ નથી",
+    "create_one": "{{count, number}} ગીત સાથે પ્લેલિસ્ટ બનાવો",
+    "create_other": "{{count, number}} ગીતો સાથે પ્લેલિસ્ટ બનાવો",
+    "nothingToCreate": "હજી કોઈ ગીત મળ્યું નથી, એટલે પ્લેલિસ્ટમાં મૂકવા જેવું કંઈ નથી.",
+    "another": "બીજી ફાઇલ ઇમ્પોર્ટ કરો",
+    "more": "વધુ {{count, number}} બતાવો"
+  }
+}

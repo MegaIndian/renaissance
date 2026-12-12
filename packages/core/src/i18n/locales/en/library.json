@@ -34,7 +34,8 @@
     "noAlbum": "Single",
     "everythingOnServer": "Everything on the server",
     "genreTracks": "Songs in {{genre}}",
-    "yearTracks": "Songs from {{year}}"
+    "yearTracks": "Songs from {{year}}",
+    "importSpotify": "Import from Spotify"
   },
   "playlist": {
     "empty": "No playlists yet",

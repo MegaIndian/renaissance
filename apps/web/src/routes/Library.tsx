@@ -9,7 +9,7 @@ import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
 import { artistNameOf, titleOf } from '../lib/names';
 import { useLibrary, useSession } from '../lib/queries';
-import { Button } from '../components/Button';
+import { Button, LinkButton } from '../components/Button';
 import { AlbumCard, ArtistCard, LabelCard, PlaylistCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
@@ -317,9 +317,12 @@ export function Library() {
             >
               {t('nav.favorites')}
             </Link>
+            <LinkButton to="/import" tone="ghost" className="ml-auto min-h-6 py-1">
+              {t('library.importSpotify')}
+            </LinkButton>
             <Button
               tone="secondary"
-              className="ml-auto min-h-6 py-1"
+              className="min-h-6 py-1"
               onClick={() => openDialog({ kind: 'newPlaylist' })}
             >
               <Icon name="plus" className="size-3.5" />
