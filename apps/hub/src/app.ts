@@ -47,7 +47,14 @@ import { createBudget } from './ask/budget.js';
 import { createEngine } from './ask/engine.js';
 import type { Engine, ModelClient } from './ask/engine.js';
 import { loadFixtures, recordedClient, RECORDED_MODEL } from './ask/recorded.js';
+import { createImportExtractor } from './import/extract.js';
+import {
+  loadImportFixtures,
+  recordedImportClient,
+  RECORDED_IMPORT_MODEL,
+} from './import/recorded.js';
 import { askRoutes } from './routes/ask.js';
+import { importRoutes } from './routes/import.js';
 import { budgetRoutes } from './routes/budget.js';
 import { ruleRoutes } from './routes/rules.js';
 import { catalogueRoutes } from './routes/catalogue.js';
@@ -92,6 +99,8 @@ export interface BuildOptions {
   fetch?: Fetch;
   /** The intent model's client (tests); default: the recorded answers, else the SDK with the key. */
   model?: ModelClient;
+  /** The import's model client (tests); default: the recorded readings, else the SDK with the key. */
+  importModel?: ModelClient;
   /** Milliseconds between SSE keepalives; tests shorten it. */
   pingMs?: number;
   /** Milliseconds between Lidarr album polls. */
@@ -361,6 +370,27 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     log,
   });
   await askRoutes(app, { authenticator, engine, perMinute: config.ask.perMinute });
+  // Import from anything (F79, ADR 0038): links and parsed text need no model; pictures and messy
+  // text use the intent model under the same budget, or the recorded readings.
+  const importModel: ModelClient | undefined =
+    options.importModel ??
+    (config.import.recordedDir
+      ? recordedImportClient(
+          loadImportFixtures(config.import.recordedDir, (file, why) =>
+            log.warn({ kind: 'import', file, why }, 'recorded reading skipped'),
+          ),
+        )
+      : config.anthropic.apiKey
+        ? (new Anthropic({ apiKey: config.anthropic.apiKey, maxRetries: 1 }) as ModelClient)
+        : undefined);
+  const extractor = createImportExtractor({
+    client: importModel,
+    model: config.import.recordedDir ? RECORDED_IMPORT_MODEL : config.anthropic.intentModel,
+    budget,
+    fetch: doFetch,
+    log,
+  });
+  await importRoutes(app, { authenticator, extractor, perMinute: config.import.perMinute });
   await budgetRoutes(app, { authenticator, budget });
   await ruleRoutes(app, { authenticator, stores });
 

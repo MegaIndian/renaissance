@@ -1,0 +1,55 @@
+{
+  "kind": "image",
+  "sha256": "206cd4b5bafc3c58248b4b49f0b6e40e5b828f89048b2d09a37d937846778951",
+  "file": "cd-shelf.jpg",
+  "note": "A made-up photo of five CD spines: the demo library's album, three it lacks, and one too blurred to read (left out as unclear).",
+  "reading": {
+    "name": null,
+    "entries": [
+      {
+        "kind": "album",
+        "title": "Royalty Free",
+        "artist": "Kevin MacLeod",
+        "album": null,
+        "confidence": 0.95,
+        "seen": "KEVIN MACLEOD · Royalty Free"
+      },
+      {
+        "kind": "album",
+        "title": "Discovery",
+        "artist": "Daft Punk",
+        "album": null,
+        "confidence": 0.96,
+        "seen": "DAFT PUNK · Discovery"
+      },
+      {
+        "kind": "album",
+        "title": "Rumours",
+        "artist": "Fleetwood Mac",
+        "album": null,
+        "confidence": 0.94,
+        "seen": "FLEETWOOD MAC · Rumours"
+      },
+      {
+        "kind": "album",
+        "title": "Come Away",
+        "artist": "",
+        "album": null,
+        "confidence": 0.2,
+        "seen": "(blurred spine)"
+      },
+      {
+        "kind": "album",
+        "title": "Modal Soul",
+        "artist": "Nujabes",
+        "album": null,
+        "confidence": 0.93,
+        "seen": "NUJABES · Modal Soul"
+      }
+    ]
+  },
+  "usage": {
+    "input_tokens": 1500,
+    "output_tokens": 430
+  }
+}

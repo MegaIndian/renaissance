@@ -34,7 +34,8 @@
     "noAlbum": "સિંગલ",
     "everythingOnServer": "સર્વર પરનું બધું",
     "genreTracks": "{{genre}} પ્રકારનાં ગીતો",
-    "yearTracks": "{{year}} નાં ગીતો"
+    "yearTracks": "{{year}} નાં ગીતો",
+    "importSpotify": "પ્લેલિસ્ટ ઇમ્પોર્ટ કરો"
   },
   "playlist": {
     "empty": "હજી કોઈ પ્લેલિસ્ટ નથી",
