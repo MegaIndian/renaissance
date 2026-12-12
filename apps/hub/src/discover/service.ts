@@ -354,8 +354,11 @@ export function discoverService(deps: {
       }
       const answer: Discover = {
         songs: songRows,
-        releases: releaseRows.filter((r) => !have.has(songKey(r.song.title, r.song.artist))),
-        chart: chartRows,
+        // A song turned down (in the list or on the swipe deck) stays out of every part.
+        releases: releaseRows.filter(
+          (r) => !have.has(songKey(r.song.title, r.song.artist)) && !hidden.has(r.song.id),
+        ),
+        chart: chartRows.filter((s) => !hidden.has(s.id)),
         seeds: seeds.map((s) => songTitle(s.song.title)),
         ...(input.vibe ? { vibe: input.vibe } : {}),
         generatedAt: new Date(now()).toISOString(),
