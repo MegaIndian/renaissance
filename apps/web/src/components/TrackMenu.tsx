@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router';
 import { titleOf } from '../lib/names';
 import { addToQueue, playNext, toggleFavorite } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
+import { useCanEdit } from '../lib/edit-access';
 import { Menu } from './Menu';
 import type { MenuItem } from './Menu';
 
@@ -23,6 +24,7 @@ export function TrackMenu({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const canEdit = useCanEdit();
   const items: MenuItem[] = [
     { key: 'next', label: t('queue.playNext'), icon: 'next', onSelect: () => playNext([track], t) },
     {
@@ -65,6 +67,20 @@ export function TrackMenu({
         ]
       : []),
     ...extra,
+    ...(canEdit
+      ? [
+          {
+            key: 'edit',
+            label: t('track.editInfo'),
+            icon: 'edit' as const,
+            onSelect: () =>
+              openDialog({
+                kind: 'editInfo',
+                target: { kind: 'song', id: track.id, title: titleOf(track, t) },
+              }),
+          },
+        ]
+      : []),
   ];
   return <Menu label={t('track.menu', { title: titleOf(track, t) })} items={items} />;
 }

@@ -10,11 +10,14 @@ export function Dialog({
   title,
   description,
   onClose,
+  wide = false,
   children,
 }: {
   title: string;
   description?: string;
   onClose: () => void;
+  /** A form with several fields (the tag editor): wider, and its body scrolls. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -64,7 +67,7 @@ export function Dialog({
         aria-labelledby={`${id}-title`}
         aria-describedby={description ? `${id}-desc` : undefined}
         tabIndex={-1}
-        className="flex w-full max-w-sm flex-col gap-3 rounded-md border border-border bg-card p-4 shadow-low outline-none"
+        className={`flex w-full ${wide ? 'max-h-full max-w-lg overflow-y-auto' : 'max-w-sm'} flex-col gap-3 rounded-md border border-border bg-card p-4 shadow-low outline-none`}
       >
         <div className="flex items-start gap-2">
           <div className="flex min-w-0 flex-1 flex-col gap-1">

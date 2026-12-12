@@ -23,3 +23,6 @@ and mode for a run.
 | `settings-*.png`                              | Settings: mode, appearance, playback quality, account, library, about                          |
 | `sign-in-*.png`                               | Sign in: address, user, password, Quick Connect, phone dark English and desktop light Gujarati |
 | `ask-results-desktop-en-dark.png`             | The Ask bar's instant library results while typing                                             |
+| `edit-song-*.png`                             | Edit info on a song (F19), admins only: chips for artists and genres, numbers, the files note  |
+| `edit-album-desktop-en-dark.png`              | Edit album: cover upload or pick from MusicBrainz and Deezer (none for the demo album)         |
+| `edit-songs-tablet-gu-light.png`              | Edit songs: set for every song, renumber in order, Gujarati, light                             |

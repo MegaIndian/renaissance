@@ -26,7 +26,8 @@
     "playCount": "Played {{count, number}} times",
     "playCount_one": "Played once",
     "neverPlayed": "Never played",
-    "quality": "{{codec}} {{bitrate}} kbps"
+    "quality": "{{codec}} {{bitrate}} kbps",
+    "editInfo": "Edit info"
   },
   "actions": {
     "done": "Done",

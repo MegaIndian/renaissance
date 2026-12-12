@@ -12,7 +12,18 @@ export type Dialog =
       entries?: PlaylistEntry[];
       onDeleted?: () => void;
     }
-  | { kind: 'newPlaylist'; tracks?: Track[] };
+  | { kind: 'newPlaylist'; tracks?: Track[] }
+  /** Tag editing (F19), admins only: one song, album or artist. */
+  | { kind: 'editInfo'; target: EditTarget }
+  /** Tag editing for every song of an album at once. */
+  | { kind: 'editSongs'; albumId: string; title: string };
+
+export interface EditTarget {
+  kind: 'song' | 'album' | 'artist';
+  id: string;
+  /** The name as shown, for the dialog's title. */
+  title: string;
+}
 
 export const dialogStore = createStore<Dialog | null>(null);
 

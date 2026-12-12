@@ -1,0 +1,71 @@
+{
+  "edit": {
+    "title": {
+      "song": "Edit info: {{title}}",
+      "album": "Edit album: {{title}}",
+      "artist": "Edit artist: {{title}}",
+      "songs": "Edit songs on {{title}}"
+    },
+    "note": "Saved in the server's library, not in the music files. A full metadata refresh on the server can bring back what the files say.",
+    "opening": "Opening…",
+    "fields": {
+      "songTitle": "Title",
+      "albumTitle": "Album title",
+      "artistTitle": "Name",
+      "artists": "Artists",
+      "albumArtists": "Album artists",
+      "album": "Album",
+      "track": "Track",
+      "disc": "Disc",
+      "year": "Year",
+      "genres": "Genres"
+    },
+    "check": {
+      "title": "A title is needed",
+      "artists": "Check the artists",
+      "albumArtists": "Check the album artists",
+      "album": "Check the album",
+      "track": "A track number from 1",
+      "disc": "A disc number from 1",
+      "year": "A year such as 2016",
+      "genres": "Check the genres"
+    },
+    "addName": "Add",
+    "remove": "Remove {{name}}",
+    "save": "Save",
+    "saveSongs": "Save for every song",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "reopen": "Open it again",
+    "saved": "Saved {{title}}",
+    "savedSongs": "Saved {{count, number}} songs",
+    "savedSongs_one": "Saved 1 song",
+    "nothingChanged": "Nothing changed",
+    "undone": "Put back as it was",
+    "undoChanged": "It changed again since, so it was left as it is",
+    "undoGone": "That change can no longer be undone",
+    "changed": "Someone changed this since you opened it. Open it again to see their change.",
+    "adminsOnly": "Only an admin can edit info",
+    "invalid": "Check the highlighted field",
+    "gone": "This is not on the server any more",
+    "away": "The hub could not be reached, so nothing was saved",
+    "cover": "Cover",
+    "coverUpload": "Upload a picture",
+    "coverFind": "Find covers",
+    "coverLooking": "Looking for covers…",
+    "coverNone": "No covers found for this album",
+    "coverUse": "Use the cover from {{source}}: {{title}} by {{artist}}",
+    "coverSet": "Changed the cover of {{title}}",
+    "coverTooBig": "That picture is over 5 MB",
+    "coverRefused": "Use a JPEG, PNG or WebP picture",
+    "source": {
+      "musicbrainz": "MusicBrainz",
+      "deezer": "Deezer"
+    },
+    "setForAll": "Set for every song",
+    "order": "Track order",
+    "renumber": "Number the tracks 1 to {{count, number}} in this order",
+    "moveUp": "Move {{title}} up",
+    "moveDown": "Move {{title}} down"
+  }
+}

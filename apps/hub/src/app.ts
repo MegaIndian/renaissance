@@ -12,6 +12,10 @@ import { discoverService } from './discover/service.js';
 import type { DiscoverService } from './discover/service.js';
 import { discoverRoutes } from './routes/discover.js';
 import { tagRoutes } from './routes/tags.js';
+import { editRoutes } from './routes/edit.js';
+import { editJellyfin } from './edit/jellyfin.js';
+import type { EditJellyfin } from './edit/jellyfin.js';
+import { editService } from './edit/service.js';
 import { tagService } from './tags/service.js';
 import { logRoutes } from './routes/log.js';
 import { previewRoutes } from './routes/preview.js';
@@ -80,6 +84,8 @@ export interface BuildOptions {
   tagTickMs?: number;
   /** Household rules for the ranking (F80); default: none. */
   rules?: RuleSource;
+  /** Tag editing's Jellyfin client (F19); default: the configured Jellyfin with the hub's key. */
+  editJellyfin?: EditJellyfin;
   /** The tie-break; default: the model when `config.modelPick`, else none. */
   picker?: AmbiguityPicker;
   fetch?: Fetch;
@@ -314,6 +320,27 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     log,
   });
   await tagRoutes(app, { authenticator, tags });
+  // Tag and metadata editing (F19): admins only, written through Jellyfin's item update.
+  const editClient =
+    options.editJellyfin ??
+    editJellyfin({
+      url: config.jellyfin.url,
+      apiKey: config.jellyfin.apiKey,
+      fetch: doFetch,
+      dryRun: config.dryRun,
+      log,
+    });
+  await editRoutes(app, {
+    authenticator,
+    configured: editClient.configured,
+    edit: editService({
+      jellyfin: editClient,
+      cache: stores.cache,
+      musicBrainz,
+      deezer: options.deezer ?? deezer,
+      log,
+    }),
+  });
   await eventRoutes(app, {
     authenticator,
     bus,

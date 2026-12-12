@@ -26,7 +26,8 @@
     "playCount": "{{count, number}} વાર વગાડ્યું",
     "playCount_one": "એક વાર વગાડ્યું",
     "neverPlayed": "કદી વગાડ્યું નથી",
-    "quality": "{{codec}} {{bitrate}} kbps"
+    "quality": "{{codec}} {{bitrate}} kbps",
+    "editInfo": "માહિતી બદલો"
   },
   "actions": {
     "done": "થઈ ગયું",

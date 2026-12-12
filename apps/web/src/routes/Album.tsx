@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 
 import { addToQueue, playNext, playNow } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
+import { useCanEdit } from '../lib/edit-access';
 import { useMode } from '../lib/mode';
 import { titleOf } from '../lib/names';
 import { isNotFound, useAlbum, useAlbumTracks } from '../lib/queries';
@@ -23,6 +24,7 @@ export function AlbumPage() {
   const { t } = useTranslation();
   const { id } = useParams();
   const mode = useMode();
+  const canEdit = useCanEdit();
   const { album, isLoading, error } = useAlbum(id);
   usePageTitle(album ? titleOf(album, t) : undefined);
   const { tracks } = useAlbumTracks(id);
@@ -127,6 +129,27 @@ export function AlbumPage() {
                         disabled: true,
                         hint: t('album.downloadLater'),
                         onSelect: () => undefined,
+                      },
+                    ]
+                  : []),
+                ...(canEdit
+                  ? [
+                      {
+                        key: 'edit',
+                        label: t('album.editInfo'),
+                        icon: 'edit' as const,
+                        onSelect: () =>
+                          openDialog({
+                            kind: 'editInfo',
+                            target: { kind: 'album', id: album.id, title },
+                          }),
+                      },
+                      {
+                        key: 'editSongs',
+                        label: t('album.editSongs'),
+                        icon: 'list' as const,
+                        disabled: !tracks.length,
+                        onSelect: () => openDialog({ kind: 'editSongs', albumId: album.id, title }),
                       },
                     ]
                   : []),

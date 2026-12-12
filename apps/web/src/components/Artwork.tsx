@@ -58,7 +58,7 @@ export function Artwork({
 }
 
 /** The title sits beside the art, so the image itself is decorative. */
-const decorativeAlt = '';
+export const decorativeAlt = '';
 
 /** A stable small integer from an id, for placeholder colours that do not change on re-sort. */
 export function colorIndex(id: string): number {
