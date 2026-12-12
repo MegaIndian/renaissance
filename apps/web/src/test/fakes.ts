@@ -215,6 +215,7 @@ export function fakeAdapter(options: FakeAdapterOptions = {}) {
           : Promise.reject(new ServerError(404, `/Items/${id}`)),
       artist: () => Promise.resolve(artists[0]),
       similarArtists: () => Promise.resolve([]),
+      similarAlbums: () => Promise.resolve([]),
       playlistTracks: () => Promise.resolve([{ ...tracks[2], entryId: 'e3' }]),
       recentlyPlayed: () => Promise.resolve([tracks[1]]),
     }),

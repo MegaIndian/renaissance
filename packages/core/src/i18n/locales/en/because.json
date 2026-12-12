@@ -1,0 +1,17 @@
+{
+  "because": {
+    "title": "Because you listened",
+    "row": "Because you listened to {{name}}",
+    "albumBy": "Album by {{artist}}",
+    "artist": "Artist",
+    "playsInWindow_one": "{{count, number}} play in the last 30 days",
+    "playsInWindow_other": "{{count, number}} plays in the last 30 days",
+    "seeAll": "See all",
+    "unknown": "something you played",
+    "about": "Picked from what you played on this device in the last 30 days, recent plays counting most. Anything you played in the last 14 days is left out.",
+    "empty": "Nothing to suggest yet",
+    "emptyBody": "Play a few songs and suggestions based on them show up here.",
+    "off": "History is off, so there is nothing to base suggestions on.",
+    "failed": "Suggestions could not be loaded from the server."
+  }
+}

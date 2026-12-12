@@ -1,11 +1,11 @@
 import { greetingKey, sortItems } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
-import { useMemo } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { playNow } from '../lib/actions';
-import { useStrings } from '../lib/i18n';
-import { useMode } from '../lib/mode';
+import { useStrings, withStrings } from '../lib/i18n';
+import { useMode, useSettings } from '../lib/mode';
 import { useLibrary, useRecentlyPlayed, useSession } from '../lib/queries';
 import { Button, LinkButton } from '../components/Button';
 import { AlbumCard, TrackCard } from '../components/Cards';
@@ -16,9 +16,17 @@ import { SyncStatus } from '../components/SyncStatus';
 
 const HOME = { kind: 'home' } as const;
 
+/** "Because you listened to X" (F44): its own chunk with its strings, so the shell carries only this. */
+const BecauseRows = lazy(() =>
+  withStrings(() => import('../components/BecauseRows'), ['because'])().then((m) => ({
+    default: m.BecauseRows,
+  })),
+);
+
 /**
  * Home (F7, F84). Simple mode, the default: greeting and three rows (My songs, Recently played, Made
- * for you), big type from the root scale. Advanced adds Recently added and Most played and names the
+ * for you), big type from the root scale, and one "Because you listened to X" row once the listening
+ * log has something to base it on (F44; three in advanced). Advanced adds Recently added and Most played and names the
  * phase mixes arrive in. Signed out, one EmptyState carries the only primary action: Sign in.
  * Its strings are the `home` namespace.
  */
@@ -28,6 +36,7 @@ export function Home({ now = new Date() }: { now?: Date }) {
   const { t } = useTranslation();
   const session = useSession();
   const mode = useMode();
+  const { listeningLog } = useSettings();
   const { snapshot, ready } = useLibrary();
   const recent = useRecentlyPlayed(12);
   const favorites = useMemo(
@@ -149,6 +158,9 @@ export function Home({ now = new Date() }: { now?: Date }) {
       >
         {trackRow(recent)}
       </Row>
+      <Suspense fallback={null}>
+        <BecauseRows variant="home" mode={mode} logging={listeningLog} />
+      </Suspense>
       {mode === 'advanced' ? (
         <>
           <Row

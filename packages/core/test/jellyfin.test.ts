@@ -367,6 +367,25 @@ describe('JellyfinAdapter calls', () => {
     );
   });
 
+  it('similar artists and albums come from the Similar endpoints, the seed album left out (F44)', async () => {
+    const { adapter, calls } = make({
+      'GET /Artists/a1/Similar': () => items([{ Id: 'a2', Name: 'Kin' }]),
+      'GET /Albums/al1/Similar': () =>
+        items([
+          { Id: 'al1', Name: 'Seed', AlbumArtists: [] },
+          { Id: 'al2', Name: 'Cousin', AlbumArtists: [{ Id: 'a2', Name: 'Kin' }] },
+        ]),
+    });
+    const lib = adapter.library(session);
+    expect((await lib.similarArtists('a1', 5)).map((a) => a.id)).toEqual(['a2']);
+    expect(calls.at(-1)?.url.searchParams.get('limit')).toBe('5');
+    const albums = await lib.similarAlbums('al1', 6);
+    expect(albums.map((a) => a.id)).toEqual(['al2']);
+    expect(albums[0]?.artistName).toBe('Kin');
+    expect(calls.at(-1)?.url.searchParams.get('limit')).toBe('6');
+    expect(calls.at(-1)?.url.searchParams.get('userId')).toBe('u1');
+  });
+
   it('pages through every id without images or user data', async () => {
     const { adapter, calls } = make({
       'GET /Items': (url) => {
