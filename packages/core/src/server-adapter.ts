@@ -1,6 +1,6 @@
 /**
  * ServerAdapter: the one interface every music server implements.
- * JellyfinAdapter in v1; a Subsonic adapter (F6) can be added without touching any screen.
+ * JellyfinAdapter, and SubsonicAdapter (F6, ADR 0029) for Navidrome, Gonic and LMS.
  * Every method takes the `Session` so one adapter can serve several accounts on the same server.
  */
 import type {
@@ -37,6 +37,20 @@ export class CancelledError extends Error {
   constructor(what: string) {
     super(`Cancelled ${what}`);
     this.name = 'CancelledError';
+  }
+}
+
+/**
+ * A non-2xx answer from the server (or, on Subsonic, a `status: "failed"` envelope mapped to the
+ * nearest HTTP status), so screens can tell "wrong password" from "down".
+ */
+export class ServerError extends Error {
+  constructor(
+    readonly status: number,
+    readonly path: string,
+  ) {
+    super(`The server answered ${status} for ${path}`);
+    this.name = 'ServerError';
   }
 }
 

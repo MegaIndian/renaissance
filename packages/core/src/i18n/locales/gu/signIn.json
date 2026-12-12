@@ -11,6 +11,7 @@
     "quickConnectBody": "જે ઉપકરણ પર તમે Jellyfin માં સાઇન ઇન છો તે ખોલો, તમારી પ્રોફાઇલમાં જાઓ, Quick Connect પસંદ કરો અને આ કોડ લખો.",
     "quickConnectWaiting": "તમે કોડ મંજૂર કરો તેની રાહ જોવાય છે…",
     "quickConnectUnavailable": "આ સર્વર પર Quick Connect બંધ છે. એડમિન Jellyfin ડૅશબોર્ડમાંથી ચાલુ કરી શકે છે.",
+    "quickConnectSubsonic": "Quick Connect એ Jellyfin ની સુવિધા છે, અને આ Subsonic સર્વર છે (Navidrome, Gonic અથવા LMS). તેના બદલે તમારા વપરાશકર્તા નામ અને પાસવર્ડથી સાઇન ઇન કરો; API કી વાળા સર્વર પર, કી પાસવર્ડના ખાનામાં લખો.",
     "quickConnectCancel": "પાસવર્ડથી સાઇન ઇન કરો",
     "errorAddress": "આ વેબ સરનામું નથી. સર્વરનું નામ અથવા IP સરનામું લખો, પોર્ટ હોય તો સાથે, જેમ કે music.example.com અથવા 192.168.1.20:8096.",
     "errorCredentials": "વપરાશકર્તા નામ કે પાસવર્ડ ખોટો છે.",

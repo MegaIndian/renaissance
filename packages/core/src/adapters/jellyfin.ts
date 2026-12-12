@@ -45,7 +45,7 @@ import type {
   SortKey,
   StreamQuality,
 } from '../server-adapter';
-import { CancelledError, UnreachableError } from '../server-adapter';
+import { CancelledError, ServerError, UnreachableError } from '../server-adapter';
 import { trimTrailingSlashes } from '../url';
 import {
   JfAuthResult,
@@ -74,16 +74,8 @@ export class NotImplementedError extends Error {
   }
 }
 
-/** A non-2xx answer from the server, with the status so screens can tell "wrong password" from "down". */
-export class ServerError extends Error {
-  constructor(
-    readonly status: number,
-    readonly path: string,
-  ) {
-    super(`Jellyfin answered ${status} for ${path}`);
-    this.name = 'ServerError';
-  }
-}
+/** Kept here too: callers imported it from the Jellyfin adapter before it was shared (ADR 0029). */
+export { ServerError };
 
 export interface JellyfinAdapterOptions {
   deviceName: string;

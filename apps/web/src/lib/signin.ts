@@ -1,9 +1,12 @@
+import { detectServerKind } from '@renaissance/core';
+import type { Server } from '@renaissance/core';
 import { useCallback, useState } from 'react';
 
 export {
   addressHasScheme,
   classifySignInError,
   createAdapter,
+  loadAdapter,
   isPlainHttp,
   serverFromAddress,
   signIn,
@@ -31,4 +34,13 @@ export function useLastServer(): [string, (url: string) => void] {
     }
   }, []);
   return [value, remember];
+}
+
+/**
+ * Which kind of server answers at this address (F6): the same server with its `kind` set. Throws
+ * when nothing that looks like Jellyfin or Subsonic answers there. Here, not in the session module,
+ * so the probe loads with the sign-in screen and stays out of the app shell.
+ */
+export async function identifyServer(server: Server): Promise<Server> {
+  return { ...server, kind: await detectServerKind(server.url) };
 }

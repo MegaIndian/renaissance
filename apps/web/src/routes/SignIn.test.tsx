@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { setLanguage } from '../lib/i18n';
 import * as sessionModule from '../lib/session';
+import * as signinModule from '../lib/signin';
 import { sessionStore } from '../lib/session';
 import { renderApp } from '../test/render';
 
@@ -25,17 +26,12 @@ describe('SignIn', () => {
       });
     // Only plain http answers at this address.
     const pinged: string[] = [];
-    vi.spyOn(sessionModule, 'createAdapter').mockImplementation(
-      (server) =>
-        ({
-          ping: () => {
-            pinged.push(server.url);
-            return server.url.startsWith('https:')
-              ? Promise.reject(new TypeError('fetch failed'))
-              : Promise.resolve({ version: '10.10.7' });
-          },
-        }) as never,
-    );
+    vi.spyOn(signinModule, 'identifyServer').mockImplementation((server) => {
+      pinged.push(server.url);
+      return server.url.startsWith('https:')
+        ? Promise.reject(new TypeError('fetch failed'))
+        : Promise.resolve(server);
+    });
     renderApp('/sign-in');
     const user = userEvent.setup();
     const address = await screen.findByRole('textbox', { name: 'Server address' });
@@ -74,15 +70,10 @@ describe('SignIn', () => {
     setLanguage('en');
     const signIn = vi.spyOn(sessionModule, 'signIn');
     const pinged: string[] = [];
-    vi.spyOn(sessionModule, 'createAdapter').mockImplementation(
-      (server) =>
-        ({
-          ping: () => {
-            pinged.push(server.url);
-            return Promise.reject(new TypeError('fetch failed'));
-          },
-        }) as never,
-    );
+    vi.spyOn(signinModule, 'identifyServer').mockImplementation((server) => {
+      pinged.push(server.url);
+      return Promise.reject(new TypeError('fetch failed'));
+    });
     renderApp('/sign-in');
     const user = userEvent.setup();
     const address = await screen.findByRole('textbox', { name: 'Server address' });
@@ -106,9 +97,9 @@ describe('SignIn', () => {
       sessionStore.set({ status: 'signedIn', session, adapter: null, vault: 'none', reason: null });
       return session;
     });
-    vi.spyOn(sessionModule, 'createAdapter').mockReturnValue({
-      ping: () => Promise.resolve({ version: '10.10.7' }),
-    } as never);
+    vi.spyOn(signinModule, 'identifyServer').mockImplementation((server) =>
+      Promise.resolve(server),
+    );
     renderApp('/sign-in');
     const user = userEvent.setup();
     await user.type(
@@ -145,6 +136,7 @@ describe('SignIn', () => {
   it('explains wrong credentials and an unreachable server in full sentences', async () => {
     setLanguage('en');
     const { ServerError } = await import('@renaissance/core');
+    vi.spyOn(signinModule, 'identifyServer').mockRejectedValue(new TypeError('fetch failed'));
     const signIn = vi
       .spyOn(sessionModule, 'signIn')
       .mockRejectedValueOnce(new ServerError(401, '/Users/AuthenticateByName'))
@@ -181,6 +173,9 @@ describe('SignIn', () => {
       },
     };
     vi.spyOn(sessionModule, 'createAdapter').mockReturnValue(adapter as never);
+    vi.spyOn(signinModule, 'identifyServer').mockImplementation((server) =>
+      Promise.resolve(server),
+    );
     const quick = vi
       .spyOn(sessionModule, 'signInWithQuickConnect')
       .mockImplementation(async (server) => {
@@ -209,6 +204,38 @@ describe('SignIn', () => {
       ),
     );
     vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  it('a Subsonic server is signed in as one, and Quick Connect says it is Jellyfin only', async () => {
+    setLanguage('en');
+    vi.spyOn(signinModule, 'identifyServer').mockImplementation((server) =>
+      Promise.resolve({ ...server, kind: 'subsonic' }),
+    );
+    const createAdapter = vi.spyOn(sessionModule, 'createAdapter');
+    const signIn = vi.spyOn(sessionModule, 'signIn').mockImplementation(async (server, c) => {
+      const session = { server, userId: c.userName, userName: c.userName, token: 'token:s:t' };
+      sessionStore.set({ status: 'signedIn', session, adapter: null, vault: 'none', reason: null });
+      return session;
+    });
+    renderApp('/sign-in');
+    const user = userEvent.setup();
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Server address' }),
+      'https://navidrome.example.com',
+    );
+    await user.click(screen.getByRole('button', { name: 'Use Quick Connect instead' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Quick Connect is a Jellyfin feature, and this is a Subsonic server',
+    );
+    expect(createAdapter).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Use a password instead' }));
+    await user.type(screen.getByRole('textbox', { name: 'User name' }), 'mom');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(signIn).toHaveBeenCalledOnce());
+    expect(signIn.mock.calls[0]?.[0]).toMatchObject({
+      kind: 'subsonic',
+      url: 'https://navidrome.example.com',
+    });
     vi.restoreAllMocks();
   });
 });

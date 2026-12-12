@@ -11,6 +11,7 @@
     "quickConnectBody": "Open Jellyfin on a device where you are already signed in, go to your profile, choose Quick Connect and type this code.",
     "quickConnectWaiting": "Waiting for you to approve the code…",
     "quickConnectUnavailable": "This server has Quick Connect turned off. An administrator can enable it in the Jellyfin dashboard.",
+    "quickConnectSubsonic": "Quick Connect is a Jellyfin feature, and this is a Subsonic server (Navidrome, Gonic or LMS). Sign in with your user name and password instead; on a server with API keys, the key goes in the password field.",
     "quickConnectCancel": "Use a password instead",
     "errorAddress": "That is not a web address. Type the server's name or IP address, with a port if it has one, like music.example.com or 192.168.1.20:8096.",
     "errorCredentials": "The user name or password is wrong.",

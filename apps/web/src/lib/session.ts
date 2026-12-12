@@ -1,10 +1,12 @@
 /**
- * The signed-in session (F1, F2, F86): one Jellyfin user per household member. The adapter instance
+ * The signed-in session (F1, F2, F86): one server user per household member. The adapter instance
  * lives here; the token lives in the vault (F5). `restoreSession` runs once at startup so a reload
- * comes back signed in without asking.
+ * comes back signed in without asking. Jellyfin's adapter is in the shell; the Subsonic one (F6,
+ * ADR 0029) is fetched the first time a Subsonic server is used.
  */
 import { JellyfinAdapter, ServerError, createStore } from '@renaissance/core';
-import type { Credentials, Server, Session } from '@renaissance/core';
+import type { Credentials, Server, ServerAdapter, Session } from '@renaissance/core';
+import type * as SubsonicModule from '@renaissance/core/subsonic';
 
 import { swallow } from './log';
 import { clearSession, loadSession, saveSession } from './vault';
@@ -17,7 +19,7 @@ const DEVICE_KEY = 'renaissance.deviceId';
 export interface SessionState {
   status: 'loading' | 'signedOut' | 'signedIn';
   session: Session | null;
-  adapter: JellyfinAdapter | null;
+  adapter: ServerAdapter | null;
   vault: VaultMode | null;
   /**
    * Why the app is signed out: `expired` when the server answered 401 to this token (a password
@@ -80,7 +82,7 @@ function deviceName(): string {
 }
 
 /**
- * The adapter for a server. `onUnauthorized` fires when a request that carried this session's token
+ * The Jellyfin adapter for a server. `onUnauthorized` fires when a request that carried this session's token
  * is answered 401: the token was revoked, so the session is over (F1, F86). Sign-in attempts carry no
  * token and a wrong password stays a wrong password. Only the adapter the app currently holds may
  * fire it: a sync still paging with the previous user's adapter after a sign-out sees 401s of its
@@ -105,6 +107,37 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
       return response;
     },
     ...(typeof WebSocket === 'undefined' ? {} : { WebSocket }),
+  });
+  return adapter;
+}
+
+/** The Subsonic chunk, asked for again after a failed fetch (a flaky network at startup). */
+async function importSubsonic(): Promise<typeof SubsonicModule> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await import('@renaissance/core/subsonic');
+    } catch (error) {
+      if (attempt >= 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+    }
+  }
+}
+
+/**
+ * The adapter for a server of either kind: Jellyfin at once, Subsonic after its chunk loads. The
+ * Subsonic adapter sees a refused signature itself (Subsonic answers HTTP 200 with an error code),
+ * so the same `onUnauthorized` rule is handed to it.
+ */
+export async function loadAdapter(
+  server: Server,
+  onUnauthorized?: () => void,
+): Promise<ServerAdapter> {
+  if (server.kind !== 'subsonic') return createAdapter(server, onUnauthorized);
+  const { SubsonicAdapter } = await importSubsonic();
+  const adapter: ServerAdapter = new SubsonicAdapter(server, {
+    onUnauthorized: () => {
+      if (onUnauthorized && sessionStore.get().adapter === adapter) onUnauthorized();
+    },
   });
   return adapter;
 }
@@ -251,13 +284,13 @@ export function expireSession(): void {
 
 /** Adopt a session that just signed in: an adapter that watches for 401, the token in the vault. */
 async function adopt(server: Server, session: Session): Promise<void> {
-  const adapter = createAdapter(server, expireSession);
+  const adapter = await loadAdapter(server, expireSession);
   const vault = await saveSession(session).catch<VaultMode>(() => 'none');
   sessionStore.set({ status: 'signedIn', session, adapter, vault, reason: null });
 }
 
 export async function signIn(server: Server, credentials: Credentials): Promise<Session> {
-  const session = await createAdapter(server).signIn(credentials);
+  const session = await (await loadAdapter(server)).signIn(credentials);
   await adopt(server, session);
   return session;
 }
@@ -291,7 +324,16 @@ export function restoreSession(): Promise<void> {
         sessionStore.set(signedOut());
         return;
       }
-      const adapter = createAdapter(stored.session.server, expireSession);
+      let adapter: ServerAdapter;
+      try {
+        adapter = await loadAdapter(stored.session.server, expireSession);
+      } catch {
+        // The Subsonic adapter could not be fetched (offline right after an update): the session
+        // stays in the vault and is restored when the network comes back.
+        sessionStore.set(signedOut());
+        retryRestoreWhenOnline();
+        return;
+      }
       sessionStore.set({
         status: 'signedIn',
         session: stored.session,
@@ -311,6 +353,19 @@ export function restoreSession(): Promise<void> {
       sessionStore.set(signedOut());
     });
   return restoring;
+}
+
+function retryRestoreWhenOnline(): void {
+  if (typeof window === 'undefined') return;
+  window.addEventListener(
+    'online',
+    () => {
+      if (sessionStore.get().status !== 'signedOut') return;
+      restoring = null;
+      void restoreSession();
+    },
+    { once: true },
+  );
 }
 
 /** For tests: forget the restore so the next call reads the vault again. */
