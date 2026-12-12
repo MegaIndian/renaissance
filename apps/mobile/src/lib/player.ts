@@ -6,8 +6,10 @@
 import { Player, playbackSettingsFrom, readSavedQueue, toSavedQueue } from '@renaissance/core';
 import type { JellyfinAdapter, QueueState, Track } from '@renaissance/core';
 
+import { RenaissanceCrossfade } from '../../modules/renaissance-crossfade';
 import { RntpAudioPort } from './audio';
 import type { StreamInfo } from './audio';
+import { CrossfadeAudioPort, staticStream } from './crossfade';
 import { getItem, removeItem, setItem } from './kv';
 import { libraryStore } from './library';
 import { networkFor } from './network';
@@ -87,7 +89,7 @@ let player: Player | null = null;
 export function getPlayer(): Player {
   if (player) return player;
   const created = new Player({
-    audio: new RntpAudioPort(describe),
+    audio: crossfaded(new RntpAudioPort(describe)),
     adapter: liveAdapter,
     session: () => sessionStore.get().session,
     network: () => networkFor(settingsStore.get()),
@@ -100,6 +102,16 @@ export function getPlayer(): Player {
   player = created;
   attachPersistence(created);
   return created;
+}
+
+/** Crossfade between songs (F32) around the RNTP port, with the tail player where there is one. */
+function crossfaded(audio: RntpAudioPort): CrossfadeAudioPort {
+  return new CrossfadeAudioPort(audio, {
+    lookup: (url) => streams.get(url),
+    settings: () => settingsStore.get(),
+    tail: RenaissanceCrossfade,
+    overlaps: staticStream,
+  });
 }
 
 function attachPersistence(p: Player): void {

@@ -13,6 +13,8 @@ describe('settings', () => {
     expect(defaultSettings).toEqual({
       mode: 'simple',
       theme: 'system',
+      crossfadeSeconds: 0,
+      crossfadeKeepAlbums: true,
       wifiQuality: 'lossless',
       cellularQuality: 'high',
       network: 'auto',
