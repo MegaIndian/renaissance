@@ -5,6 +5,7 @@ export * from './playback-policy';
 export * from './playback';
 export * from './play-reporting';
 export * from './listening-log';
+export * from './because-you-listened';
 export * from './library-cache';
 export * from './artists';
 export * from './playlist-reorder';

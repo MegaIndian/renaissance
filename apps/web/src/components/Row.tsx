@@ -10,6 +10,7 @@ import { focusRing } from './focus';
  */
 export function Row({
   title,
+  caption,
   to,
   toLabel,
   empty,
@@ -19,6 +20,8 @@ export function Row({
   pending = false,
 }: {
   title: string;
+  /** One quiet line under the heading (why the row is there). */
+  caption?: string | undefined;
   to?: string;
   toLabel?: string;
   empty: string;
@@ -31,7 +34,14 @@ export function Row({
   return (
     <section className="flex flex-col gap-2" aria-label={title}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-heading font-semibold">{title}</h2>
+        {caption ? (
+          <div className="flex min-w-0 flex-col">
+            <h2 className="text-heading font-semibold">{title}</h2>
+            <p className="text-caption text-muted-foreground">{caption}</p>
+          </div>
+        ) : (
+          <h2 className="text-heading font-semibold">{title}</h2>
+        )}
         {to && count > 0 ? (
           <Link
             to={to}

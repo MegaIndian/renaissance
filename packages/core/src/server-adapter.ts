@@ -160,6 +160,8 @@ export interface Library {
   mostPlayed(limit?: number): Promise<Track[]>;
   favorites(page?: PageRequest): Promise<Page<Track>>;
   similarArtists(artistId: string, limit?: number): Promise<Artist[]>;
+  /** Albums the server ranks as like this one (Jellyfin's Similar items), the album itself left out. */
+  similarAlbums(albumId: string, limit?: number): Promise<Album[]>;
   instantMix(itemId: string, limit?: number): Promise<Track[]>;
   /**
    * Items whose per-user data (favourite, play count) changed after `since`, for the delta

@@ -688,6 +688,15 @@ export class JellyfinAdapter implements ServerAdapter {
         );
         return result.Items.map(toArtist);
       },
+      similarAlbums: async (albumId, limit = 12) => {
+        const result = await this.request(
+          'GET',
+          `/Albums/${encodeURIComponent(albumId)}/Similar`,
+          JfItemsResult,
+          { token, params: { userId, limit, Fields: ALBUM_FIELDS } },
+        );
+        return result.Items.map(toAlbum).filter((album) => album.id !== albumId);
+      },
       instantMix: async (itemId, limit = 50) => {
         const result = await this.request(
           'GET',
