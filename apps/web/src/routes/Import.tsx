@@ -2,7 +2,7 @@ import { formatDuration } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
 import { MatchCancelledError, summarizeImport } from '@renaissance/core/playlist-import';
 import type { ImportRow } from '@renaissance/core/playlist-import';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -22,13 +22,31 @@ import {
 } from '../lib/playlist-import';
 import type { ImportError, ImportResult } from '../lib/playlist-import';
 import { useLibrary, useSession } from '../lib/queries';
+import type { SpotifyImportResult } from '../lib/spotify-import';
+
+// Sign in with Spotify (F59) is its own chunk: the CSV import does not load the OAuth and API code.
+// A plain import, not `withStrings`: it renders inside this screen, whose namespaces are in by then,
+// and importing `lib/i18n` here splits it out of the shell's chunk (+0.3 kB first load).
+const spotifyChunk = () => import('../components/SpotifyImport');
+const SpotifyImport = lazy(() => spotifyChunk().then((m) => ({ default: m.SpotifyImport })));
+const SpotifyArtists = lazy(() => spotifyChunk().then((m) => ({ default: m.SpotifyArtists })));
 
 type Group = 'matched' | 'uncertain' | 'missing';
 
 type State =
   | { phase: 'idle'; error?: ImportError }
   | { phase: 'matching'; done: number; total: number }
-  | { phase: 'review'; result: ImportResult };
+  | { phase: 'review'; result: ImportResult }
+  /** What Spotify sign-in read: each playlist reviewed in turn, then the followed artists. */
+  | { phase: 'spotify'; result: SpotifyImportResult; at: number };
+
+/** In a batch from Spotify: where this playlist sits, and what comes after it. */
+interface Batch {
+  position: string;
+  /** No playlist or artist list follows: creating goes to the playlist, as for a CSV. */
+  last: boolean;
+  onNext: () => void;
+}
 
 /** Rows a group shows before "Show more", so a 5,000-row import stays a light page. */
 const PAGE = 100;
@@ -90,6 +108,13 @@ export function ImportPage() {
       <h1 className="text-heading font-semibold">{title}</h1>
       {state.phase === 'review' ? (
         <Review result={state.result} onAnother={() => setState({ phase: 'idle' })} />
+      ) : state.phase === 'spotify' ? (
+        <SpotifyBatch
+          result={state.result}
+          at={state.at}
+          onNext={() => setState({ ...state, at: state.at + 1 })}
+          onDone={() => setState({ phase: 'idle' })}
+        />
       ) : (
         <>
           <p className="text-body text-muted-foreground">{t('import.intro')}</p>
@@ -100,8 +125,82 @@ export function ImportPage() {
           ) : (
             <DropZone onFile={start} error={state.error} />
           )}
+          {state.phase === 'idle' ? (
+            <Suspense fallback={null}>
+              <SpotifyImport
+                libraryReady={!firstSync}
+                onDone={(result) => setState({ phase: 'spotify', result, at: 0 })}
+              />
+            </Suspense>
+          ) : null}
         </>
       )}
+    </div>
+  );
+}
+
+function SpotifyBatch({
+  result,
+  at,
+  onNext,
+  onDone,
+}: {
+  result: SpotifyImportResult;
+  at: number;
+  onNext: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const { playlists, unreadable, artists } = result;
+  const playlist = playlists[at];
+  const notice = unreadable.length ? (
+    <p className="text-caption text-muted-foreground">
+      {t('import.spotifySignIn.unreadable', {
+        count: unreadable.length,
+        names: unreadable.join(', '),
+      })}
+    </p>
+  ) : null;
+  if (playlist) {
+    return (
+      <div className="flex flex-col gap-3">
+        {at === 0 ? notice : null}
+        <Review
+          key={at}
+          result={playlist}
+          onAnother={onDone}
+          batch={{
+            position: t('import.spotifySignIn.position', {
+              n: at + 1,
+              total: playlists.length,
+              name: playlist.name,
+            }),
+            last: at === playlists.length - 1 && !artists,
+            onNext,
+          }}
+        />
+      </div>
+    );
+  }
+  if (artists) {
+    return (
+      <div className="flex flex-col gap-3">
+        {playlists.length ? null : notice}
+        <Suspense fallback={null}>
+          <SpotifyArtists artists={artists} onDone={onDone} />
+        </Suspense>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {notice}
+      <EmptyState title={t('import.spotifySignIn.nothingRead')} quiet />
+      <div>
+        <Button tone="ghost" onClick={onDone}>
+          {t('import.spotifySignIn.back')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -201,7 +300,15 @@ function Progress({
   );
 }
 
-function Review({ result, onAnother }: { result: ImportResult; onAnother: () => void }) {
+function Review({
+  result,
+  onAnother,
+  batch,
+}: {
+  result: ImportResult;
+  onAnother: () => void;
+  batch?: Batch;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const nameId = useId();
@@ -232,7 +339,9 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
     setCreating(true);
     void createImportedPlaylist(name, rows, t).then((playlist) => {
       setCreating(false);
-      if (playlist) void navigate(`/playlist/${playlist.id}`);
+      if (!playlist) return;
+      if (batch && !batch.last) batch.onNext();
+      else void navigate(`/playlist/${playlist.id}`);
     });
   };
 
@@ -254,6 +363,7 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
 
   return (
     <div className="flex flex-col gap-3">
+      {batch ? <h2 className="text-body font-semibold">{batch.position}</h2> : null}
       <p className="text-body text-muted-foreground">
         {[
           t('import.summary', { matched: summary.matched, total: rows.length }),
@@ -346,9 +456,20 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
           >
             {t('import.create', { count: matchedCount })}
           </Button>
-          <Button tone="ghost" onClick={onAnother}>
-            {t('import.another')}
-          </Button>
+          {batch && !batch.last ? (
+            <>
+              <Button tone="ghost" onClick={batch.onNext}>
+                {t('import.spotifySignIn.skip')}
+              </Button>
+              <Button tone="ghost" onClick={onAnother}>
+                {t('import.spotifySignIn.back')}
+              </Button>
+            </>
+          ) : (
+            <Button tone="ghost" onClick={onAnother}>
+              {batch ? t('import.spotifySignIn.back') : t('import.another')}
+            </Button>
+          )}
         </div>
       </div>
     </div>

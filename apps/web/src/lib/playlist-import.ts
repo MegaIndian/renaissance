@@ -39,8 +39,8 @@ export function isCsvFile(file: File): boolean {
   return /\.csv$/i.test(file.name) || file.type === 'text/csv';
 }
 
-/** Song id to ISRC, when the server is Jellyfin and the CSV names any ISRC at all. */
-async function libraryIsrcs(signal: AbortSignal): Promise<Map<string, string>> {
+/** Song id to ISRC, when the server is Jellyfin and the import names any ISRC at all. */
+export async function libraryIsrcs(signal: AbortSignal): Promise<Map<string, string>> {
   const { adapter, session } = sessionStore.get();
   if (!(adapter instanceof JellyfinAdapter) || !session) return new Map();
   const timeout =
