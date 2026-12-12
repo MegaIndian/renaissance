@@ -1,11 +1,13 @@
 import { supportedLanguages } from '@renaissance/core/i18n';
 import type { Language } from '@renaissance/core/i18n';
 import type { Settings as SettingsValue, StreamingQuality } from '@renaissance/core';
+import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
-import { setLanguage } from '../lib/i18n';
+import { desktopBridge } from '../lib/desktop-bridge';
+import { setLanguage, withStrings } from '../lib/i18n';
 import { refreshLibrary } from '../lib/library';
 import { useSettings } from '../lib/mode';
 import { networkFor } from '../lib/network';
@@ -17,8 +19,16 @@ import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
 import { focusRing } from '../components/focus';
+import { Section } from '../components/SettingsSection';
 
 declare const __APP_VERSION__: string;
+
+/** The desktop app's settings (ADR 0024): their own chunk and strings, loaded only in the desktop app. */
+const DesktopSettings = lazy(() =>
+  withStrings(() => import('../components/DesktopSettings'), ['desktop'])().then((m) => ({
+    default: m.DesktopSettings,
+  })),
+);
 
 /**
  * Settings (F67 shape, F84 switch, F27 quality, F5 token note): mode, appearance, language, playback
@@ -175,6 +185,12 @@ export function Settings() {
         </label>
       </Section>
 
+      {desktopBridge() ? (
+        <Suspense fallback={null}>
+          <DesktopSettings />
+        </Suspense>
+      ) : null}
+
       <Section title={t('settings.account')}>
         {session.status === 'signedIn' && session.session ? (
           <>
@@ -262,17 +278,5 @@ function Captioned({ id, label, children }: { id: string; label: string; childre
       </span>
       {children}
     </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section
-      className="flex flex-col gap-3 rounded-md border border-border bg-card p-4"
-      aria-label={title}
-    >
-      <h2 className="text-title font-semibold">{title}</h2>
-      {children}
-    </section>
   );
 }

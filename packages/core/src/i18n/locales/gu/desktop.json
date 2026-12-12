@@ -1,0 +1,28 @@
+{
+  "desktop": {
+    "title": "ડેસ્કટોપ ઍપ",
+    "openAtLogin": "લૉગિન વખતે ખોલો",
+    "openAtLoginHelp": "આ કમ્પ્યુટરમાં સાઇન ઇન કરો ત્યારે મેનૂ બાર અથવા સિસ્ટમ ટ્રેમાં શરૂ થાય છે, જેથી મીડિયા કી તરત કામ કરે.",
+    "openAtLoginFailed": "લૉગિન વખતે ખોલવાનું બદલી શકાયું નહીં",
+    "downloadFolder": "ડાઉનલોડ ફોલ્ડર",
+    "downloadFolderNone": "હજી પસંદ કર્યું નથી. પહેલું ડાઉનલોડ ક્યાં સાચવવું તે પૂછશે.",
+    "chooseFolder": "ફોલ્ડર પસંદ કરો",
+    "thisSong": "આ ગીત",
+    "saving": "{{title}} સાચવી રહ્યા છીએ…",
+    "saved": "{{name}} સાચવ્યું",
+    "saveCancelled": "કંઈ સાચવ્યું નહીં",
+    "saveFailed": "{{title}} સાચવી શકાયું નહીં",
+    "removed": "{{name}} કાઢી નાખ્યું",
+    "removeFailed": "{{name}} કાઢી શકાયું નહીં",
+    "tray": {
+      "play": "વગાડો",
+      "pause": "થોભાવો",
+      "next": "આગળનું",
+      "previous": "પાછળનું",
+      "show": "Renaissance બતાવો",
+      "hide": "Renaissance છુપાવો",
+      "quit": "Renaissance બંધ કરો",
+      "nothingPlaying": "કંઈ વાગતું નથી"
+    }
+  }
+}

@@ -10,8 +10,9 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { Session } from '@renaissance/core';
 
+import { desktopBridge } from './desktop-bridge';
 import { startHub } from './hub';
-import { i18n, setLanguage } from './i18n';
+import { i18n, setLanguage, withStrings } from './i18n';
 import { deleteLibrary, startLibrary, stopLibrary } from './library';
 import { cancelResume, forgetQueue, getPlayer, restoreQueue } from './player';
 import { followOtherTabs, restoreSession, sessionStore } from './session';
@@ -66,6 +67,13 @@ export function startApp(queryClient: QueryClient): void {
   startHub(i18n.t.bind(i18n));
   // The session mood follows the player and reloads per user; its own chunk, off the first paint.
   void import('./mood').then((m) => m.startMood());
+  // The desktop app (ADR 0024): tray and media keys drive the player; a browser never loads this.
+  const desktop = desktopBridge();
+  if (desktop) {
+    void withStrings(() => import('./desktop'), ['desktop'])().then((m) =>
+      m.startDesktop(desktop, { player: getPlayer(), i18n }),
+    );
+  }
   const language = settingsStore.get().language;
   if (language) void setLanguage(language);
   void restoreSession();

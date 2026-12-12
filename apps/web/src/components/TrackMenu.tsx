@@ -4,7 +4,11 @@ import { useNavigate } from 'react-router';
 
 import { titleOf } from '../lib/names';
 import { addToQueue, playNext, toggleFavorite } from '../lib/actions';
+import { desktopBridge } from '../lib/desktop-bridge';
 import { openDialog } from '../lib/dialogs';
+import { withStrings } from '../lib/i18n';
+import { sessionStore } from '../lib/session';
+import { toast } from '../lib/toast';
 import { Menu } from './Menu';
 import type { MenuItem } from './Menu';
 
@@ -23,6 +27,7 @@ export function TrackMenu({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const desktop = desktopBridge();
   const items: MenuItem[] = [
     { key: 'next', label: t('queue.playNext'), icon: 'next', onSelect: () => playNext([track], t) },
     {
@@ -61,6 +66,20 @@ export function TrackMenu({
             icon: 'person' as const,
             onSelect: () =>
               void navigate(`/artist/${encodeURIComponent(track.artistIds[0] ?? '')}`),
+          },
+        ]
+      : []),
+    // The desktop app saves the original file to a folder (ADR 0024); a browser has no such item.
+    ...(desktop
+      ? [
+          {
+            key: 'download',
+            label: t('track.download'),
+            icon: 'arrowDown' as const,
+            onSelect: () =>
+              void withStrings(() => import('../lib/desktop-download'), ['desktop'])().then((m) =>
+                m.downloadSong(desktop, track, { t, session: () => sessionStore.get(), toast }),
+              ),
           },
         ]
       : []),
