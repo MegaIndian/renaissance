@@ -66,9 +66,14 @@ function parse(file: string) {
     const target = resolve(file, m[1] ?? '');
     if (target) lazy.set(target, list(m[2] ?? ''));
   }
+  // A plain `import()`: null, so the walk can tell it from `withStrings` with an empty list.
+  const plain = new Set<string>();
   for (const m of text.matchAll(/import\('([^']+)'\)/g)) {
     const target = resolve(file, m[1] ?? '');
-    if (target && !lazy.has(target)) lazy.set(target, []);
+    if (target && !lazy.has(target)) {
+      lazy.set(target, []);
+      plain.add(target);
+    }
   }
   const own = [...text.matchAll(/useStrings\(\[([^\]]*)\]\)/g)].flatMap((m) => list(m[1] ?? ''));
   const keys = new Set<string>();
@@ -81,7 +86,7 @@ function parse(file: string) {
   for (const [fn, fnKeys] of Object.entries(coreKeys)) {
     if (new RegExp(`\\b${fn}\\(`).test(text)) fnKeys.forEach((k) => keys.add(k));
   }
-  return { statics, lazy, own, keys };
+  return { statics, lazy, plain, own, keys };
 }
 
 /** Walks every chunk from the page: [file, namespaces loaded by then, the chunk it came in]. */
@@ -94,7 +99,7 @@ function walk(): { file: string; loaded: Set<Namespace>; via: string }[] {
   while (queue.length) {
     const item = queue.shift();
     if (!item) break;
-    const { statics, lazy, own } = parse(item.file);
+    const { statics, lazy, plain, own } = parse(item.file);
     const loaded = [...new Set([...item.loaded, ...own])].sort();
     const id = `${item.file}|${loaded.join(',')}`;
     if (seen.has(id)) continue;
@@ -102,7 +107,10 @@ function walk(): { file: string; loaded: Set<Namespace>; via: string }[] {
     out.push({ file: item.file, loaded: new Set(loaded), via: item.via });
     for (const next of statics) queue.push({ file: next, loaded, via: item.via });
     for (const [next, extra] of lazy) {
-      queue.push({ file: next, loaded: ['shell', ...extra], via: next });
+      // A plain `import()` from a screen's chunk runs once that screen renders, after its
+      // namespaces are in (the import screen's Spotify panel); from the shell it gets `shell` only.
+      const inherited = plain.has(next) && item.via !== 'main.tsx' ? loaded : [];
+      queue.push({ file: next, loaded: ['shell', ...inherited, ...extra], via: next });
     }
   }
   return out;

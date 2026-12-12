@@ -124,6 +124,9 @@ export const catalogs: Record<Language, Catalog> = {
     // row (`import.skipped`), "સરખામણી" / "સરખાવ્યાં" for matching (`import.progress`,
     // `import.matching`), "ટૂંક સમયમાં" ("soon") for `import.comingNext`, "તપાસવાનાં" / "તપાસેલાં" for
     // To check / Checked (`import.group.uncertain`, `import.checked`).
+    // Spotify sign-in (F59, `import.spotifySignIn`): "મનપસંદ કરો" for favourite as a verb
+    // (`favorite`, `favorited`), "સહયોગી" for a playlist collaborator (`othersBody`), and the
+    // dashboard's English names (Create app, Redirect URIs, User Management) kept as Spotify shows them.
     import: guImport,
   },
 };
