@@ -12,6 +12,8 @@
     "mute": "Mute or unmute",
     "search": "Go to the search box",
     "lists": "Move between songs in a list",
-    "help": "Show this list"
+    "help": "Show this list",
+    "keyHome": "Home",
+    "keyEnd": "End"
   }
 }

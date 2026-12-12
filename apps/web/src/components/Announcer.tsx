@@ -37,8 +37,9 @@ export function Announcer() {
     const onKey = (event: KeyboardEvent): void => {
       const action = shortcutFor(event);
       if (!action) return;
-      event.preventDefault();
       const result = runShortcut(action, getPlayer());
+      if (result === false) return;
+      event.preventDefault();
       if (!result) return;
       announce(
         'muted' in result

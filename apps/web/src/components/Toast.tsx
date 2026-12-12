@@ -13,12 +13,21 @@ export function Toast() {
   const { t } = useTranslation();
   const toast = useStoreValue(toastStore);
   return (
-    <div role="status" aria-live="polite" className="pointer-events-none px-4">
+    <div
+      role={toast?.tone === 'danger' ? 'alert' : 'status'}
+      aria-live={toast?.tone === 'danger' ? 'assertive' : 'polite'}
+      className="pointer-events-none px-4"
+    >
       {toast ? (
         <div
-          role={toast.tone === 'danger' ? 'alert' : undefined}
-          onMouseEnter={() => holdToast(true)}
-          onMouseLeave={() => holdToast(false)}
+          key={toast.id}
+          // A mouse holds it; a tap's emulated hover would never let go.
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'mouse') holdToast(true);
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType === 'mouse') holdToast(false);
+          }}
           onFocus={() => holdToast(true)}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) holdToast(false);

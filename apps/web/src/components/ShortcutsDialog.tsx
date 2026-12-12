@@ -23,7 +23,7 @@ export function ShortcutsDialog() {
     [['P'], t('shortcuts.previous')],
     [['M'], t('shortcuts.mute')],
     [[shortcutKey() === 'mac' ? t('ask.shortcutMac') : t('ask.shortcut')], t('shortcuts.search')],
-    [['↑', '↓', 'Home', 'End'], t('shortcuts.lists')],
+    [['↑', '↓', t('shortcuts.keyHome'), t('shortcuts.keyEnd')], t('shortcuts.lists')],
     [['?'], t('shortcuts.help')],
   ];
   return (

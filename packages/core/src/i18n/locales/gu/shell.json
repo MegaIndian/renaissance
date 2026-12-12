@@ -99,7 +99,8 @@
     "startedAnnounce": "હવે વાગે છે: {{title}}, {{artist}}",
     "startedAnnounceNoArtist": "હવે વાગે છે: {{title}}",
     "muted": "અવાજ બંધ",
-    "volumeAt": "અવાજ {{percent}}%"
+    "volumeAt": "અવાજ {{percent}}%",
+    "openNowPlayingTitle": "{{title}}: હમણાં વાગે છે તે ખોલો"
   },
   "queue": {
     "addedNext": "{{title}} હવે પછી વાગશે",

@@ -24,6 +24,9 @@ export function toast(
   options: { undo?: () => void; tone?: 'info' | 'danger'; durationMs?: number } = {},
 ): void {
   if (timer) clearTimeout(timer);
+  // A new toast is a new element: whatever held the last one (a focused Undo that went away
+  // without a blur) does not hold this one.
+  held = false;
   const id = ++counter;
   toastStore.set({
     id,

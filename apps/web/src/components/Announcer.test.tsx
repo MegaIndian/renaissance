@@ -73,6 +73,22 @@ describe('Announcer (F68)', () => {
   });
 });
 
+describe('keys with nothing to play (F68)', () => {
+  it('leave Space and the arrows to the page when the queue is empty', () => {
+    setLanguage('en');
+    signInFake();
+    renderWithI18n(<Announcer />);
+    for (const key of [' ', 'ArrowRight', 'n']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      expect(event.defaultPrevented, key).toBe(false);
+    }
+    const mute = new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(mute);
+    expect(mute.defaultPrevented).toBe(true);
+  });
+});
+
 describe('the shortcuts list (F68)', () => {
   it('opens with ?, traps Tab, closes with Escape and gives focus back', async () => {
     setLanguage('en');
@@ -161,6 +177,12 @@ describe('toasts hold while used (F68)', () => {
     vi.advanceTimersByTime(3_900);
     expect(toastStore.get()).not.toBeNull();
     vi.advanceTimersByTime(200);
+    expect(toastStore.get()).toBeNull();
+    // A new toast is not held by what held the last one (a focused Undo that left without a blur).
+    toast('Removed Carefree from favourites', { undo: () => undefined });
+    holdToast(true);
+    toast('Added Carefree to the queue');
+    vi.advanceTimersByTime(4_100);
     expect(toastStore.get()).toBeNull();
   });
 

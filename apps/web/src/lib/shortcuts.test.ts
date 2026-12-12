@@ -151,8 +151,9 @@ describe('runShortcut', () => {
 
   it('does nothing to the transport with an empty queue', () => {
     const player = fakePlayer({ index: -1 });
+    // False: the key did nothing, so it keeps its usual job (Space and the arrows scroll).
     for (const action of ['toggle', 'next', 'previous', 'seekBack', 'seekForward'] as const) {
-      expect(runShortcut(action, player)).toBeNull();
+      expect(runShortcut(action, player)).toBe(false);
     }
     expect(player.toggle).not.toHaveBeenCalled();
     expect(player.seek).not.toHaveBeenCalled();
@@ -175,9 +176,10 @@ describe('runShortcut', () => {
     expect(player.snapshot.volume).toBe(0.4);
   });
 
-  it('opens the list of shortcuts', () => {
+  it('opens the list of shortcuts', async () => {
     expect(shortcutsOpenStore.get()).toBe(false);
     runShortcut('help', fakePlayer());
-    expect(shortcutsOpenStore.get()).toBe(true);
+    // Once its strings are in.
+    await vi.waitFor(() => expect(shortcutsOpenStore.get()).toBe(true));
   });
 });

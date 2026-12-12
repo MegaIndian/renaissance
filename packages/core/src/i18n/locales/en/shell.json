@@ -99,7 +99,8 @@
     "startedAnnounce": "Now playing {{title}} by {{artist}}",
     "startedAnnounceNoArtist": "Now playing {{title}}",
     "muted": "Muted",
-    "volumeAt": "Volume {{percent}}%"
+    "volumeAt": "Volume {{percent}}%",
+    "openNowPlayingTitle": "{{title}}: open now playing"
   },
   "queue": {
     "addedNext": "{{title}} plays next",

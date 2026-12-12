@@ -12,7 +12,7 @@ import { networkFor } from '../lib/network';
 import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
-import { shortcutsOpenStore } from '../lib/shortcuts';
+import { openShortcuts } from '../lib/shortcuts';
 import { Button } from '../components/Button';
 import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -180,7 +180,7 @@ export function Settings() {
       <Section title={t('settings.shortcuts')}>
         <p className="text-caption text-muted-foreground">{t('settings.shortcutsHelp')}</p>
         <div className="flex flex-wrap gap-2">
-          <Button tone="secondary" onClick={() => shortcutsOpenStore.set(true)}>
+          <Button tone="secondary" onClick={openShortcuts}>
             {t('settings.shortcuts')}
           </Button>
         </div>

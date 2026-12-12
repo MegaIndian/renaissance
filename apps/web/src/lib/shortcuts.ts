@@ -8,6 +8,9 @@
 import { createStore } from '@renaissance/core';
 import type { Player } from '@renaissance/core';
 
+import { i18n, loadStrings } from './i18n';
+import { toast } from './toast';
+
 export type ShortcutAction =
   | 'toggle'
   | 'seekBack'
@@ -89,24 +92,36 @@ export function shortcutFor(event: KeyEventLike, doc: Document = document): Shor
 /** Is the shortcuts list open (the `?` key, or the button in Settings). */
 export const shortcutsOpenStore = createStore(false);
 
+/**
+ * Open the list once its strings are in, so the dialog never waits inside the shell's Suspense
+ * and a failed fetch (offline) is a toast, not the error page.
+ */
+export function openShortcuts(): void {
+  loadStrings(['shortcuts']).then(
+    () => shortcutsOpenStore.set(true),
+    () => toast(i18n.t('error.offline'), { tone: 'danger' }),
+  );
+}
+
 /** The volume M brings back. */
 let beforeMute = 1;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
- * Act on a shortcut. Returns what a screen reader should hear about it (the volume, mute), or null
- * when the change speaks for itself or did nothing. Transport keys do nothing with an empty queue.
+ * Act on a shortcut. Returns what a screen reader should hear about it (the volume, mute), null
+ * when the change speaks for itself, or false when it did nothing (a transport key with an empty
+ * queue), so the key keeps its usual job (Space and the arrows scroll).
  */
 export function runShortcut(
   action: ShortcutAction,
   player: Pick<Player, 'snapshot' | 'toggle' | 'next' | 'previous' | 'seek' | 'setVolume'>,
-): { volume: number } | { muted: true } | null {
+): { volume: number } | { muted: true } | null | false {
   const { queue, position, duration, volume } = player.snapshot;
   const hasTrack = queue.index >= 0;
   switch (action) {
     case 'help':
-      shortcutsOpenStore.set(true);
+      openShortcuts();
       return null;
     case 'volumeUp':
     case 'volumeDown': {
@@ -129,7 +144,7 @@ export function runShortcut(
     default:
       break;
   }
-  if (!hasTrack) return null;
+  if (!hasTrack) return false;
   switch (action) {
     case 'toggle':
       player.toggle();

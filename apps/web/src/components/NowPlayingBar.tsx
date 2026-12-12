@@ -83,10 +83,14 @@ export function NowPlayingBar() {
         <Link
           to="/now-playing"
           // The name holds the words the link shows (WCAG 2.5.3), then where it goes.
-          aria-label={t('player.openNowPlaying', {
-            title: titleOf(track, t),
-            details: statusLine ?? track.artistName,
-          })}
+          aria-label={
+            (statusLine ?? track.artistName)
+              ? t('player.openNowPlaying', {
+                  title: titleOf(track, t),
+                  details: statusLine ?? track.artistName,
+                })
+              : t('player.openNowPlayingTitle', { title: titleOf(track, t) })
+          }
           className={`flex min-w-0 flex-1 items-center gap-3 rounded-sm md:w-44 md:flex-none lg:w-56 xl:w-64 ${focusRing}`}
         >
           <Artwork
