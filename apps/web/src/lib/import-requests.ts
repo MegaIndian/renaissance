@@ -37,19 +37,30 @@ function stateFor(result: RequestBatchResult | undefined): MissingRowState {
   return { kind: result.kind, requestId: result.request.id };
 }
 
+/** A playlist this tap made before sending: the toast names it, and its Undo deletes it too. */
+export interface MadeHere {
+  name: string;
+  undo: () => void;
+}
+
 /**
- * Sends the rows, a call at a time, reporting each row's state as its call answers. Toasts what
- * happened once, with an Undo that cancels the requests this tap made (not the ones it only joined).
+ * Sends the rows, a call at a time, reporting each row's state as its call answers (a row's `also`
+ * rows take the same state). Says what happened in one toast, with an Undo that cancels the requests
+ * this tap made (not the ones it only joined) and deletes the playlist when the tap made it.
  */
 export async function requestMissing(
   rows: readonly MissingRequest[],
   source: RequestSource,
   t: TFunction,
   onChange: (states: MissingStates) => void,
+  madeHere?: MadeHere,
 ): Promise<MissingStates> {
-  const states = new Map<number, MissingRowState>(
-    rows.map((row) => [row.index, { kind: 'sending' }]),
-  );
+  const states = new Map<number, MissingRowState>();
+  const put = (row: MissingRequest, state: MissingRowState): void => {
+    states.set(row.index, state);
+    for (const index of row.also ?? []) states.set(index, state);
+  };
+  rows.forEach((row) => put(row, { kind: 'sending' }));
   onChange(new Map(states));
   const client = hubStore.get().client;
   const token = sessionStore.get().session?.token;
@@ -76,16 +87,28 @@ export async function requestMissing(
       const state = stateFor(results[i]);
       if (state.kind !== 'notSent') sent++;
       if (state.kind === 'requested') made.push(state.requestId);
-      states.set(row.index, state);
+      put(row, state);
     });
     onChange(new Map(states));
   }
-  if (sent > 0)
-    toast(
-      t('import.request.toast', { count: sent }),
-      made.length > 0 ? { undo: () => void undoRequests(made, t) } : {},
-    );
-  if (failed) toast(t('import.request.toastFailed'), { tone: 'danger' });
+  const message = [
+    madeHere ? t('import.request.toastMade', { name: madeHere.name }) : '',
+    sent === 0
+      ? t('import.request.toastFailed')
+      : failed
+        ? t('import.request.toastPartial', { count: sent, total: rows.length })
+        : t('import.request.toast', { count: sent }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const undo =
+    made.length > 0 || madeHere
+      ? () => {
+          madeHere?.undo();
+          if (made.length > 0) void undoRequests(made, t);
+        }
+      : undefined;
+  toast(message, { ...(failed ? { tone: 'danger' as const } : {}), ...(undo ? { undo } : {}) });
   return states;
 }
 

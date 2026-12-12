@@ -57,10 +57,10 @@ export function Requests() {
 
 const ACTIVE = new Set(['requested', 'finding', 'downloading', 'importing']);
 
-/** The import this profile asked from, else the first one that asked (F62). */
+/** The import this profile asked from (F62); the hub sends only the viewer's own. */
 function importName(request: MusicRequest, userId: string | null): string | undefined {
   const imports = request.imports ?? [];
-  return (imports.find((i) => i.profile === userId) ?? imports[0])?.name;
+  return imports.find((i) => i.profile === userId)?.name;
 }
 
 function RequestRow({ request }: { request: MusicRequest }) {

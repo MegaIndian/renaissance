@@ -9,6 +9,7 @@ import { i18n } from './i18n';
 import { missingRowView, requestMissing } from './import-requests';
 import type { MissingStates } from './import-requests';
 import { sessionStore } from './session';
+import { toastStore } from './toast';
 
 const t = i18n.t.bind(i18n);
 const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -56,6 +57,28 @@ describe('requestMissing', () => {
     expect(states.get(0)).toEqual({ kind: 'requested', requestId: uuid(1) });
     expect(states.get(200)).toEqual({ kind: 'notSent' });
     expect(requestsStore.get().size).toBe(100);
+    // One toast says both, and keeps the Undo for the 100 that went.
+    expect(toastStore.get()).toMatchObject({
+      message: 'Requested 100 of 150 songs; the hub stopped answering',
+      tone: 'danger',
+    });
+    expect(toastStore.get()?.undo).toBeTypeOf('function');
+  });
+
+  it('gives a later row naming the same song the first row’s state', async () => {
+    sessionStore.set({
+      status: 'signedIn',
+      session,
+      adapter: null,
+      vault: 'encrypted',
+      reason: null,
+    });
+    setHubForTests({ url: 'http://hub.test' } as unknown as HubClient);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ results: [{ kind: 'requested', request: request({ id: uuid(1) }) }] }),
+    );
+    const states = await requestMissing([{ ...rows[0]!, also: [7] }], source, t, () => undefined);
+    expect(states.get(7)).toEqual({ kind: 'requested', requestId: uuid(1) });
   });
 
   it('sends nothing without a hub', async () => {

@@ -21,10 +21,11 @@ import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusPill } from '../components/StatusPill';
 import { focusRing } from '../components/focus';
-import { requestsStore } from '../lib/hub';
+import { hubStore, requestsStore } from '../lib/hub';
 import { missingRowView, requestMissing } from '../lib/import-requests';
-import type { MissingStates } from '../lib/import-requests';
+import type { MadeHere, MissingStates } from '../lib/import-requests';
 import { swallow } from '../lib/log';
+import { deletePlaylist } from '../lib/playlist-actions';
 import { useMode } from '../lib/mode';
 import {
   ImportFileError,
@@ -227,11 +228,27 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<MissingStates>(new Map());
   const requests = useStoreValue(requestsStore);
+  const hub = useStoreValue(hubStore);
+  /** Requests need a hub; without one, Create opens the playlist as before. */
+  const hasHub = hub.client !== null;
   const simple = useMode() === 'simple';
   const rows = useMemo(() => withChoices(result.rows, choices), [result.rows, choices]);
-  const askable = useMemo(() => missingRequests(missingTracks(rows)), [rows]);
-  // A row the hub did not take can be asked for again; the rest are on their way.
-  const toSend = askable.filter((r) => (sent.get(r.index)?.kind ?? 'notSent') === 'notSent');
+  const missing = useMemo(() => missingTracks(rows), [rows]);
+  const askable = useMemo(() => missingRequests(missing), [missing]);
+  /** Missing rows that cannot be requested: the file names no artist for them. */
+  const noArtist = useMemo(() => {
+    const covered = new Set(askable.flatMap((r) => [r.index, ...(r.also ?? [])]));
+    return new Set(missing.flatMap((m) => (covered.has(m.index) ? [] : [m.index])));
+  }, [askable, missing]);
+  // A row the hub did not take, or whose request was cancelled or failed, can be asked for again;
+  // the rest are on their way.
+  const toSend = askable.filter((r) => {
+    const state = sent.get(r.index);
+    if (!state || state.kind === 'notSent') return true;
+    if (state.kind !== 'requested' && state.kind !== 'onItsWay') return false;
+    const status = requests.get(state.requestId)?.status;
+    return status === 'cancelled' || status === 'failed';
+  });
   const closeSheet = useCallback(() => setAsking(false), []);
   const summary = summarizeImport(rows);
   const toCheck = useMemo(() => result.rows.filter((r) => r.status === 'uncertain'), [result.rows]);
@@ -252,13 +269,16 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
       }
       return next;
     });
+  /** The playlist's Undo deleted it: the page forgets it, and Create is offered again. */
+  const forget = (playlist: Playlist): void =>
+    setMade((current) => (current?.id === playlist.id ? null : current));
   const create = (): void => {
     setCreating(true);
-    void createImportedPlaylist(name, rows, t).then((playlist) => {
+    void createImportedPlaylist(name, rows, t, { onUndo: forget }).then((playlist) => {
       setCreating(false);
       if (!playlist) return;
       // With songs still to request, the page stays on them; otherwise the playlist opens.
-      if (toSend.length === 0) void navigate(`/playlist/${playlist.id}`);
+      if (!hasHub || toSend.length === 0) void navigate(`/playlist/${playlist.id}`);
       else {
         setMade(playlist);
         setGroup('missing');
@@ -270,17 +290,31 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
     setAsking(false);
     setSending(true);
     let playlist = made;
+    let madeHere: MadeHere | undefined;
     if (!playlist) {
-      playlist = await createImportedPlaylist(name, rows, t);
-      if (!playlist) {
+      // Made in the same tap: the one toast names it, and its Undo deletes it with the requests.
+      const fresh = await createImportedPlaylist(name, rows, t, { quiet: true });
+      if (!fresh) {
         setSending(false);
         return;
       }
-      setMade(playlist);
+      playlist = fresh;
+      setMade(fresh);
+      madeHere = {
+        name: fresh.name,
+        undo: () => {
+          forget(fresh);
+          void deletePlaylist(fresh, t, { quiet: true });
+        },
+      };
     }
     const source = { kind: 'import' as const, name: playlist.name, playlistId: playlist.id };
-    await requestMissing(picked, source, t, (states) =>
-      setSent((current) => new Map([...current, ...states])),
+    await requestMissing(
+      picked,
+      source,
+      t,
+      (states) => setSent((current) => new Map([...current, ...states])),
+      madeHere,
     );
     setSending(false);
   };
@@ -364,15 +398,17 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
         <>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <p className="min-w-0 flex-1 text-caption text-muted-foreground">
-              {askable.length > 0 && toSend.length === 0
-                ? t('import.request.allSent')
-                : t('import.missingBody')}
+              {!hasHub
+                ? t('import.request.noHub')
+                : askable.length > 0 && toSend.length === 0 && noArtist.size === 0
+                  ? t('import.request.allSent')
+                  : t('import.missingBody')}
             </p>
-            {toSend.length > 0 ? (
+            {hasHub && toSend.length > 0 ? (
               <Button
                 tone="secondary"
                 className={simple ? 'w-full sm:w-auto' : ''}
-                disabled={sending || !name.trim()}
+                disabled={sending || !name.trim() || hub.status !== 'ready'}
                 onClick={() => setAsking(true)}
               >
                 {t('import.request.button', { count: toSend.length })}
@@ -382,7 +418,12 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
           <RowList
             rows={groupRows.missing}
             render={(row) => (
-              <MissingRow row={row} state={sent.get(row.source.index)} requests={requests} />
+              <MissingRow
+                row={row}
+                state={sent.get(row.source.index)}
+                noArtist={noArtist.has(row.source.index)}
+                requests={requests}
+              />
             )}
           />
         </>
@@ -506,14 +547,18 @@ function SourceLine({ row }: { row: ImportRow }) {
 function MissingRow({
   row,
   state,
+  noArtist,
   requests,
 }: {
   row: ImportRow;
   state: Parameters<typeof missingRowView>[0];
+  noArtist: boolean;
   requests: ReadonlyMap<string, MusicRequest>;
 }) {
   const { t } = useTranslation();
-  const view = missingRowView(state, requests, t);
+  const view = noArtist
+    ? { line: t('import.request.noArtist'), tone: 'muted' as const, status: undefined }
+    : missingRowView(state, requests, t);
   return (
     <div className="flex items-center gap-3" data-testid="import-missing-row">
       <div className="flex min-w-0 flex-1 flex-col">

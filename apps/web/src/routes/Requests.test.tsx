@@ -95,7 +95,7 @@ describe('Requests tab', () => {
     expect(await screen.findByText(/Beyoncé · On its way · Waiting its turn/)).toBeInTheDocument();
   });
 
-  it("names the import a song was requested from, this profile's own first", () => {
+  it("names the import a song was requested from, only this profile's own", () => {
     setLanguage('en');
     setHubForTests({} as unknown as HubClient, 'u1');
     requestsStore.set(
@@ -120,7 +120,7 @@ describe('Requests tab', () => {
     );
     renderWithI18n(<Requests />);
     expect(screen.getByText('From import: Road trip')).toBeInTheDocument();
-    expect(screen.getByText('From import: Mom mix')).toBeInTheDocument();
-    expect(screen.getAllByText(/From import/)).toHaveLength(2);
+    expect(screen.queryByText('From import: Mom mix')).not.toBeInTheDocument();
+    expect(screen.getAllByText(/From import/)).toHaveLength(1);
   });
 });

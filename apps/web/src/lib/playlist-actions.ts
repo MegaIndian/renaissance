@@ -19,18 +19,27 @@ function current() {
   return { adapter, session };
 }
 
+/**
+ * Make a playlist. `quiet` leaves the toast to the caller (it says more in one); `onUndo` hears when
+ * the toast's Undo deleted it again.
+ */
 export async function createPlaylist(
   name: string,
   trackIds: string[],
   t: TFunction,
+  options: { quiet?: boolean; onUndo?: (playlist: Playlist) => void } = {},
 ): Promise<Playlist | null> {
   try {
     const { adapter, session } = current();
     const playlist = await adapter.playlists.create(session, name, trackIds);
     addItems('playlist', [playlist]);
-    toast(t('playlist.created', { name: playlist.name }), {
-      undo: () => void deletePlaylist(playlist, t, { quiet: true }),
-    });
+    if (!options.quiet)
+      toast(t('playlist.created', { name: playlist.name }), {
+        undo: () => {
+          options.onUndo?.(playlist);
+          void deletePlaylist(playlist, t, { quiet: true });
+        },
+      });
     return playlist;
   } catch {
     toast(t('error.failed'), { tone: 'danger' });

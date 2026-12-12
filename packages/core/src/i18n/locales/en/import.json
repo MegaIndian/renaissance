@@ -66,7 +66,12 @@
       "toast_other": "Requested {{count, number}} songs",
       "toastFailed": "The requests couldn't be sent",
       "toastUndone": "Requests cancelled",
-      "allSent": "Every missing song has been requested. Each one shows where it is."
+      "allSent": "Every missing song has been requested. Each one shows where it is.",
+      "toastMade": "Made {{name}}",
+      "toastPartial_one": "Requested {{count, number}} of {{total, number}} songs; the hub stopped answering",
+      "toastPartial_other": "Requested {{count, number}} of {{total, number}} songs; the hub stopped answering",
+      "noArtist": "Can't be requested: the file names no artist",
+      "noHub": "These songs are not in your library. Requests need a hub, and none is connected."
     },
     "openPlaylist": "Open playlist",
     "made": "{{name}} is made. The missing songs can be requested here and go into it as they arrive."

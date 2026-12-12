@@ -160,6 +160,7 @@ describe('Spotify import', () => {
     void setLanguage('en');
     signInFake();
     demoLengths();
+    batchHub();
     renderApp('/import');
     const user = userEvent.setup();
     await drop(csv(sample));
@@ -349,7 +350,7 @@ describe('Request missing (F62)', () => {
 
   it('undoes the requests the tap made, not the ones it joined', async () => {
     void setLanguage('en');
-    signInFake();
+    const { calls } = signInFake();
     demoLengths();
     const hub = batchHub({ onItsWay: ['Halo'] });
     renderApp('/import');
@@ -364,6 +365,80 @@ describe('Request missing (F62)', () => {
     const halo = [...requestsStore.get().values()].find((r) => r.title === 'Halo')!;
     expect(hub.cancelled).not.toContain(halo.id);
     expect(await screen.findByText('Requests cancelled')).toBeInTheDocument();
+    // The playlist the same tap made is deleted too, and the page offers to make it again.
+    await waitFor(() => expect(calls.playlists).toContain('delete p-road trip'));
+    expect(screen.queryByRole('link', { name: 'Open playlist' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Create playlist/ })).toBeInTheDocument();
+    // The cancelled songs can be asked for again; Halo is still on its way for someone else.
+    expect(within(missingRow('Take On Me')).getByText('Cancelled')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Request 20 missing' })).toBeEnabled();
+  });
+
+  it('forgets the playlist when its own Undo deletes it', async () => {
+    void setLanguage('en');
+    const { calls } = signInFake();
+    demoLengths();
+    batchHub();
+    renderApp('/import');
+    const user = userEvent.setup();
+    await drop(csv(sample));
+    await user.click(await screen.findByRole('button', { name: 'Use the closest song for each' }));
+    await user.click(screen.getByRole('button', { name: 'Create playlist with 4 songs' }));
+    const toast = await screen.findByRole('status');
+    expect(toast).toHaveTextContent('road trip');
+    await user.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(calls.playlists).toContain('delete p-road trip'));
+    expect(screen.queryByRole('link', { name: 'Open playlist' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Request 21 missing' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('road trip is made first');
+  });
+
+  it('opens the playlist on Create and offers no requests without a hub', async () => {
+    void setLanguage('en');
+    signInFake();
+    demoLengths();
+    renderApp('/import');
+    const user = userEvent.setup();
+    await drop(csv(sample));
+    await user.click(await screen.findByRole('radio', { name: 'Missing 21' }));
+    expect(
+      screen.getByText(
+        'These songs are not in your library. Requests need a hub, and none is connected.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Request \d+ missing/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create playlist with 3 songs' }));
+    expect(await screen.findByRole('heading', { name: 'road trip' })).toBeInTheDocument();
+  });
+
+  it('gives every missing row a line: a repeat follows the first, one with no artist says why', async () => {
+    void setLanguage('en');
+    signInFake();
+    demoLengths();
+    const hub = batchHub();
+    const halo = sample.split('\n').find((line) => line.includes('"Halo"'))!;
+    const extra = [
+      halo.replace(/^"spotify:track:\w+"/, '"spotify:track:haloagain00000000000000"'),
+      '"spotify:track:mystery0000000000000000","Mystery Song","","","","200000","0","false","","","","",""',
+    ].join('\n');
+    renderApp('/import');
+    const user = userEvent.setup();
+    await drop(csv(`${sample.trimEnd()}\n${extra}\n`));
+    await user.click(await screen.findByRole('radio', { name: 'Missing 23' }));
+    await user.click(screen.getByRole('button', { name: 'Request 21 missing' }));
+    await user.click(screen.getByRole('button', { name: 'Request 21 songs' }));
+    await waitFor(() => expect(hub.sent).toHaveLength(1));
+    const halos = screen
+      .getAllByTestId('import-missing-row')
+      .filter((row) => within(row).queryByText('Halo') !== null);
+    expect(halos).toHaveLength(2);
+    for (const row of halos) expect(await within(row).findByText('Requested')).toBeInTheDocument();
+    expect(
+      within(missingRow('Mystery Song')).getByText("Can't be requested: the file names no artist"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Every missing song has been requested. Each one shows where it is.'),
+    ).not.toBeInTheDocument();
   });
 
   it('uses the playlist already made, and says the songs go into it', async () => {
@@ -408,7 +483,9 @@ describe('Request missing (F62)', () => {
     await user.click(await screen.findByRole('radio', { name: 'Missing 21' }));
     await user.click(screen.getByRole('button', { name: 'Request 21 missing' }));
     await user.click(screen.getByRole('button', { name: 'Request 21 songs' }));
-    expect(await screen.findByText("The requests couldn't be sent")).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      "Made road trip · The requests couldn't be sent",
+    );
     expect(
       within(missingRow('Halo')).getByText("Not sent: the hub isn't answering"),
     ).toBeInTheDocument();
