@@ -31,7 +31,10 @@ import type {
 
 import type { DeezerArtist, DeezerClient, DeezerTrack } from '../catalogue/deezer.js';
 import { songFromDeezer } from '../catalogue/service.js';
+import type { RuleSource } from '../contracts.js';
 import type { CacheStore } from '../db/cache.js';
+import { emptyPolicy, excludedBy, parseRules, skipsFor } from '../fetch/rules.js';
+import type { RulePolicy } from '../fetch/rules.js';
 import { normalize } from '../text.js';
 import type { HiddenItems } from './hidden.js';
 
@@ -55,6 +58,9 @@ export const STATION_TTL_MS = 24 * 60 * 60_000;
 export const STATION_SIZE = 100;
 /** How much a vibe's song gains when the profile's own mixes reach its artist. */
 export const VIBE_NEAR_BONUS = 1.5;
+
+/** True when the profile's rules leave a song (or release) with this title out; counts it. */
+type Ruled = (title: string) => boolean;
 
 interface Seed {
   song: DiscoverSeed;
@@ -88,6 +94,8 @@ export function discoverService(deps: {
   deezer: DeezerClient;
   cache: CacheStore;
   hidden: HiddenItems;
+  /** The profile's household rules (F80): songs whose titles carry an excluded version stay out. */
+  rules?: RuleSource;
   now?: () => number;
   /** 0 to 1; the chance in a vibe's order (tests pass a fixed one). */
   random?: () => number;
@@ -130,6 +138,7 @@ export function discoverService(deps: {
     seeds: Seed[],
     have: Set<string>,
     hidden: Set<string>,
+    ruled: Ruled,
   ): Promise<DiscoverPick[]> {
     const mixes = await Promise.all(seeds.map((s) => radioFor(s.track.artist.id)));
     const scored = new Map<string, { track: DeezerTrack; score: number; because: string[] }>();
@@ -161,6 +170,7 @@ export function discoverService(deps: {
       const who = normalize(primaryArtist(entry.track.artist.name));
       const count = perArtist.get(who) ?? 0;
       if (count >= PER_ARTIST_MAX) continue;
+      if (ruled(entry.track.title)) continue;
       perArtist.set(who, count + 1);
       out.push({ song: songFromDeezer(entry.track), because: entry.because.slice(0, 3) });
       if (out.length >= PICKS_MAX) break;
@@ -188,6 +198,7 @@ export function discoverService(deps: {
     seeds: Seed[],
     have: Set<string>,
     hidden: Set<string>,
+    ruled: Ruled,
   ): Promise<{ picks: DiscoverPick[]; artists: DeezerArtist[] }> {
     const radios = DISCOVER_VIBES.find((v) => v.id === vibe)?.radios ?? [];
     const [stations, mixes] = await Promise.all([
@@ -236,6 +247,7 @@ export function discoverService(deps: {
       const who = normalize(primaryArtist(entry.track.artist.name));
       const count = perArtist.get(who) ?? 0;
       if (count >= PER_ARTIST_MAX) continue;
+      if (ruled(entry.track.title)) continue;
       perArtist.set(who, count + 1);
       if (!count) artists.push({ id: entry.track.artist.id, name: entry.track.artist.name });
       out.push({
@@ -247,7 +259,11 @@ export function discoverService(deps: {
     return { picks: out, artists };
   }
 
-  async function releases(artists: DeezerArtist[]): Promise<DiscoverRelease[]> {
+  async function releases(
+    artists: DeezerArtist[],
+    ruled: Ruled,
+    policy: RulePolicy,
+  ): Promise<DiscoverRelease[]> {
     const since = new Date(now() - RELEASE_DAYS * 24 * 60 * 60_000).toISOString().slice(0, 10);
     const lists = await Promise.all(
       artists.map((a) => quiet(deps.deezer.albums(a.id, 10, PATIENT))),
@@ -266,8 +282,16 @@ export function discoverService(deps: {
     const out: DiscoverRelease[] = [];
     fresh.forEach(({ album, artist }, i) => {
       const list = tracks[i] ?? [];
-      const best = [...list].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0))[0];
-      if (!best) return;
+      // A live album under "no live versions" is left out whole; otherwise it is shown as its most
+      // played song the rules allow, and counts as left out only when they allow none.
+      if (ruled(album.title)) return;
+      const best = [...list]
+        .sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0))
+        .find((t) => !excludedBy(t.title, policy));
+      if (!best) {
+        if (list.length > 0) ruled(list[0]!.title);
+        return;
+      }
       const track: DeezerTrack = {
         ...best,
         artist: best.artist ?? { id: artist.id, name: artist.name },
@@ -290,16 +314,29 @@ export function discoverService(deps: {
     return out;
   }
 
-  async function chart(): Promise<CatalogueSong[]> {
+  async function chart(ruled: Ruled): Promise<CatalogueSong[]> {
     const cached = deps.cache.get<DeezerTrack[]>('discover:chart');
     const tracks = cached ?? (await quiet(deps.deezer.chart(CHART_MAX + 10, PATIENT))) ?? [];
     if (!cached && tracks.length) deps.cache.set('discover:chart', tracks, DISCOVER_TTL_MS);
-    return tracks.slice(0, CHART_MAX).map(songFromDeezer);
+    // Only a song that would have been shown counts as left out.
+    const shown: DeezerTrack[] = [];
+    for (const t of tracks) {
+      if (shown.length >= CHART_MAX) break;
+      if (!ruled(t.title)) shown.push(t);
+    }
+    return shown.map(songFromDeezer);
   }
 
   return {
     async build(profile: string, input: DiscoverInput): Promise<Discover> {
       const hidden = new Set(deps.hidden.list(profile).map((h) => h.id));
+      const policy: RulePolicy = deps.rules ? parseRules(deps.rules.list(profile)) : emptyPolicy();
+      const skipped = new Map<string, number>();
+      const ruled: Ruled = (title) => {
+        const key = excludedBy(title, policy);
+        if (key) skipped.set(key, (skipped.get(key) ?? 0) + 1);
+        return key !== undefined;
+      };
       // One seed per artist: two songs by one artist would read the same mix twice.
       const byArtist = new Map<string, DiscoverSeed>();
       for (const s of input.songs) {
@@ -317,6 +354,8 @@ export function discoverService(deps: {
             // songs are fetched in the background.
             input.transient === true,
             input.vibe ?? '',
+            // A rule added or removed asks again: the answer leaves out other songs.
+            policy.exclude.map((key) => [key, policy.sources[key]]),
           ]),
         )
         .digest('hex')
@@ -339,25 +378,27 @@ export function discoverService(deps: {
       let releaseRows: DiscoverRelease[];
       let chartRows: CatalogueSong[];
       if (input.vibe) {
-        const vibe = await vibePicks(input.vibe, seeds, have, hidden);
+        const vibe = await vibePicks(input.vibe, seeds, have, hidden, ruled);
         songRows = vibe.picks;
         // New releases from the vibe's own artists, not the profile's usual ones.
-        releaseRows = await releases(vibe.artists.slice(0, 8));
+        releaseRows = await releases(vibe.artists.slice(0, 8), ruled, policy);
         chartRows = [];
       } else {
         const artists = seeds.map((s) => ({ id: s.track.artist.id, name: s.track.artist.name }));
         [songRows, releaseRows, chartRows] = await Promise.all([
-          picks(seeds, have, hidden),
-          releases(artists),
-          chart(),
+          picks(seeds, have, hidden, ruled),
+          releases(artists, ruled, policy),
+          chart(ruled),
         ]);
       }
+      const ruleSkips = skipsFor(skipped, policy);
       const answer: Discover = {
         songs: songRows,
         releases: releaseRows.filter((r) => !have.has(songKey(r.song.title, r.song.artist))),
         chart: chartRows,
         seeds: seeds.map((s) => songTitle(s.song.title)),
         ...(input.vibe ? { vibe: input.vibe } : {}),
+        ...(ruleSkips.length > 0 ? { ruleSkips } : {}),
         generatedAt: new Date(now()).toISOString(),
       };
       // An answer Deezer did not fill all of is not kept: the next open asks again.

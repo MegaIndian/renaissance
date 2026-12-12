@@ -11,7 +11,7 @@ import type {
 import { loadConfig } from '../src/config.js';
 import { discoverService, primaryArtist } from '../src/discover/service.js';
 import { fakeCatalogue, fakeLibrary } from './fakes.js';
-import { buildApp, memoryStores, sahil } from './helpers.js';
+import { buildApp, memoryStores, mom, sahil } from './helpers.js';
 
 const artist = (id: number, name: string): DeezerArtist => ({
   id,
@@ -154,6 +154,71 @@ describe('Discover (F88)', () => {
       }),
     ]);
     expect(out.chart.map((s) => s.title)).toEqual(['Chart Song']);
+  });
+
+  it("leaves out songs the profile's rules exclude, says which rule did, and asks again when rules change", async () => {
+    const stores = memoryStores();
+    const rules: Record<string, string[]> = { [sahil.id]: ['no live versions'] };
+    const { client } = fakeDeezer({
+      radio: async (id: number) =>
+        id === 1
+          ? [track(101, 'RAPSTAR (Live)', polo), track(102, 'Murder on My Mind', melly)]
+          : [track(201, 'Ransom - Live at the O2', tecca)],
+      chart: async () => [
+        track(9001, 'Chart Song', artist(99, 'Somebody')),
+        track(9002, 'Chart Song (Live)', artist(99, 'Somebody')),
+      ],
+    });
+    const discover = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      rules: { list: (profile) => rules[profile] ?? [] },
+      now: () => NOW,
+    });
+    const out = await discover.build(sahil.id, { songs: seeds, have });
+    expect(out.songs.map((p) => p.song.title)).toEqual(['Murder on My Mind']);
+    expect(out.chart.map((s) => s.title)).toEqual(['Chart Song']);
+    expect(out.ruleSkips).toEqual([{ rule: 'no live versions', count: 3 }]);
+    // "Big Track" leads the new single and is not live, so the release counts nothing.
+    expect(out.releases.map((r) => r.song.title)).toEqual(['Big Track']);
+    // Another member's rules never touch this profile's mix.
+    const theirs = await discover.build(mom.id, { songs: seeds, have });
+    expect(theirs.songs.map((p) => p.song.title)).toContain('RAPSTAR (Live)');
+    expect(theirs.ruleSkips).toBeUndefined();
+    // The rule goes: the cached answer is not reused.
+    rules[sahil.id] = [];
+    const after = await discover.build(sahil.id, { songs: seeds, have });
+    expect(after.songs.map((p) => p.song.title)).toContain('RAPSTAR (Live)');
+    expect(after.ruleSkips).toBeUndefined();
+  });
+
+  it('counts only songs a rule kept off the page: not the chart past its length, not a release shown by another song', async () => {
+    const stores = memoryStores();
+    const somebody = artist(99, 'Somebody');
+    const { client } = fakeDeezer({
+      chart: async () => [
+        ...Array.from({ length: 20 }, (_, i) => track(9000 + i, `Chart ${i}`, somebody)),
+        track(9100, 'Late (Live)', somebody),
+      ],
+      albumTracks: async (id: number) =>
+        id === 500
+          ? [track(5001, 'Quiet Track', tjay, 1), track(5002, 'Big Track (Live)', tjay, 50)].map(
+              ({ album: _album, ...t }) => t,
+            )
+          : [],
+    });
+    const discover = discoverService({
+      deezer: client,
+      cache: stores.cache,
+      hidden: stores.hidden,
+      rules: { list: () => ['no live versions'] },
+      now: () => NOW,
+    });
+    const out = await discover.build(sahil.id, { songs: seeds, have });
+    expect(out.chart).toHaveLength(20);
+    expect(out.releases.map((r) => r.song.title)).toEqual(['Quiet Track']);
+    expect(out.ruleSkips).toBeUndefined();
   });
 
   it('a vibe turns the answer to that kind of music, nearest the profile first, and fetches nothing', async () => {

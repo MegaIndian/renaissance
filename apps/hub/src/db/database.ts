@@ -124,6 +124,8 @@ export const migrations: readonly string[] = [
      detail TEXT
    );
    CREATE INDEX error_log_by_at ON error_log (at);`,
+  // Household rules (F80): the files a request's rules left out, as JSON [{ rule, count }].
+  `ALTER TABLE requests ADD COLUMN rule_skips TEXT;`,
 ];
 
 /** The database file cannot be opened, written or migrated: a read-only volume, a full disk, a bad path. */

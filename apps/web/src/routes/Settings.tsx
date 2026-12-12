@@ -12,7 +12,7 @@ import { networkFor } from '../lib/network';
 import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
-import { Button } from '../components/Button';
+import { Button, LinkButton } from '../components/Button';
 import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
@@ -211,6 +211,15 @@ export function Settings() {
           </Button>
         )}
       </Section>
+
+      {session.status === 'signedIn' ? (
+        <Section title={t('settings.rules')}>
+          <p className="text-caption text-muted-foreground">{t('settings.rulesHelp')}</p>
+          <div className="flex flex-wrap gap-2">
+            <LinkButton to="/rules">{t('settings.rulesOpen')}</LinkButton>
+          </div>
+        </Section>
+      ) : null}
 
       {session.status === 'signedIn' ? (
         <Section title={t('settings.library')}>

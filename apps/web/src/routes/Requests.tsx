@@ -80,6 +80,11 @@ function RequestRow({ request }: { request: MusicRequest }) {
         <span className="truncate text-caption text-muted-foreground">
           {[name.artist, status].filter(Boolean).join(' · ')}
         </span>
+        {(request.ruleSkips ?? []).map((skip) => (
+          <span key={skip.rule} className="text-caption text-muted-foreground">
+            {t('requests.ruleSkipped', { count: skip.count, rule: skip.rule })}
+          </span>
+        ))}
       </span>
     </>
   );

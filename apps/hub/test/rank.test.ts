@@ -125,7 +125,9 @@ describe('rank', () => {
       base.filename,
       mp3.filename,
     ]);
-    expect(excluded).toEqual([{ filename: locked.filename, reason: 'locked' }]);
+    expect(excluded).toEqual([
+      { username: locked.username, filename: locked.filename, reason: 'locked' },
+    ]);
   });
 
   it('flattens slskd responses into candidates', () => {

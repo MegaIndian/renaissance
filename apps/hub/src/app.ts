@@ -57,7 +57,7 @@ import { requestRoutes } from './routes/requests.js';
 import { version } from './version.js';
 
 /** Every method a route answers; the preflight for a DELETE (cancel, undo) must allow it. */
-export const CORS_METHODS = ['GET', 'HEAD', 'POST', 'DELETE'] as const;
+export const CORS_METHODS = ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'] as const;
 
 /** Everything the app wires; each piece can be replaced in tests. */
 export interface BuildOptions {
@@ -230,16 +230,18 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
           log,
         })
       : undefined);
+  // The rules a person saved (the rules screen, or the Ask bar's `set_rule`) steer their own
+  // fetches and mixes (F80).
+  const ruleSource: RuleSource = options.rules ?? {
+    list: (profile: string) => stores.rules.list(profile).map((r) => r.text),
+  };
   const pipeline = createPipeline({
     stores,
     bus,
     catalogue,
     library,
     collection,
-    // The rules a person saved from the Ask bar (`set_rule`) steer their own fetches (F80).
-    rules: options.rules ?? {
-      list: (profile: string) => stores.rules.list(profile).map((r) => r.text),
-    },
+    rules: ruleSource,
     ...(picker ? { picker } : {}),
     ...(slskd ? { slskd } : {}),
     ...(lidarr ? { lidarr } : {}),
@@ -304,6 +306,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
       deezer: options.deezer ?? deezer,
       cache: stores.cache,
       hidden: stores.hidden,
+      rules: ruleSource,
       onFresh: (profileId, answer) => {
         const profile = stores.profiles.get(profileId);
         if (profile && (options.discoverPrefetch ?? true))

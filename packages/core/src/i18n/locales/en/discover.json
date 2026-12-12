@@ -49,6 +49,9 @@
       "jazz": "Jazz",
       "reggae": "Reggae",
       "metal": "Metal"
-    }
+    },
+    "ruleSkipped_one": "Left out {{count}} song because of your rule “{{rule}}”",
+    "ruleSkipped_other": "Left out {{count}} songs because of your rule “{{rule}}”",
+    "rulesLink": "Your rules"
   }
 }

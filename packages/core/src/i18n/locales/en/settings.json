@@ -57,6 +57,9 @@
     "errorLogFailed": "The request service could not be reached; showing this browser's own.",
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
-    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own."
+    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own.",
+    "rules": "Rules and memory",
+    "rulesHelp": "Things Renaissance keeps to for you, in your own words: “no live versions”, “Dad likes the 80s Bollywood ones”.",
+    "rulesOpen": "Your rules"
   }
 }

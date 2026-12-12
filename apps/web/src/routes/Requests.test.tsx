@@ -12,6 +12,26 @@ import { Requests } from './Requests';
 afterEach(() => setHubForTests(null));
 
 describe('Requests tab', () => {
+  it("says when the person's rule skipped files for a request (F80)", () => {
+    setLanguage('en');
+    setHubForTests({} as unknown as HubClient);
+    requestsStore.set(
+      new Map(
+        [
+          request({
+            title: 'Fireman',
+            status: 'downloading',
+            ruleSkips: [{ rule: 'no live versions', count: 2 }],
+          }),
+        ].map((r) => [r.id, r]),
+      ),
+    );
+    renderWithI18n(<Requests />);
+    expect(
+      screen.getByText('Skipped 2 files because of your rule “no live versions”'),
+    ).toBeInTheDocument();
+  });
+
   it('says so when nothing has been requested', () => {
     setLanguage('en');
     setHubForTests(null);

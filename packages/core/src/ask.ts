@@ -29,14 +29,7 @@ export const AskRequest = z.object({
 });
 export type AskRequest = z.infer<typeof AskRequest>;
 
-/** A standing preference in a person's own words (F80); the Ask bar's `set_rule` writes one. */
-export const Rule = z.object({
-  id: z.number().int(),
-  profile: z.string().min(1),
-  text: z.string().min(1),
-  createdAt: z.iso.datetime(),
-});
-export type Rule = z.infer<typeof Rule>;
+export { Rule } from './rules';
 
 /** The only routes an answer's undo may name; anything else is refused before it is called. */
 export const UNDO_PATH = /^\/(requests\/[A-Za-z0-9_-]{1,80}|rules\/\d{1,12})$/;

@@ -8,6 +8,8 @@
     "notListed": "Still being added to the library",
     "hubAway": "The hub is not answering, so requests can't be shown right now.",
     "count_one": "{{count}} request",
-    "count_other": "{{count}} requests"
+    "count_other": "{{count}} requests",
+    "ruleSkipped_one": "Skipped {{count}} file because of your rule “{{rule}}”",
+    "ruleSkipped_other": "Skipped {{count}} files because of your rule “{{rule}}”"
   }
 }

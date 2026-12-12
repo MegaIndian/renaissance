@@ -441,8 +441,27 @@ one per tool plus a refusal, malformed input, an invented id, a tool outside the
 (format in `apps/hub/fixtures/ask/README.md`).
 
 `GET /budget` (`?scope=house` for admins) reports the month: `model`, `month`, `capUsd`, `spentUsd`,
-`remainingUsd`, `dailyCalls`, `off` and per-day `calls`, tokens and cost. `GET /rules` lists the
-caller's rules; `DELETE /rules/:id` removes one of the caller's own (`404` for anyone else's).
+`remainingUsd`, `dailyCalls`, `off` and per-day `calls`, tokens and cost.
+
+## Household rules (F80)
+
+A rule is `{ id, profile, text, createdAt, applies }`: the person's own words and where the hub uses
+them (`fetch`, `mixes`, `assistant`). Every rule reaches the assistant; a rule that excludes a
+version the hub recognises ("no live versions", "never remixes", "no karaoke") also leaves those
+files out of fetches and those songs out of Discover (by the title's version marker, "Halo (Live)"
+or "Halo - Live at Wembley", never a word of the song's own name, "Live Forever"), and a quality rule ("prefer flac", "mp3 is
+fine") steers fetches. Anything else ("Dad likes the 80s Bollywood ones") is kept for the model.
+
+- `GET /rules`: the caller's own rules, oldest first.
+- `POST /rules` `{ text }` (1 to 200 characters): adds one, `201`; `409 too_many_rules` at 50.
+- `PATCH /rules/:id` `{ text }`: rewords one of the caller's own; `404` for anyone else's.
+- `DELETE /rules/:id`: removes one of the caller's own; `404` for anyone else's.
+- `GET /rules/house`: admins only (`403 forbidden` for members), every other member's rules with
+  `profileName`, read-only. No route changes another member's rule, an admin's included.
+
+A request carries `ruleSkips: [{ rule, count }]` when the asker's rules left files out of its search,
+and a Discover answer carries the same for the songs they left out, so the apps can say "skipped
+because of your rule".
 
 ## `GET /events` (Server-Sent Events)
 

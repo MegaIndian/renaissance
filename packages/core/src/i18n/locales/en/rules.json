@@ -1,0 +1,42 @@
+{
+  "rules": {
+    "title": "Your rules",
+    "intro": "Tell Renaissance what you like and what you don't, in your own words. It keeps to them when it fetches music and builds your mixes.",
+    "noHub": "Rules need the hub, and it is not answering right now.",
+    "loading": "Loading your rules",
+    "failed": "Your rules couldn't load. Try again in a minute.",
+    "retry": "Try again",
+    "add": "Add rule",
+    "addLabel": "New rule",
+    "placeholder": "For example: no live versions",
+    "empty": "No rules yet. Add one above, or tell the Ask bar.",
+    "edit": "Edit",
+    "editLabel": "Edit the rule: {{text}}",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteLabel": "Delete the rule: {{text}}",
+    "saved": "Rule saved",
+    "changed": "Rule changed",
+    "deleted": "Rule deleted",
+    "undone": "Undone",
+    "failedSave": "The rule couldn't be saved. Try again.",
+    "tooMany": "You have 50 rules, the most there can be. Delete one to add another.",
+    "usedFor": "Used when fetching and in your mixes",
+    "usedForFetch": "Used when fetching",
+    "remembered": "Remembered for the assistant",
+    "uses": "Used for",
+    "use": {
+      "fetch": "Fetching",
+      "mixes": "Mixes",
+      "assistant": "Assistant"
+    },
+    "added": "Added {{date}}",
+    "house": "Everyone else's rules",
+    "houseIntro": "You can see the rest of the house's rules. Only each person can change their own.",
+    "houseEmpty": "Nobody else has a rule yet.",
+    "houseCount_one": "{{count}} rule",
+    "houseCount_other": "{{count}} rules",
+    "signedOut": "Sign in to see and change your rules."
+  }
+}

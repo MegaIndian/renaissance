@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./ask": "./src/ask.ts",
+    "./rules": "./src/rules.ts",
     "./i18n": "./src/i18n/index.ts",
     "./locales/*": "./src/i18n/locales/*.json"
   },
