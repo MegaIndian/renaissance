@@ -1,0 +1,31 @@
+{
+  "listenbrainz": {
+    "title": "From ListenBrainz",
+    "seeAll": "See all",
+    "play": "Play",
+    "shuffle": "Shuffle",
+    "note": "Picked for {{user}} by ListenBrainz from what you listen to; new picks arrive each week.",
+    "noteLink": "See them on ListenBrainz",
+    "source": {
+      "weekly-jams": "Weekly Jams",
+      "recommended": "Recommended",
+      "weekly-exploration": "Weekly Exploration"
+    },
+    "inLibrary": "In your library",
+    "missing": "Not in your library",
+    "missingBody": "Request a song and the hub fetches it.",
+    "nothingMatched": "None of this week's picks are in your library yet",
+    "notConnected": "Connect ListenBrainz to see its picks for you",
+    "notConnectedBody": "Add your ListenBrainz token in Settings, Scrobbling, and this mix appears here.",
+    "openSettings": "Open Settings",
+    "reconnect": "ListenBrainz no longer accepts your token",
+    "reconnectBody": "Connect it again in Settings, Scrobbling.",
+    "empty": "ListenBrainz has no picks for you yet",
+    "emptyBody": "It makes them once a week from your listens.",
+    "failed": "ListenBrainz did not answer",
+    "failedServer": "Your music server did not answer",
+    "retry": "Try again",
+    "hubAway": "This mix comes through the hub, which is not answering",
+    "loading": "Loading the picks from ListenBrainz"
+  }
+}

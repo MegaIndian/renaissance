@@ -1,0 +1,39 @@
+{
+  "payload": {
+    "count": 5,
+    "entity": "recording",
+    "last_updated": 1787653608,
+    "mbids": [
+      {
+        "latest_listened_at": "2025-10-10T21:01:44.000Z",
+        "recording_mbid": "5b44c236-cbb0-4e54-a8b1-c344b76e1b8f",
+        "score": 0.08296605944633484
+      },
+      {
+        "latest_listened_at": "2025-10-14T12:59:39.000Z",
+        "recording_mbid": "72d364a2-3cfc-432d-8430-1b45efb99bca",
+        "score": 0.08006444573402405
+      },
+      {
+        "latest_listened_at": "2025-07-14T14:40:45.000Z",
+        "recording_mbid": "c38a92e1-8c57-45cf-a34c-6db24cdf3407",
+        "score": 0.07896046340465546
+      },
+      {
+        "latest_listened_at": "2025-12-14T16:27:12.000Z",
+        "recording_mbid": "b9a7e199-effd-4abf-98a2-74f17f1b8974",
+        "score": 0.07772912085056305
+      },
+      {
+        "latest_listened_at": "2025-09-30T11:08:52.000Z",
+        "recording_mbid": "40232262-f725-4897-b918-7c582a1686eb",
+        "score": 0.07600073516368866
+      }
+    ],
+    "model_id": "listenbrainz-recommendation-model-a4b920af-33ad-4c01-8683-96609b3d8382",
+    "model_url": "http://michael.metabrainz.org/Model-2026-08-25-08:46-f9a0468a-efeb-4d68-bd8c-7a0683f63721.html",
+    "offset": 0,
+    "total_mbid_count": 1000,
+    "user_name": "lb-test"
+  }
+}

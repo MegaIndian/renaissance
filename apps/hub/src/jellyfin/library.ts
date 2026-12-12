@@ -178,6 +178,37 @@ export function jellyfinLibrary(options: {
       }
       return out;
     },
+    /**
+     * Every song the caller may see, names and MusicBrainz ids only, 1,000 a page (F49 matches a
+     * ListenBrainz mix against it once a week). Stops at `maxSongs`.
+     */
+    async songsFor(token: string, maxSongs = 100_000): Promise<JellyfinItem[]> {
+      if (!options.url) return [];
+      const out: JellyfinItem[] = [];
+      for (let start = 0; start < maxSongs; start += ALL_TRACKS_PAGE) {
+        const url = new URL(`${options.url}/Items`);
+        url.searchParams.set('Recursive', 'true');
+        url.searchParams.set('IncludeItemTypes', 'Audio');
+        url.searchParams.set('Fields', 'ProviderIds');
+        url.searchParams.set('EnableImages', 'false');
+        url.searchParams.set('EnableUserData', 'false');
+        url.searchParams.set('StartIndex', String(start));
+        url.searchParams.set('Limit', String(ALL_TRACKS_PAGE));
+        const res = await httpJson<Partial<ItemsResult>>(
+          'jellyfin',
+          url.toString(),
+          { headers: { authorization: mediaBrowserAuth(token) }, timeoutMs: 20_000 },
+          doFetch,
+        );
+        const page = res.body?.Items ?? [];
+        out.push(...page);
+        // A server that leaves the total out is read until a short page.
+        const total = res.body?.TotalRecordCount;
+        if (page.length < ALL_TRACKS_PAGE || (typeof total === 'number' && out.length >= total))
+          break;
+      }
+      return out;
+    },
     /** Is this song or album already on the server? Uses the hub's key: the whole library counts. */
     async find(input: {
       kind: 'track' | 'album';

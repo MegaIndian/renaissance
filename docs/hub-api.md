@@ -472,6 +472,25 @@ Credentials are sealed with AES-256-GCM under a key from `RENAISSANCE_HUB_SECRET
 `hub-secret.key` beside the database, mode 600), bound to `profile:service`, so a copied database
 alone opens nothing and a sealed value moved to another profile does not open (ADR 0015).
 
+## From ListenBrainz (F49)
+
+`GET /profiles/:profile/listenbrainz-mix` answers the signed-in profile's mix, built from its
+ListenBrainz recommendations and its newest unexpired Weekly Jams and Weekly Exploration, with the
+token the scrobbling connection holds. Another profile's id is `403 forbidden` (admins included), an
+unknown one `404 not_found`.
+
+| Answer                                 | When                                                                             |
+| -------------------------------------- | -------------------------------------------------------------------------------- |
+| `{ status: 'ready', mix }`             | `mix`: `user`, `builtAt`, `playlists`, `inLibrary` (with `libraryId`), `missing` |
+| `{ status: 'not_connected' }`          | No ListenBrainz in Settings, Scrobbling                                          |
+| `{ status: 'reconnect' }`              | ListenBrainz refused the token; the connection is marked `reconnect`             |
+| `502` / `503 listenbrainz_unreachable` | ListenBrainz down or rate limiting; nothing is cached                            |
+
+Songs are matched to what the caller's Jellyfin token lists, by MusicBrainz recording id first, then
+title and artist. ListenBrainz's answers are cached a week (a day when empty), the match a day
+(ADR 0033). A playlist or the recording names that cannot be read leave that part out and the answers
+are kept a day; Jellyfin failing during the match is `502 library_unreachable`.
+
 ## Rate limit
 
 Every route but `/health` is limited per client address: `RENAISSANCE_HUB_RATE_LIMIT` requests a

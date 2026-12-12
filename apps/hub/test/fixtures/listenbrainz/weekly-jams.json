@@ -1,0 +1,144 @@
+{
+  "playlist": {
+    "creator": "listenbrainz",
+    "date": "2026-08-23T22:07:21.126678+00:00",
+    "extension": {
+      "https://musicbrainz.org/doc/jspf#playlist": {
+        "additional_metadata": {
+          "algorithm_metadata": {
+            "source_patch": "weekly-jams"
+          },
+          "expires_at": "2026-09-06T22:07:08.989997+00:00"
+        },
+        "created_for": "lb-test",
+        "creator": "listenbrainz",
+        "last_modified_at": "2026-08-23T22:07:21.126678+00:00",
+        "public": true
+      }
+    },
+    "identifier": "https://listenbrainz.org/playlist/54cc305b-f68e-4ab8-a2b9-3188727a3b5b",
+    "title": "Weekly Jams for lb-test, week of 2026-08-24 Mon",
+    "track": [
+      {
+        "album": "Isles",
+        "creator": "Bicep",
+        "duration": 246506,
+        "extension": {
+          "https://musicbrainz.org/doc/jspf#track": {
+            "added_at": "2026-08-23T22:07:21.126678+00:00",
+            "added_by": "listenbrainz",
+            "additional_metadata": {
+              "artists": [
+                {
+                  "artist_credit_name": "Bicep",
+                  "artist_mbid": "10e8f0df-90f9-4957-aedd-c4e0d187e3a8",
+                  "join_phrase": ""
+                }
+              ],
+              "caa_id": 28387736026,
+              "caa_release_mbid": "32d2437b-3975-4445-a5b3-b4e6ceb35fd9"
+            },
+            "artist_identifiers": [
+              "https://musicbrainz.org/artist/10e8f0df-90f9-4957-aedd-c4e0d187e3a8"
+            ]
+          }
+        },
+        "identifier": ["https://musicbrainz.org/recording/55ae2a14-acdc-4a9d-9888-1cf548964d17"],
+        "title": "Apricots"
+      },
+      {
+        "album": "If You Wait",
+        "creator": "London Grammar",
+        "duration": 203000,
+        "extension": {
+          "https://musicbrainz.org/doc/jspf#track": {
+            "added_at": "2026-08-23T22:07:21.126678+00:00",
+            "added_by": "listenbrainz",
+            "additional_metadata": {
+              "artists": [
+                {
+                  "artist_credit_name": "London Grammar",
+                  "artist_mbid": "4dbe08c1-b40a-43b3-ab89-210000bd8ab2",
+                  "join_phrase": ""
+                }
+              ],
+              "caa_id": 36138178910,
+              "caa_release_mbid": "b0c605a9-bfe2-4625-89a9-16575a93e6fd"
+            },
+            "artist_identifiers": [
+              "https://musicbrainz.org/artist/4dbe08c1-b40a-43b3-ab89-210000bd8ab2"
+            ]
+          }
+        },
+        "identifier": ["https://musicbrainz.org/recording/2cc9e1cc-7b4a-4400-91ac-e9175daf8ebe"],
+        "title": "Wasting My Young Years"
+      },
+      {
+        "album": "Nebulous Nights",
+        "creator": "R\u00f6yksopp & KAREN HARDING",
+        "duration": 393670,
+        "extension": {
+          "https://musicbrainz.org/doc/jspf#track": {
+            "added_at": "2026-08-23T22:07:21.126678+00:00",
+            "added_by": "listenbrainz",
+            "additional_metadata": {
+              "artists": [
+                {
+                  "artist_credit_name": "R\u00f6yksopp",
+                  "artist_mbid": "1c70a3fc-fa3c-4be1-8b55-c3192db8a884",
+                  "join_phrase": " & "
+                },
+                {
+                  "artist_credit_name": "KAREN HARDING",
+                  "artist_mbid": "25441822-c48a-4c46-af6f-fb03339d03bb",
+                  "join_phrase": ""
+                }
+              ],
+              "caa_id": 40673595304,
+              "caa_release_mbid": "1653aad5-487f-4608-8e85-436b88491836"
+            },
+            "artist_identifiers": [
+              "https://musicbrainz.org/artist/1c70a3fc-fa3c-4be1-8b55-c3192db8a884",
+              "https://musicbrainz.org/artist/25441822-c48a-4c46-af6f-fb03339d03bb"
+            ]
+          }
+        },
+        "identifier": ["https://musicbrainz.org/recording/454ee7fd-3621-4d2c-a900-dc43b23d2ef4"],
+        "title": "Come With Me"
+      },
+      {
+        "album": "Olympic",
+        "creator": "French 79 feat. Sarah Rebecca",
+        "duration": 240000,
+        "extension": {
+          "https://musicbrainz.org/doc/jspf#track": {
+            "added_at": "2026-08-23T22:07:21.126678+00:00",
+            "added_by": "listenbrainz",
+            "additional_metadata": {
+              "artists": [
+                {
+                  "artist_credit_name": "French 79",
+                  "artist_mbid": "b4bf3785-04d5-4cd3-94d9-86f3b43e2904",
+                  "join_phrase": " feat. "
+                },
+                {
+                  "artist_credit_name": "Sarah Rebecca",
+                  "artist_mbid": "bae8715f-9393-40c6-8a4e-2e6397d96c93",
+                  "join_phrase": ""
+                }
+              ],
+              "caa_id": 43777606209,
+              "caa_release_mbid": "d3e032a7-e5f3-4945-afa9-fac490fd278e"
+            },
+            "artist_identifiers": [
+              "https://musicbrainz.org/artist/b4bf3785-04d5-4cd3-94d9-86f3b43e2904",
+              "https://musicbrainz.org/artist/bae8715f-9393-40c6-8a4e-2e6397d96c93"
+            ]
+          }
+        },
+        "identifier": ["https://musicbrainz.org/recording/0d0f442e-57fb-44b5-9d35-4a1317744ee7"],
+        "title": "Diamond Veins"
+      }
+    ]
+  }
+}

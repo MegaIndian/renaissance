@@ -1,0 +1,99 @@
+{
+  "count": 4,
+  "offset": 0,
+  "playlist_count": 4,
+  "playlists": [
+    {
+      "playlist": {
+        "creator": "listenbrainz",
+        "date": "2026-08-23T22:13:00.700111+00:00",
+        "extension": {
+          "https://musicbrainz.org/doc/jspf#playlist": {
+            "additional_metadata": {
+              "algorithm_metadata": {
+                "source_patch": "weekly-exploration"
+              },
+              "expires_at": "2026-09-06T22:12:57.892750+00:00"
+            },
+            "created_for": "lb-test",
+            "creator": "listenbrainz",
+            "last_modified_at": "2026-08-23T22:13:00.700111+00:00",
+            "public": true
+          }
+        },
+        "identifier": "https://listenbrainz.org/playlist/55f2a01f-3974-46ca-8461-a8a84886eba4",
+        "title": "Weekly Exploration for lb-test, week of 2026-08-24 Mon",
+        "track": []
+      }
+    },
+    {
+      "playlist": {
+        "creator": "listenbrainz",
+        "date": "2026-08-23T22:07:21.126678+00:00",
+        "extension": {
+          "https://musicbrainz.org/doc/jspf#playlist": {
+            "additional_metadata": {
+              "algorithm_metadata": {
+                "source_patch": "weekly-jams"
+              },
+              "expires_at": "2026-09-06T22:07:08.989997+00:00"
+            },
+            "created_for": "lb-test",
+            "creator": "listenbrainz",
+            "last_modified_at": "2026-08-23T22:07:21.126678+00:00",
+            "public": true
+          }
+        },
+        "identifier": "https://listenbrainz.org/playlist/54cc305b-f68e-4ab8-a2b9-3188727a3b5b",
+        "title": "Weekly Jams for lb-test, week of 2026-08-24 Mon",
+        "track": []
+      }
+    },
+    {
+      "playlist": {
+        "creator": "listenbrainz",
+        "date": "2026-08-16T22:07:13.829812+00:00",
+        "extension": {
+          "https://musicbrainz.org/doc/jspf#playlist": {
+            "additional_metadata": {
+              "algorithm_metadata": {
+                "source_patch": "weekly-jams"
+              },
+              "expires_at": "2026-08-30T22:07:10.725719+00:00"
+            },
+            "created_for": "lb-test",
+            "creator": "listenbrainz",
+            "last_modified_at": "2026-08-16T22:07:13.829812+00:00",
+            "public": true
+          }
+        },
+        "identifier": "https://listenbrainz.org/playlist/97311398-1604-4bb3-8a6e-435e5e241dd2",
+        "title": "Weekly Jams for lb-test, week of 2026-08-17 Mon",
+        "track": []
+      }
+    },
+    {
+      "playlist": {
+        "creator": "troi-bot",
+        "date": "2026-12-09T23:15:44.188790+00:00",
+        "extension": {
+          "https://musicbrainz.org/doc/jspf#playlist": {
+            "additional_metadata": {
+              "algorithm_metadata": {
+                "source_patch": "daily-jams"
+              },
+              "expires_at": "2026-12-23T23:15:35.654791"
+            },
+            "created_for": "lb-test",
+            "creator": "troi-bot",
+            "last_modified_at": "2026-12-09T23:15:44.188790+00:00",
+            "public": true
+          }
+        },
+        "identifier": "https://listenbrainz.org/playlist/75067970-3c8c-4cbe-8d90-821619b5f56e",
+        "title": "Daily Jams for lb-test, 2026-12-10 Thu",
+        "track": []
+      }
+    }
+  ]
+}

@@ -251,6 +251,33 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
     flush,
     kick,
 
+    /**
+     * The profile's ListenBrainz account for reads on its behalf (F49 recommendations): the user
+     * name and token, `reconnect` when ListenBrainz refused it or it no longer opens, or null when
+     * not connected. The token never leaves the hub.
+     */
+    listenBrainzAccount(profile: string): { user: string; token: string } | 'reconnect' | null {
+      const account = store.account(profile, 'listenbrainz');
+      if (!account) return null;
+      if (account.error === 'reconnect') return 'reconnect';
+      const token = credential(account);
+      if (token === null) {
+        store.setError(profile, 'listenbrainz', 'reconnect');
+        return 'reconnect';
+      }
+      return { user: account.userName, token };
+    },
+
+    /**
+     * ListenBrainz refused `token` on a read: the account waits for a new connect, as on a send,
+     * but only while it still holds that token (a reconnect during the read keeps the new one).
+     */
+    listenBrainzRefused(profile: string, token: string): void {
+      const account = store.account(profile, 'listenbrainz');
+      if (!account || credential(account) !== token) return;
+      store.setError(profile, 'listenbrainz', 'reconnect');
+    },
+
     setEnabled(profile: string, enabled: boolean): ScrobbleStatus {
       store.setEnabled(profile, enabled);
       return status(profile);

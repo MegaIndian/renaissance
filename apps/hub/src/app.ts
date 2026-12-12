@@ -47,7 +47,11 @@ import { catalogueRoutes } from './routes/catalogue.js';
 import { eventRoutes } from './routes/events.js';
 import { healthRoutes } from './routes/health.js';
 import { requestRoutes } from './routes/requests.js';
+import { listenBrainzMixRoutes } from './routes/listenbrainz-mix.js';
 import { scrobbleRoutes } from './routes/scrobble.js';
+import { listenBrainzMixService } from './listenbrainz/mix.js';
+import { listenBrainzReader } from './listenbrainz/reader.js';
+import type { ListenBrainzReader } from './listenbrainz/reader.js';
 import { lastfmClient } from './scrobble/lastfm.js';
 import type { LastfmClient } from './scrobble/lastfm.js';
 import { listenBrainzClient } from './scrobble/listenbrainz.js';
@@ -104,6 +108,8 @@ export interface BuildOptions {
   /** Scrobbling (F60) stand-ins for tests; default: built from the config. `null` turns Last.fm off. */
   lastfm?: LastfmClient | null;
   listenbrainz?: ListenBrainzClient;
+  /** The "From ListenBrainz" mix's reads (F49); default: the configured ListenBrainz API. */
+  listenbrainzReader?: ListenBrainzReader;
   sealer?: Sealer;
   /** How often the scrobble queue is looked at for retries; 0 turns it off. Default a minute. */
   scrobbleTickMs?: number;
@@ -356,6 +362,18 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     log,
   });
   await scrobbleRoutes(app, { authenticator, scrobble, corsOrigins: config.corsOrigins });
+  // From ListenBrainz (F49): the connected account's recommendations, matched to the library.
+  const lbMix = listenBrainzMixService({
+    reader:
+      options.listenbrainzReader ??
+      listenBrainzReader({ url: config.scrobble.listenbrainzUrl, fetch: doFetch }),
+    account: (profile) => scrobble.listenBrainzAccount(profile),
+    refused: (profile, token) => scrobble.listenBrainzRefused(profile, token),
+    librarySongs: (token) => library.songsFor(token),
+    cache: stores.cache,
+    log,
+  });
+  await listenBrainzMixRoutes(app, { authenticator, profiles: stores.profiles, mix: lbMix });
   await eventRoutes(app, {
     authenticator,
     bus,
