@@ -16,6 +16,8 @@ import { openDialog } from '@/lib/dialogs';
 import { titleOf } from '@/lib/names';
 import { isNotFound, useAlbum, useAlbumTracks } from '@/lib/queries';
 import { useTheme } from '@/lib/theme';
+import { useWatchStatus } from '@/lib/watch';
+import { sendToWatch } from '@/lib/watch-send';
 
 /** Album page (F9): art, title, artist, year, genre, duration; play and shuffle; the tracks in order. */
 function AlbumPageContent() {
@@ -26,6 +28,7 @@ function AlbumPageContent() {
   const { colors, space, type, scale } = useTheme();
   const { album, isLoading, error } = useAlbum(id);
   const { tracks } = useAlbumTracks(id);
+  const watch = useWatchStatus();
   const title = album ? titleOf(album, t) : '';
   useLayoutEffect(() => {
     if (title) navigation.setOptions({ title });
@@ -114,6 +117,26 @@ function AlbumPageContent() {
         disabled={!tracks.length}
         onPress={() => openDialog({ kind: 'addToPlaylist', tracks })}
       />
+      {watch.paired && watch.installed ? (
+        <Button
+          testID="album-send-to-watch"
+          tone="ghost"
+          title={t('watch.send')}
+          disabled={!tracks.length}
+          onPress={() =>
+            sendToWatch(
+              {
+                kind: 'album',
+                id: album.id,
+                title,
+                subtitle: album.artistName || t('library.unknownArtist'),
+                tracks,
+              },
+              t,
+            )
+          }
+        />
+      ) : null}
     </PageHeader>
   );
   return tracks.length ? (

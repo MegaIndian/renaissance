@@ -1,4 +1,4 @@
-/* ઘડિયાળ રિમોટ (F54). કી en.lproj/Localizable.strings સાથે સરખી રાખો. */
+/* ઘડિયાળ રિમોટ (F54, F55). કી en.lproj/Localizable.strings સાથે સરખી રાખો. */
 "watch.lookingForPhone" = "તમારા iPhone પર Renaissance શોધી રહ્યા છીએ";
 "watch.openPhone" = "તમારા iPhone પર Renaissance ખોલો";
 "watch.nothingPlaying" = "કંઈ વાગી રહ્યું નથી";
@@ -13,3 +13,15 @@
 "watch.like" = "મનગમતાંમાં ઉમેરો";
 "watch.unlike" = "મનગમતાંમાંથી કાઢો";
 "watch.volume" = "અવાજ";
+"watch.mode.remote" = "રિમોટ";
+"watch.mode.onWatch" = "ઘડિયાળ પર";
+"watch.onWatch.nowPlaying" = "ઘડિયાળ પર વાગી રહ્યું છે";
+"watch.onWatch.empty" = "ઘડિયાળ પર હજી કંઈ નથી";
+"watch.onWatch.emptyBody" = "તમારા iPhone પર ગીત, આલ્બમ કે પ્લેલિસ્ટ ખોલો અને ઘડિયાળ પર મોકલો પસંદ કરો.";
+"watch.onWatch.songs %lld" = "ગીતો: %lld";
+"watch.onWatch.receiving %lld %lld" = "%2$lld માંથી %1$lld મળ્યાં";
+"watch.onWatch.storage %@ %@" = "%2$@ માંથી %1$@ વપરાયું";
+"watch.onWatch.full" = "ઘડિયાળ ભરાઈ ગઈ છે. કંઈક કાઢો અથવા મર્યાદા વધારો.";
+"watch.onWatch.limit" = "સંગ્રહ મર્યાદા";
+"watch.onWatch.remove" = "કાઢો";
+"watch.route.refused" = "ઘડિયાળ પર વગાડવા Bluetooth હેડફોન જોડો.";

@@ -52,4 +52,6 @@ apps/web/playwright-report/
 .build/
 # Written by @bacons/apple-targets at prebuild (apps/mobile/targets/*/expo-target.config.js)
 apps/mobile/targets/*/Info.plist
+# Kept: the watch plays on its own (F55) and needs the audio background mode; the plugin keeps it.
+!apps/mobile/targets/watch/Info.plist
 apps/mobile/targets/*/Assets.xcassets/

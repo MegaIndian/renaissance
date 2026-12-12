@@ -38,5 +38,14 @@
   },
   "error": {
     "unreachable": "The server could not be reached. Try again when it is back."
+  },
+  "watch": {
+    "send": "Send to watch",
+    "sending": "Sending {{count, number}} songs to the watch",
+    "sending_one": "Sending 1 song to the watch",
+    "alreadyThere": "{{title}} is already on the watch",
+    "noRoom": "Not enough room on the watch: {{needed}} needed, {{free}} free. Remove something on the watch or raise its limit.",
+    "notReady": "Could not reach the watch. Open Renaissance on the watch once, then try again.",
+    "alreadySending": "{{title}} is already on its way to the watch"
   }
 }

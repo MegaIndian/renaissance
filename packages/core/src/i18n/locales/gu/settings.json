@@ -62,6 +62,11 @@
     "watchTitle": "Apple Watch",
     "watchConnected": "જોડાયેલ છે. ઘડિયાળ પર જે વાગી રહ્યું છે તે દેખાય છે અને ત્યાંથી નિયંત્રિત થાય છે.",
     "watchNotOpen": "જોડી બનાવેલ છે. ઘડિયાળથી સંગીત નિયંત્રિત કરવા ઘડિયાળ પર Renaissance ખોલો.",
-    "watchNotInstalled": "જોડી બનાવેલ છે. આ iPhone પરની Watch ઍપમાંથી ઘડિયાળ પર Renaissance ઇન્સ્ટોલ કરો."
+    "watchNotInstalled": "જોડી બનાવેલ છે. આ iPhone પરની Watch ઍપમાંથી ઘડિયાળ પર Renaissance ઇન્સ્ટોલ કરો.",
+    "watchStorage": "ઘડિયાળ પર: {{cap}} માંથી {{used}}",
+    "watchSending": "ઘડિયાળ પર મોકલી રહ્યા છીએ: {{total, number}} માંથી {{sent, number}}",
+    "watchSendFailed": "{{count, number}} ગીતો મોકલી શકાયાં નહીં",
+    "watchSendFailed_one": "1 ગીત મોકલી શકાયું નહીં",
+    "watchFull": "ઘડિયાળ ભરાઈ ગઈ છે. જે ગીતો સમાયાં નહીં તે રાખ્યાં નથી."
   }
 }

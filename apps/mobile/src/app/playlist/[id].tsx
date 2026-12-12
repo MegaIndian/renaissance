@@ -16,6 +16,8 @@ import { openTrackMenu } from '@/lib/menu';
 import { playlistNameOf } from '@/lib/names';
 import { useLibrary, usePlaylistTracks } from '@/lib/queries';
 import { useTheme } from '@/lib/theme';
+import { useWatchStatus } from '@/lib/watch';
+import { sendToWatch } from '@/lib/watch-send';
 
 /**
  * Playlist page (F13): play, shuffle, rename, delete; each song's menu moves it up or down or takes
@@ -30,6 +32,7 @@ function PlaylistPageContent() {
   const { snapshot, ready } = useLibrary();
   const playlist = snapshot.playlists.find((p) => p.id === id);
   const entries = usePlaylistTracks(id);
+  const watch = useWatchStatus();
   const tracks = entries.data ?? [];
   const name = playlist ? playlistNameOf(playlist, t) : '';
   useLayoutEffect(() => {
@@ -79,6 +82,17 @@ function PlaylistPageContent() {
         disabled={!tracks.length}
         onPress={() => addToQueue(tracks, t)}
       />
+      {watch.paired && watch.installed ? (
+        <Button
+          testID="playlist-send-to-watch"
+          tone="ghost"
+          title={t('watch.send')}
+          disabled={!tracks.length}
+          onPress={() =>
+            sendToWatch({ kind: 'playlist', id: playlist.id, title: name, subtitle: '', tracks }, t)
+          }
+        />
+      ) : null}
       <Button
         tone="ghost"
         title={t('playlist.rename')}

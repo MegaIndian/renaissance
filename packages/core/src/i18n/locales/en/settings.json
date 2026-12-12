@@ -62,6 +62,11 @@
     "watchTitle": "Apple Watch",
     "watchConnected": "Connected. The watch shows what is playing and controls it.",
     "watchNotOpen": "Paired. Open Renaissance on the watch to control the music from it.",
-    "watchNotInstalled": "Paired. Install Renaissance on the watch from the Watch app on this iPhone."
+    "watchNotInstalled": "Paired. Install Renaissance on the watch from the Watch app on this iPhone.",
+    "watchStorage": "On the watch: {{used}} of {{cap}}",
+    "watchSending": "Sending to the watch: {{sent, number}} of {{total, number}}",
+    "watchSendFailed": "{{count, number}} songs could not be sent",
+    "watchSendFailed_one": "1 song could not be sent",
+    "watchFull": "The watch is full. Songs that did not fit were not kept."
   }
 }
