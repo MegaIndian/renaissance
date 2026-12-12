@@ -726,7 +726,9 @@ export class JellyfinAdapter implements ServerAdapter {
             },
           });
           out.push(...result.Items.map((i) => i.Id));
-          if (result.Items.length < limit || out.length >= result.TotalRecordCount) break;
+          // A left-out total reads as 0 (the schema's default): then only a short page ends it.
+          const total = result.TotalRecordCount;
+          if (result.Items.length < limit || (total > 0 && out.length >= total)) break;
         }
         return out;
       },

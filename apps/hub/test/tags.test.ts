@@ -249,6 +249,24 @@ describe('tag sources and route', () => {
     expect(calls[0]?.url).toContain('IncludeItemTypes=Audio');
   });
 
+  it('the library reads on until a short page when Jellyfin leaves the total out', async () => {
+    const { jellyfinLibrary, ALL_TRACKS_PAGE } = await import('../src/jellyfin/library.js');
+    const { fakeFetch } = await import('./helpers.js');
+    const total = ALL_TRACKS_PAGE * 2 + 5;
+    const { fetch, calls } = fakeFetch({
+      '/Items': (url: URL) => {
+        const start = Number(url.searchParams.get('StartIndex'));
+        const n = Math.max(0, Math.min(ALL_TRACKS_PAGE, total - start));
+        return {
+          Items: Array.from({ length: n }, (_, i) => ({ Id: `j${start + i}`, Type: 'Audio' })),
+        };
+      },
+    });
+    const all = await jellyfinLibrary({ url: 'http://jf.test', apiKey: 'k', fetch }).allTracks();
+    expect(all).toHaveLength(total);
+    expect(calls).toHaveLength(3);
+  });
+
   it('GET /tags answers signed-in profiles only', async () => {
     const { staticAuthenticator } = await import('../src/auth/authenticator.js');
     const { loadConfig } = await import('../src/config.js');
