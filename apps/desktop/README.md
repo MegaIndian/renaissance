@@ -2,8 +2,10 @@
 
 The web app (`apps/web`) in its own window, plus a tray (menu bar on macOS) with what is playing,
 play or pause, next, previous, show or hide and quit; the media keys; open at login (Settings, desktop
-only); and "Download this song", which saves the server's original file to a folder you choose.
-Design and security rules: `docs/adr/0024-desktop-shell-with-tauri-and-an-injected-bridge.md`.
+only); "Download this song", which saves the server's original file to a folder you choose; and
+bit-perfect output on macOS (Settings > Playback > Output).
+Design and security rules: `docs/adr/0024-desktop-shell-with-tauri-and-an-injected-bridge.md` and
+`docs/adr/0035-bit-perfect-output-through-a-native-engine-in-the-desktop-shell.md`.
 
 ## Build and run (macOS)
 
@@ -29,6 +31,13 @@ Debug builds have a smoke run that needs no screen:
 `RENAISSANCE_DESKTOP_SMOKE=1 src-tauri/target/debug/bundle/macos/Renaissance.app/Contents/MacOS/renaissance-desktop`
 (after `pnpm tauri build --debug --bundles app`) prints what the bridge answered inside the web view
 and what the tray shows, then quits. It turns open at login on and off again.
+
+The bit-perfect engine has its own smoke run with real songs (three ids: two at one rate, then one at
+another): `RENAISSANCE_DESKTOP_AUDIO_SMOKE=1`, `RENAISSANCE_DESKTOP_AUDIO_SMOKE_SERVER`,
+`RENAISSANCE_DESKTOP_AUDIO_SMOKE_TOKEN` and `RENAISSANCE_DESKTOP_AUDIO_SMOKE_ITEMS=id1,id2,id3`. It
+plays the first song, lets the second follow it, ends there, loads the third (the device re-locks)
+and prints the engine's events and the format CoreAudio was set to. Other apps on the output device
+are silent while it runs.
 
 Windows (`pnpm --filter desktop tauri build --bundles msi`) and Linux (`--bundles deb,appimage`, with
 the webkit2gtk 4.1 development packages) build the same way on those systems.

@@ -30,6 +30,13 @@ const DesktopSettings = lazy(() =>
   })),
 );
 
+/** Settings > Playback > Output in the desktop app (ADR 0035); its own chunk, like the above. */
+const DesktopOutput = lazy(() =>
+  withStrings(() => import('../components/DesktopOutput'), ['desktop'])().then((m) => ({
+    default: m.DesktopOutput,
+  })),
+);
+
 /**
  * Settings (F67 shape, F84 switch, F27 quality, F5 token note): mode, appearance, language, playback
  * quality per network, album-aware shuffle, account and sign-out, library refresh, about.
@@ -183,6 +190,11 @@ export function Settings() {
             </span>
           </span>
         </label>
+        {desktopBridge()?.audio ? (
+          <Suspense fallback={null}>
+            <DesktopOutput />
+          </Suspense>
+        ) : null}
       </Section>
 
       {desktopBridge() ? (

@@ -23,6 +23,34 @@
       "hide": "Hide Renaissance",
       "quit": "Quit Renaissance",
       "nothingPlaying": "Nothing playing"
+    },
+    "output": {
+      "title": "Output",
+      "normal": "Normal",
+      "bitPerfect": "Bit-perfect",
+      "help": "Bit-perfect plays each song on the device exactly as the file has it, at the song's own sample rate and bit depth.",
+      "note": "While a song plays bit-perfect, other apps on this device are silent and the volume in Renaissance is off. Use the device's own volume.",
+      "device": "Device",
+      "systemDevice": "System output",
+      "playing": "Bit-perfect: {{format}}",
+      "bitsRate": "{{bits}}-bit / {{khz}} kHz",
+      "rate": "{{khz}} kHz",
+      "on": "Bit-perfect is on. The format shows here while a song plays.",
+      "fallback": "This song plays through normal output: {{reason}}",
+      "reasons": {
+        "unsupported-format": "bit-perfect plays FLAC, ALAC, WAV, AIFF, MP3 and AAC, and this song is something else.",
+        "rate-unsupported": "the device cannot run at this song's sample rate.",
+        "bits-unsupported": "the device cannot take this song's bit depth.",
+        "channels-unsupported": "the song has more channels than the device.",
+        "device-busy": "another app has the device to itself.",
+        "device-missing": "the chosen device is not connected.",
+        "device-refused": "the device refused.",
+        "not-connected": "bit-perfect reads songs from Jellyfin servers only.",
+        "unsupported-platform": "bit-perfect is not on this system yet.",
+        "off": "bit-perfect is off."
+      },
+      "hardwareVolume": "Volume: use the device's own while bit-perfect plays",
+      "changeFailed": "The output could not be changed"
     }
   }
 }

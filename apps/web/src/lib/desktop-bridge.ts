@@ -45,6 +45,58 @@ export interface DesktopLabels {
   nothingPlaying: string;
 }
 
+/** The song as decoded, and the device format it went out at (bit-perfect output, ADR 0035). */
+export interface DesktopAudioFormat {
+  item: string;
+  codec: 'flac' | 'alac' | 'pcm' | 'mp3' | 'aac';
+  source: { rate: number; bits: number | null; channels: number };
+  device: { rate: number; bits: number; float: boolean; channels: number };
+  deviceName: string;
+}
+
+/** What the shell's engine tells the page. */
+export type DesktopAudioEvent =
+  | { type: 'state'; state: 'playing' | 'paused' | 'waiting' | 'idle' }
+  | { type: 'time'; item: string; positionMs: number; durationMs: number | null }
+  | ({ type: 'format' } & DesktopAudioFormat)
+  /** `item` ended; `next`: the preloaded song already playing on without a gap. */
+  | { type: 'ended'; item: string; next: string | null }
+  | { type: 'error'; item: string | null; code: string };
+
+export interface DesktopAudioDevice {
+  id: string;
+  name: string;
+  default: boolean;
+}
+
+export interface DesktopAudioSettings {
+  mode: 'normal' | 'bitPerfect';
+  /** `null`: the system's output device. */
+  device: string | null;
+}
+
+/**
+ * Bit-perfect output (ADR 0035): the shell decodes and plays the song itself on the device, alone
+ * and at the song's own rate. The page gives the server and token once; songs are named by id.
+ */
+export interface DesktopAudio {
+  settings(): Promise<{
+    supported: boolean;
+    settings: DesktopAudioSettings;
+    devices: DesktopAudioDevice[];
+  }>;
+  setSettings(settings: DesktopAudioSettings): Promise<DesktopAudioSettings>;
+  /** An empty server forgets the sign-in. */
+  connect(server: string, token: string): Promise<void>;
+  load(itemId: string, positionMs: number): Promise<void>;
+  preload(itemId: string | null): Promise<void>;
+  play(): Promise<void>;
+  pause(): Promise<void>;
+  seek(positionMs: number): Promise<void>;
+  stop(): Promise<void>;
+  onEvent(listener: (event: DesktopAudioEvent) => void): () => void;
+}
+
 export interface RenaissanceDesktop {
   readonly version: 1;
   readonly platform: string;
@@ -60,6 +112,8 @@ export interface RenaissanceDesktop {
   setNowPlaying(nowPlaying: DesktopNowPlaying): Promise<void>;
   setLabels(labels: DesktopLabels): Promise<void>;
   onCommand(listener: (command: DesktopCommand) => void): () => void;
+  /** Absent in a shell from before bit-perfect output. */
+  readonly audio?: DesktopAudio;
 }
 
 declare global {

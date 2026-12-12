@@ -10,7 +10,7 @@ import { settingsStore, updateSettings } from '../lib/settings';
 import { renderApp } from '../test/render';
 import { signInFake } from '../test/fakes';
 import { setViewport } from '../test/setup';
-import { fakeDesktop, installDesktop } from '../test/desktop';
+import { fakeAudio, fakeDesktop, installDesktop } from '../test/desktop';
 
 describe('Settings', () => {
   afterEach(() => {
@@ -167,6 +167,55 @@ describe('Settings', () => {
       await userEvent.setup().click(box);
       await waitFor(() => expect(box).toBeChecked());
       expect(await screen.findByText('Open at login could not be changed')).toBeInTheDocument();
+    } finally {
+      remove();
+    }
+  });
+
+  it('bit-perfect output is in Playback in the desktop app: mode, device and what it means', async () => {
+    setLanguage('en');
+    signInFake();
+    const engine = fakeAudio();
+    const { bridge } = fakeDesktop({ audio: engine.audio });
+    const remove = installDesktop(bridge);
+    try {
+      renderApp('/settings');
+      const playback = await screen.findByRole('region', { name: 'Playback' });
+      const mode = await within(playback).findByRole('radiogroup', { name: 'Output' });
+      expect(within(mode).getByRole('radio', { name: 'Normal' })).toBeChecked();
+      expect(within(playback).queryByLabelText('Device')).not.toBeInTheDocument();
+      const user = userEvent.setup();
+      await user.click(within(mode).getByRole('radio', { name: 'Bit-perfect' }));
+      expect(engine.audio.setSettings).toHaveBeenCalledWith({ mode: 'bitPerfect', device: null });
+      expect(
+        await within(playback).findByText(/other apps on this device are silent/),
+      ).toBeInTheDocument();
+      const device = within(playback).getByLabelText('Device');
+      expect(
+        within(device).getByRole('option', { name: 'System output (MacBook Pro Speakers)' }),
+      ).toBeInTheDocument();
+      await user.selectOptions(device, 'USB DAC');
+      expect(engine.audio.setSettings).toHaveBeenLastCalledWith({
+        mode: 'bitPerfect',
+        device: 'USB DAC',
+      });
+      expect(
+        within(playback).getByText('Bit-perfect is on. The format shows here while a song plays.'),
+      ).toBeInTheDocument();
+    } finally {
+      remove();
+    }
+  });
+
+  it('no Output setting where the shell has no engine', async () => {
+    setLanguage('en');
+    signInFake();
+    const { bridge } = fakeDesktop({ audio: fakeAudio({ supported: false }).audio });
+    const remove = installDesktop(bridge);
+    try {
+      renderApp('/settings');
+      await screen.findByRole('region', { name: 'Desktop app' });
+      expect(screen.queryByRole('radiogroup', { name: 'Output' })).not.toBeInTheDocument();
     } finally {
       remove();
     }

@@ -13,8 +13,11 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 futures-util = "0.3.34"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+rtrb = "0.4.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# Bit-perfect output (ADR 0035): decoding at the song's own rate and depth, and the ring the device reads.
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "alac", "mp3", "aac", "isomp4", "wav", "aiff", "pcm", "id3v2"] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
@@ -28,6 +31,11 @@ url = "2.5.9"
 # pass them to the page's media session themselves (ADR 0024).
 [target.'cfg(target_os = "linux")'.dependencies]
 tauri-plugin-global-shortcut = "2"
+
+# Bit-perfect output on macOS: CoreAudio hog mode, the device's rate and physical format (ADR 0035).
+[target.'cfg(target_os = "macos")'.dependencies]
+coreaudio-rs = "0.14.2"
+objc2-core-audio-types = "0.3.2"
 
 [profile.release]
 codegen-units = 1

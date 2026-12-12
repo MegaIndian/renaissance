@@ -5,6 +5,7 @@
  */
 import {
   Player,
+  createStore,
   current as currentTrack,
   parseQueue,
   playbackSettingsFrom,
@@ -210,6 +211,93 @@ export class DomAudioPort implements AudioPort {
     this.listeners.clear();
   }
 }
+
+/**
+ * What plays under the player. A browser only ever has the DOM port; the desktop app's bit-perfect
+ * output (ADR 0035) swaps in a port that hands songs to the shell's engine, and back.
+ */
+export class OutputSwitch implements AudioPort {
+  private listeners = new Set<(event: AudioEvent) => void>();
+  private watched = new WeakSet<AudioPort>();
+  private url: string | null = null;
+  private next: string | null = null;
+
+  constructor(public port: AudioPort) {
+    this.watch(port);
+  }
+
+  private watch(port: AudioPort): void {
+    if (this.watched.has(port)) return;
+    this.watched.add(port);
+    port.on((event) => {
+      if (port === this.port) for (const l of this.listeners) l(event);
+    });
+  }
+
+  /**
+   * Moves the song (and its place) to `port`, playing on when it was playing. With no song in the
+   * player (ended, cleared, failed) nothing is loaded: the new port waits for the next start.
+   */
+  use(port: AudioPort, playing: boolean, loaded: boolean): void {
+    const old = this.port;
+    if (port === old) return;
+    const at = old.position();
+    old.pause();
+    old.preload(null);
+    this.watch(port);
+    this.port = port;
+    if (!this.url || !loaded) return;
+    port.load(this.url, at);
+    if (playing) void port.play().catch(() => undefined);
+    port.preload(this.next);
+  }
+
+  load(url: string, position?: number): void {
+    this.url = url;
+    this.port.load(url, position);
+  }
+  play(): Promise<void> {
+    return this.port.play();
+  }
+  pause(): void {
+    this.port.pause();
+  }
+  seek(seconds: number): void {
+    this.port.seek(seconds);
+  }
+  setVolume(volume: number): void {
+    this.port.setVolume(volume);
+  }
+  preload(url: string | null): void {
+    this.next = url;
+    this.port.preload(url);
+  }
+  takeOver(url: string): boolean {
+    const took = this.port.takeOver(url);
+    if (took) this.url = url;
+    return took;
+  }
+  position(): number {
+    return this.port.position();
+  }
+  duration(): number {
+    return this.port.duration();
+  }
+  on(listener: (event: AudioEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  destroy(): void {
+    this.port.destroy();
+    this.listeners.clear();
+  }
+}
+
+/**
+ * Set while bit-perfect output plays (ADR 0035): the device's own volume is the only one. The value
+ * is the note's key in the `desktop` strings, which the desktop chunk that sets it has loaded.
+ */
+export const hardwareVolume = createStore<string | null>(null);
 
 const QUEUE_KEY = 'renaissance.queue';
 const POSITION_KEY = 'renaissance.position';
@@ -463,6 +551,27 @@ const pageCleanups: Array<() => void> = [];
 
 let player: Player | null = null;
 let domAudio: DomAudioPort | null = null;
+let output: OutputSwitch | null = null;
+
+/**
+ * The desktop app's output (ADR 0035): `port` plays from now on, `null` is the normal DOM output.
+ * Answers the DOM port, which the bit-perfect port falls back to for songs it cannot play.
+ */
+export function setOutput(port: AudioPort | null): AudioPort {
+  const dom = domAudio as DomAudioPort;
+  output?.use(port ?? dom, playerBusy(), songLoaded());
+  return dom;
+}
+
+function playerBusy(): boolean {
+  const { status } = getPlayer().snapshot;
+  return status === 'playing' || status === 'loading';
+}
+
+/** A song is in the player and could go on (not ended, cleared or failed). */
+export function songLoaded(): boolean {
+  return playerBusy() || getPlayer().snapshot.status === 'paused';
+}
 
 /** See `DomAudioPort.unlock`; call it from a tap. */
 export function unlockAudio(): void {
@@ -474,8 +583,9 @@ export function unlockAudio(): void {
 export function getPlayer(): Player {
   if (player) return player;
   domAudio = new DomAudioPort();
+  output = new OutputSwitch(domAudio);
   const created = new Player({
-    audio: domAudio,
+    audio: output,
     adapter: new Proxy({} as never, {
       get: (_target, prop) => {
         const adapter = sessionStore.get().adapter;
