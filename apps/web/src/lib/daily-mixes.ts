@@ -39,7 +39,8 @@ export function dailyMixesStorageKey(serverId: string, userId: string): string {
 /** The day kept in this tab too, for a browser that refuses storage (a private window). */
 const memory = new Map<string, unknown>();
 
-function read(key: string): unknown {
+/** A kept value: localStorage, else this tab's copy (also read by `more-mixes.ts`). */
+export function read(key: string): unknown {
   try {
     const raw = localStorage.getItem(key);
     if (raw !== null) return JSON.parse(raw) as unknown;
@@ -49,12 +50,22 @@ function read(key: string): unknown {
   return memory.get(key) ?? null;
 }
 
-function write(key: string, value: unknown): void {
+export function write(key: string, value: unknown): void {
   memory.set(key, value);
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // Storage refused (a private window): the tab keeps its copy until it closes.
+  }
+}
+
+/** Forgets a kept value, here and in this tab's copy (`more-mixes.ts` keeps its own keys). */
+export function forget(key: string): void {
+  memory.delete(key);
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Nothing stored.
   }
 }
 

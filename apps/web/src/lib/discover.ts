@@ -111,6 +111,10 @@ export function discoverSeeds(
 
 /** Songs turned down in this tab: an answer already on its way when one was hidden leaves it out. */
 const hiddenHere = new Set<string>();
+/** Songs turned down in this tab, for lists kept elsewhere (the week's New for you, F78). */
+export function hiddenDiscoverSongs(): ReadonlySet<string> {
+  return hiddenHere;
+}
 /** The newest ask for each vibe: an older one that settles later changes nothing. */
 const latest = new Map<string, Promise<void>>();
 
@@ -180,10 +184,13 @@ export function surpriseVibe(random = Math.random): Promise<void> {
   return setDiscoverVibe(pick);
 }
 
-/** A thumbs-down: the song leaves the screen at once and the hub keeps it out for good. */
-export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promise<void> {
+/**
+ * A thumbs-down: the song leaves the screen at once and the hub keeps it out for good. True once the
+ * hub has kept it.
+ */
+export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promise<boolean> {
   const { client } = hubStore.get();
-  if (!client) return;
+  if (!client) return false;
   const { song } = pick;
   hiddenHere.add(song.id);
   discoverStore.set((s) =>
@@ -197,11 +204,13 @@ export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promis
   try {
     await client.hideSong({ id: song.id, name: `${song.title} · ${song.artist}` });
     toast(t('discover.hidden', { name: song.title }));
+    return true;
   } catch (error) {
     const offline = !(error instanceof HubClientError);
     toast(t(offline ? 'catalogue.hubAway' : 'discover.hideFailed', { name: song.title }), {
       tone: 'danger',
     });
+    return false;
   }
 }
 

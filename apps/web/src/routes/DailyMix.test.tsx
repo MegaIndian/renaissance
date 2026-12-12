@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { dailyMixesStorageKey, forgetDailyMixes } from '../lib/daily-mixes';
+import { forgetMoreMixes } from '../lib/more-mixes';
 import { historyDbName, recordListen, resetHistoryForTests, startHistory } from '../lib/history';
 import { setHubForTests } from '../lib/hub';
 import { setLanguage } from '../lib/i18n';
@@ -71,6 +72,7 @@ describe('Daily mixes', () => {
     resetHistoryForTests();
     setHubForTests(null);
     forgetDailyMixes(session.server.id, session.userId);
+    forgetMoreMixes(session.server.id, session.userId);
     await new Promise((resolve) => {
       const request = indexedDB.deleteDatabase(historyDbName(session.server.id, session.userId));
       request.onsuccess = request.onerror = request.onblocked = resolve;
@@ -136,8 +138,9 @@ describe('Daily mixes', () => {
     expect(localStorage.getItem(dailyMixesStorageKey(session.server.id, session.userId))).toBe(
       stored,
     );
-    // The second open read the stored day and did not ask the hub again.
-    expect(hub.tags).toHaveBeenCalledTimes(1);
+    // The second open read the stored day and did not ask the hub again for it; the one more read is
+    // Home's time-of-day mix (F78), which the mix page does not build.
+    expect(hub.tags).toHaveBeenCalledTimes(2);
   });
 
   it('without plays: no row in simple mode, a sentence in advanced, and a stale address says so', async () => {
