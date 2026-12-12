@@ -8,6 +8,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { Session } from '@renaissance/core';
 
+import { startCarPlay } from './carplay';
 import { deleteLibrary, startLibrary, stopLibrary } from './library';
 import { watchNetwork } from './network';
 import { forgetQueue, getPlayer, restoreQueue } from './player';
@@ -19,6 +20,7 @@ export function startApp(queryClient: QueryClient): void {
   if (started) return;
   started = true;
   watchNetwork();
+  startCarPlay();
   let lastUserKey: string | null = null;
   let lastSession: Session | null = null;
   sessionStore.subscribe((state) => {

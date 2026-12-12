@@ -1,0 +1,24 @@
+{
+  "carplay": {
+    "library": "Library",
+    "recent": "Recently played",
+    "mixes": "Mixes",
+    "artists": "Artists",
+    "albums": "Albums",
+    "playlists": "Playlists",
+    "previous": "Previous",
+    "more": "More",
+    "range": "{{from}} to {{to}} of {{total}}",
+    "songCount_one": "{{count}} song",
+    "songCount_other": "{{count}} songs",
+    "shuffleAll": "Shuffle all",
+    "mixFor": "{{name}} mix",
+    "mixDetail": "Songs like this artist, from your library",
+    "signedOut": "Sign in on your phone",
+    "signedOutBody": "Open Renaissance on your phone and sign in to your server.",
+    "empty": "Nothing here yet",
+    "emptyRecent": "Songs you play show up here",
+    "unreachable": "Can't reach your server",
+    "upNext": "Up next"
+  }
+}

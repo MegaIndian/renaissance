@@ -48,6 +48,7 @@
         }
       ],
       "expo-secure-store",
+      "./modules/renaissance-carplay/app.plugin.js",
       "expo-sqlite",
       [
         "expo-build-properties",
