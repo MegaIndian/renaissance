@@ -58,5 +58,43 @@
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
     "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own."
+  },
+  "scrobble": {
+    "title": "Scrobbling",
+    "help": "Send what you play to Last.fm or ListenBrainz. A song counts after half of it or four minutes, whichever comes first; songs of 30 seconds or less and samples never count.",
+    "enabled": "Scrobble what I play",
+    "enabledHelp": "Off sends nothing and keeps your connections.",
+    "lastfm": "Last.fm",
+    "listenbrainz": "ListenBrainz",
+    "lastfmUnavailable": "This hub has no Last.fm API key, so Last.fm cannot be connected here. The person who runs the hub can add one.",
+    "connect": "Connect",
+    "connectLastfm": "Connect Last.fm",
+    "disconnect": "Disconnect",
+    "connectedAs": "Connected as {{user}}",
+    "notConnected": "Not connected",
+    "token": "User token",
+    "tokenHelp": "Copy it from listenbrainz.org, Settings. It is kept on the hub for this profile and is not shown again.",
+    "lastScrobble": "Last scrobble: {{song}}, {{when}}",
+    "nothingYet": "Nothing scrobbled yet",
+    "queued_one": "{{count}} scrobble waiting to be sent",
+    "queued_other": "{{count}} scrobbles waiting to be sent",
+    "needsHub": "Scrobbling needs the hub, and the hub is not answering.",
+    "loading": "Checking scrobbling…",
+    "connected": "{{service}} connected",
+    "disconnected": "{{service}} disconnected",
+    "turnedOn": "Scrobbling is on",
+    "turnedOff": "Scrobbling is off",
+    "failed": "That did not work. Try again in a moment.",
+    "lastfmRefused": "Last.fm did not confirm the connection. Try connecting again.",
+    "lastfmStarted": "Start the Last.fm connection again from this page.",
+    "tokenRefused": "ListenBrainz did not accept that token. Copy it again from listenbrainz.org, Settings.",
+    "serviceAway": "{{service}} could not be reached. Try again in a moment.",
+    "error": {
+      "reconnect": "{{service}} no longer accepts this connection. Disconnect and connect again; waiting scrobbles are kept until then.",
+      "unreachable": "{{service}} could not be reached. Waiting scrobbles are sent when it answers.",
+      "rate_limited": "{{service}} asked for fewer requests. Waiting scrobbles are sent a little later.",
+      "rejected": "{{service}} turned down a song (too old, or missing details). It was not counted.",
+      "failed": "{{service}} did not take the last scrobble. It will be tried again."
+    }
   }
 }
