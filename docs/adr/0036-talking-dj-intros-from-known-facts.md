@@ -20,7 +20,10 @@ over a chorus at full volume, or a voice that keeps talking after Next.
 2. **Checked out.** The model's words pass `introProblem` (core, shared with tests) or are not used:
    at most two sentences and about 30 words (12 seconds at 2.5 words a second), no markup or
    unfilled placeholder, and no figure (Latin or Gujarati digits) that is not a whole figure in the
-   facts. A refused intro answers with the template and `reason: "ungrounded"`.
+   facts. The facts' own words are taken out before the markup, sentence and figure checks, so a
+   title quoted as written ("Song [Remastered 2011]", "Mr. Brightside") passes. A refused intro
+   answers with the template and `reason: "ungrounded"`; one cut off at the token cap (160, 400 for
+   Gujarati script) with `"truncated"`; neither is ever spoken as the model wrote it.
 3. **Always something to say.** The template, "Up next, <title> by <artist>, from <album>, <year>."
    with whatever of album and year is known, in English or Gujarati (`dj` namespace), answers when
    there is no key, the month's budget or the person's daily calls are spent, the call fails, the
@@ -31,7 +34,10 @@ over a chorus at full volume, or a voice that keeps talking after Next.
    160 output tokens, the system prompt cached.
 5. **Cached per song and context.** An intro is kept 30 days under a hash of its facts (song fields,
    moods, reason, part of the day, language), so a song heard again in the same context calls
-   nothing. Two asks for the same intro at once make one call.
+   nothing. A refused, cut-off or declined intro's template is kept a week, so a song the model keeps
+   getting wrong is not paid for on every play; an outage or a spent budget is not kept. One
+   person's two asks for the same intro at once make one call (per person, so one person's spent
+   day is never another's answer).
 6. **Recorded mode.** With `RENAISSANCE_ASK_RECORDED=<dir>` the intros replay from `<dir>/dj`, keyed
    by title (and artist and language), with `"*"` for any song and the facts filled into
    `{title}`-style slots; the replay goes through the same check, cache and budget.
@@ -44,11 +50,15 @@ over a chorus at full volume, or a voice that keeps talking after Next.
    song stays down until the voice ends. The first song of a mix has no song before it, so its intro
    is said over its first seconds, turned down the same way (dropped if not ready 8 seconds in). The
    duck is a separate factor in the audio port, never the person's volume, so it is never saved.
+   Where a page cannot set a song's volume (iPhone and iPad Safari) the DJ stays quiet and Settings
+   says why. A voice that never reports its end is cut after twice its length, so the music always
+   comes back up.
 9. **The person is in charge.** Off by default. Settings: on or off, every song / every few songs
    (every third) / only at the start of a mix (a new queue), and the voice. At most 20 intros an
    hour. Next, Previous, a tapped song (any change that is not the song ending by itself), a pause,
-   or switching the DJ off stops the voice at once and brings the volume back. The DJ's code loads in
-   its own chunk only once it is on.
+   or switching the DJ off stops the voice at once and brings the volume back. A new mix is a new
+   queue (no song of the old one kept); shuffling, moving or adding songs is the same mix. Repeat
+   one has no next song and no intro. The DJ's code loads in its own chunk only once it is on.
 
 ## Consequences
 
@@ -59,3 +69,6 @@ over a chorus at full volume, or a voice that keeps talking after Next.
 - Words the model could have said truthfully ("from the album that made their name") are refused
   when the facts do not hold them; plainer intros are the price of never inventing.
 - Mobile speaks nothing yet (expo-speech is a later change); the hub-side voice is a later change.
+- iPhone and iPad web stay quiet until the songs can be ducked there (Web Audio gain needs the
+  streams served for CORS).
+- `reason` ("why it is in this mix") is in the API and the prompt; no screen passes one yet.

@@ -299,6 +299,46 @@ describe('POST /dj/intro with a model', () => {
     expect((await intro(song())).body).toMatchObject({ source: 'template', reason: 'refusal' });
   });
 
+  it('never speaks or keeps an intro cut off at the token cap', async () => {
+    const model = fakeModel('Here is Monkeys Spinning Monkeys by', 'max_tokens');
+    const { intro } = await build({ ANTHROPIC_API_KEY: 'sk-test' }, model.client);
+    expect((await intro(song())).body).toMatchObject({ source: 'template', reason: 'truncated' });
+    expect(model.calls[0]!.max_tokens).toBe(160);
+    await intro(song({ language: 'gu' }), 'tok-mom');
+    expect(model.calls[1]!.max_tokens).toBe(400);
+  });
+
+  it('keeps a refused intro’s template, so the next play calls nothing', async () => {
+    const model = fakeModel('Kevin MacLeod made this in 1999.');
+    const { intro } = await build({ ANTHROPIC_API_KEY: 'sk-test' }, model.client);
+    expect((await intro(song())).body).toMatchObject({ source: 'template', reason: 'ungrounded' });
+    const again = await intro(song());
+    expect(again.body).toMatchObject({ source: 'template', cached: true });
+    expect(model.calls).toHaveLength(1);
+  });
+
+  it('lets a title with brackets, a hash or an abbreviation be quoted as written', async () => {
+    const title = 'Bohemian Rhapsody [Remastered 2011]';
+    const model = fakeModel(`Up next, ${title} by Queen feat. Mr. Nobody. Enjoy.`);
+    const { intro } = await build({ ANTHROPIC_API_KEY: 'sk-test' }, model.client);
+    const { body } = await intro(
+      song({ title, artist: 'Queen feat. Mr. Nobody', year: undefined }),
+    );
+    expect(body).toMatchObject({ source: 'model' });
+  });
+
+  it('does not hand one person’s spent day to another asking for the same song', async () => {
+    const model = fakeModel(() => 'Here is Monkeys Spinning Monkeys.');
+    const { intro } = await build(
+      { ANTHROPIC_API_KEY: 'sk-test', RENAISSANCE_ASK_DAILY_CALLS: '1' },
+      model.client,
+    );
+    await intro(song({ trackId: 'jf-other', title: 'Other' }));
+    const [mine, hers] = await Promise.all([intro(song()), intro(song(), 'tok-mom')]);
+    expect(mine.body).toMatchObject({ source: 'template', reason: 'daily_limit' });
+    expect(hers.body).toMatchObject({ source: 'model' });
+  });
+
   it('asks the model once for two asks of the same song at the same moment', async () => {
     const model = fakeModel('Here is Monkeys Spinning Monkeys.');
     const { intro } = await build({ ANTHROPIC_API_KEY: 'sk-test' }, model.client);

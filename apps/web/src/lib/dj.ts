@@ -15,13 +15,13 @@ import {
   spokenSeconds,
 } from '@renaissance/core/dj';
 import type { DjClient, DjIntro, DjIntroRequest, DjSchedule } from '@renaissance/core/dj';
-import { peekNext } from '@renaissance/core';
-import type { PlayerSnapshot, Settings, Track } from '@renaissance/core';
+import { next } from '@renaissance/core';
+import type { PlayerSnapshot, QueueState, Settings, Track } from '@renaissance/core';
 
 import { hubStore } from './hub';
 import { i18n } from './i18n';
 import { debug } from './log';
-import { duckPlayback } from './player';
+import { canDuckPlayback, duckPlayback } from './player';
 import { sessionStore } from './session';
 import { settingsStore } from './settings';
 import { speakerSource } from './speech';
@@ -50,6 +50,8 @@ export interface DjDeps {
   /** The hub's intro; null when there is no hub to ask. */
   client: () => Pick<DjClient, 'intro'> | null;
   duck: (level: number) => void;
+  /** False where a page cannot set a song's volume (iPhone and iPad Safari): the DJ stays quiet. */
+  canDuck?: () => boolean;
   settings: () => Settings['dj'];
   language: () => 'en' | 'gu';
   now?: () => number;
@@ -59,34 +61,52 @@ export interface DjDeps {
 }
 
 interface Plan {
-  /** The song the intro is for. */
-  trackId: string;
+  /** The queue entry the intro is for (its key, so the same song twice is two entries). */
+  key: number;
   speak: boolean;
   /** Said over this song's own opening (the first of a mix), not the song before. */
   atStart: boolean;
   intro?: DjIntro;
   abort: AbortController;
   utterance?: Utterance;
+  watchdog?: ReturnType<typeof setTimeout>;
   state: 'waiting' | 'ready' | 'speaking' | 'done';
 }
 
 const keyOf = (s: PlayerSnapshot): number | undefined =>
   s.queue.index >= 0 ? s.queue.keys[s.queue.index] : undefined;
-const trackOf = (s: PlayerSnapshot): Track | undefined =>
-  s.queue.index >= 0 ? s.queue.items[s.queue.index] : undefined;
-/** A new mix is a new queue: `replace` gives its first song a new key; adding songs does not. */
-const mixOf = (s: PlayerSnapshot): number | undefined => s.queue.keys[0];
+
+/**
+ * A new mix is a new queue: `replace` mints new keys for every song, while shuffling, moving,
+ * removing or adding songs keeps the keys of the songs that stay.
+ */
+function isNewMix(before: QueueState, after: QueueState): boolean {
+  if (before === after || !after.keys.length) return false;
+  const kept = new Set(before.keys);
+  return !after.keys.some((k) => kept.has(k));
+}
+
+/** The queue entry that plays when this one ends by itself, if it is another one. */
+function upcoming(queue: QueueState): { key: number; track: Track } | null {
+  const after = next(queue);
+  const key = after.keys[after.index];
+  const track = after.items[after.index];
+  if (after === queue || key === undefined || !track || key === queue.keys[queue.index])
+    return null;
+  return { key, track };
+}
 
 export function createDj(deps: DjDeps): () => void {
   const now = deps.now ?? Date.now;
   const hour = deps.hour ?? (() => new Date().getHours());
+  const canDuck = deps.canDuck ?? (() => true);
   let schedule: DjSchedule = newSchedule();
   let plan: Plan | null = null;
   let duckedTo = 1;
   let ramp: ReturnType<typeof setInterval> | undefined;
   const first = deps.player.snapshot;
   let currentKey = keyOf(first);
-  let mixKey = mixOf(first);
+  let lastQueue = first.queue;
   let last = { position: first.position, duration: first.duration };
   // A song already playing when the DJ starts is counted, without an intro.
   if (currentKey !== undefined) schedule = advance(schedule, false, now());
@@ -106,21 +126,31 @@ export function createDj(deps: DjDeps): () => void {
     }, RAMP_MS);
   };
 
-  /** The language the intro is said in: the app's, or English when the device has no voice for it. */
+  /**
+   * The language the intro is said in: the app's, or English when the device has no voice for it;
+   * null when it cannot speak, or cannot turn the song down (the voice would be over it at full volume).
+   */
   const speechLanguage = (): 'en' | 'gu' | null => {
-    if (!deps.speaker.available()) return null;
+    if (!deps.speaker.available() || !canDuck()) return null;
     const wanted = deps.language();
     if (deps.speaker.voices(wanted).length) return wanted;
     return deps.speaker.voices('en').length ? 'en' : null;
   };
 
+  /** Stops the plan's call and voice for good and brings the volume back; the plan stays known. */
+  const silence = (target: Plan): void => {
+    target.abort.abort();
+    if (target.watchdog) clearTimeout(target.watchdog);
+    const wasSpeaking = target.state === 'speaking';
+    target.state = 'done';
+    if (wasSpeaking) target.utterance?.cancel();
+    if (duckedTo !== 1) rampTo(1);
+  };
+
   const drop = (): void => {
     if (!plan) return;
-    plan.abort.abort();
-    plan.utterance?.cancel();
-    plan.state = 'done';
+    silence(plan);
     plan = null;
-    if (duckedTo !== 1) rampTo(1);
   };
 
   const fetchIntro = (target: Plan, track: Track): void => {
@@ -159,31 +189,40 @@ export function createDj(deps: DjDeps): () => void {
       voice: deps.settings().voice,
     });
     target.utterance = utterance;
+    // A voice that never says it is done (a stalled engine) must not keep the music down.
+    target.watchdog = setTimeout(
+      () => {
+        if (target.state === 'speaking') utterance.cancel();
+      },
+      (spokenSeconds(target.intro.text) * 2 + 3) * 1000,
+    );
     void utterance.done.then(() => {
       if (target.state !== 'speaking') return;
       target.state = 'done';
-      if (plan === target) plan = null;
+      if (target.watchdog) clearTimeout(target.watchdog);
+      // A tail intro stays known until the hand-over, so it is neither asked for nor said twice.
+      if (target.atStart && plan === target) plan = null;
       rampTo(1);
     });
   };
 
   const onTrackChange = (s: PlayerSnapshot): void => {
     const natural = last.duration > 0 && last.duration - last.position <= NATURAL_END_SECONDS;
-    const track = trackOf(s);
-    const newMix = mixOf(s) !== mixKey;
-    mixKey = mixOf(s);
-    currentKey = keyOf(s);
+    const key = keyOf(s);
+    const track = s.queue.index >= 0 ? s.queue.items[s.queue.index] : undefined;
+    const newMix = isNewMix(lastQueue, s.queue);
+    currentKey = key;
     if (newMix) schedule = newSchedule();
-    if (plan && !plan.atStart && plan.trackId === track?.id && natural && !newMix) {
+    if (plan && !plan.atStart && plan.key === key && natural && !newMix) {
       // The intro planned for this song: said over the song before (or still being said); the
       // song stays down until the voice ends. A late intro is said over the opening instead.
       schedule = advance(schedule, plan.speak, now());
-      if (!plan.speak) plan = null;
+      if (!plan.speak || plan.state === 'done') plan = null;
       return;
     }
     // Skipped, a new mix, or a song nobody planned for: the voice stops.
     drop();
-    if (!track) return;
+    if (!track || key === undefined) return;
     const settings = deps.settings();
     const yes =
       settings.enabled &&
@@ -191,30 +230,24 @@ export function createDj(deps: DjDeps): () => void {
       shouldIntroduce(settings.every, schedule, now());
     schedule = advance(schedule, yes, now());
     if (!yes) return;
-    plan = {
-      trackId: track.id,
-      speak: true,
-      atStart: true,
-      abort: new AbortController(),
-      state: 'waiting',
-    };
+    plan = { key, speak: true, atStart: true, abort: new AbortController(), state: 'waiting' };
     fetchIntro(plan, track);
   };
 
   const tick = (s: PlayerSnapshot): void => {
     if (keyOf(s) !== currentKey) onTrackChange(s);
+    lastQueue = s.queue;
+    last = { position: s.position, duration: s.duration };
     if (s.status === 'paused' || s.status === 'idle' || s.status === 'error') {
-      // A pause or a stop silences the voice and the intro is not said again.
-      if (plan?.state === 'speaking') drop();
-      last = { position: s.position, duration: s.duration };
+      // A pause or a stop silences the voice, and that intro is not said again.
+      if (plan?.state === 'speaking') silence(plan);
       return;
     }
-    last = { position: s.position, duration: s.duration };
     if (s.status !== 'playing') return;
-    const current = trackOf(s);
+    const key = keyOf(s);
     if (plan?.atStart) {
-      if (!plan.speak) plan = null;
-      else if (plan.state === 'ready' && plan.trackId === current?.id) {
+      if (!plan.speak || plan.state === 'done') plan = null;
+      else if (plan.state === 'ready' && plan.key === key) {
         if (s.position <= START_WINDOW_SECONDS) say(plan);
         else drop();
       } else if (plan.state === 'waiting' && s.position > START_WINDOW_SECONDS) drop();
@@ -224,22 +257,22 @@ export function createDj(deps: DjDeps): () => void {
     if (s.duration <= 0) return;
     const remaining = s.duration - s.position;
     if (!plan && remaining <= PREFETCH_SECONDS) {
-      const next = peekNext(s.queue);
-      if (!next) return;
+      const coming = upcoming(s.queue);
+      if (!coming) return;
       const settings = deps.settings();
       const speak = settings.enabled && shouldIntroduce(settings.every, schedule, now());
       plan = {
-        trackId: next.id,
+        key: coming.key,
         speak,
         atStart: false,
         abort: new AbortController(),
         state: 'waiting',
       };
-      if (speak) fetchIntro(plan, next);
+      if (speak) fetchIntro(plan, coming.track);
       return;
     }
     if (plan?.state === 'ready' && plan.speak && plan.intro) {
-      if (plan.trackId === current?.id) {
+      if (plan.key === key) {
         // The words came after the hand-over: said over this song's opening, if still early.
         if (s.position <= START_WINDOW_SECONDS) say(plan);
         else drop();
@@ -269,6 +302,7 @@ export function startDj(player: PlayerLike): () => void {
       return client && session ? createDjClient({ url: client.url, token: session.token }) : null;
     },
     duck: duckPlayback,
+    canDuck: canDuckPlayback,
     settings: () => settingsStore.get().dj,
     language: () => (i18n.language === 'gu' ? 'gu' : 'en'),
   });

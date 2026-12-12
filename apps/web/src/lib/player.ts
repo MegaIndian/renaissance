@@ -482,6 +482,24 @@ export function duckPlayback(level: number): void {
   domAudio?.setDuck(level);
 }
 
+let duckable: boolean | undefined;
+/**
+ * False where a page cannot set a media element's volume (iPhone and iPad Safari keep it at 1):
+ * there the song cannot be turned down under the DJ's voice.
+ */
+export function canDuckPlayback(): boolean {
+  if (duckable === undefined) {
+    try {
+      const probe = document.createElement('audio');
+      probe.volume = 0.5;
+      duckable = Math.abs(probe.volume - 0.5) < 0.01;
+    } catch {
+      duckable = false;
+    }
+  }
+  return duckable;
+}
+
 /** See `DomAudioPort.unlock`; call it from a tap. */
 export function unlockAudio(): void {
   getPlayer();

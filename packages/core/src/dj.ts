@@ -67,14 +67,13 @@ export const DjFallbackReason = z.enum([
   'not_recorded',
   'refusal',
   'ungrounded',
+  'truncated',
 ]);
 export type DjFallbackReason = z.infer<typeof DjFallbackReason>;
 
 export const DjIntro = z.object({
-  text: z
-    .string()
-    .min(1)
-    .max(MAX_INTRO_CHARS * 2),
+  /** The template can be long for a long title, artist and album (300 characters each). */
+  text: z.string().min(1).max(1200),
   language: z.enum(['en', 'gu']),
   /** `model` (live or recorded) or `template` ("Up next, <title> by <artist> …"). */
   source: z.enum(['model', 'template']),
@@ -116,10 +115,27 @@ export function spokenSeconds(text: string): number {
   return words / WORDS_PER_SECOND + 0.5;
 }
 
+/** Every piece of text in the facts (titles, names, genres, moods, the reason), longest first. */
+function factTexts(facts: unknown): string[] {
+  const out: string[] = [];
+  const walk = (value: unknown): void => {
+    if (typeof value === 'string') {
+      if (value.trim().length > 1) out.push(value.trim());
+    } else if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+  };
+  walk(facts);
+  return out.sort((a, b) => b.length - a.length);
+}
+
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
  * Why an intro may not be spoken as written, or null when it may: markup, too long, more than two
  * sentences, or a figure (a year, a chart place, a count) that is not in the facts it was given.
- * The check the hub runs on the model's words before it lets them out.
+ * The check the hub runs on the model's words before it lets them out. The facts' own words are
+ * taken out first, so a title quoted as written ("Song [Remastered 2011]", "Mr. Brightside",
+ * "Calvin Harris feat. Rihanna") is not markup, an extra sentence or an unknown figure.
  */
 export function introProblem(
   text: string,
@@ -127,20 +143,19 @@ export function introProblem(
 ): 'empty' | 'markup' | 'too_long' | 'unknown_figure' | null {
   const trimmed = text.trim();
   if (!trimmed) return 'empty';
-  // A tag, a placeholder left unfilled or a list is not something to read aloud.
-  if (/[{}<>*#[\]]/.test(trimmed)) return 'markup';
   const words = trimmed.split(/\s+/).length;
-  const sentences = trimmed.split(/[.!?।]+(?:\s|$)/).filter((s) => s.trim()).length;
-  if (
-    trimmed.length > MAX_INTRO_CHARS ||
-    words > MAX_INTRO_WORDS ||
-    sentences > MAX_INTRO_SENTENCES
-  )
-    return 'too_long';
+  if (trimmed.length > MAX_INTRO_CHARS || words > MAX_INTRO_WORDS) return 'too_long';
+  let rest = trimmed;
+  for (const known of factTexts(facts))
+    rest = rest.replace(new RegExp(escapeRegExp(known), 'giu'), 'X');
+  // A tag, a placeholder left unfilled or a list is not something to read aloud.
+  if (/[{}<>*#[\]]/.test(rest)) return 'markup';
+  const sentences = rest.split(/[.!?।]+(?:\s|$)/).filter((s) => s.trim()).length;
+  if (sentences > MAX_INTRO_SENTENCES) return 'too_long';
   // Whole figures only: a "1" is not known because the year 2014 holds one. Gujarati digits are the
   // same figures written another way; "the 80s" from a year of 1984 does not pass on its own.
   const known = new Set(figuresIn(JSON.stringify(facts)));
-  if (figuresIn(trimmed).some((f) => !known.has(f))) return 'unknown_figure';
+  if (figuresIn(rest).some((f) => !known.has(f))) return 'unknown_figure';
   return null;
 }
 

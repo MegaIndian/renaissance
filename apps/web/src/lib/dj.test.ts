@@ -1,4 +1,12 @@
-import { createStore, initialPlayerSnapshot, next, replace } from '@renaissance/core';
+import {
+  createStore,
+  initialPlayerSnapshot,
+  next,
+  replace,
+  setRepeat,
+  setShuffle,
+} from '@renaissance/core';
+import type { QueueState } from '@renaissance/core';
 import type { PlayerSnapshot, Settings, Track } from '@renaissance/core';
 import type { DjIntro, DjIntroRequest } from '@renaissance/core/dj';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +35,7 @@ function harness(
     language?: 'en' | 'gu';
     voices?: string[];
     failIntro?: boolean;
+    canDuck?: boolean;
   } = {},
 ) {
   const store = createStore<PlayerSnapshot>(initialPlayerSnapshot);
@@ -82,6 +91,7 @@ function harness(
     speaker,
     client: () => client,
     duck: (level) => ducks.push(level),
+    canDuck: () => options.canDuck ?? true,
     settings: () => dj,
     language: () => options.language ?? 'en',
     now: () => clock,
@@ -122,6 +132,7 @@ function harness(
       set({ queue: next(store.get().queue, { manual: true }), position: 0, duration: 200 });
     },
     pause: () => set({ status: 'paused' }),
+    queue: (change: (q: QueueState) => QueueState) => set({ queue: change(store.get().queue) }),
   };
 }
 
@@ -304,6 +315,86 @@ describe('the talking DJ', () => {
     h.at(1);
     await settle();
     expect(h.said[0]!.voice).toBe('voice-en');
+  });
+});
+
+describe('the talking DJ, from the review', () => {
+  it('says the next intro once when the voice ends before the song does, and counts it', async () => {
+    const h = harness({ dj: { every: 'few' } });
+    h.playMix();
+    await settle();
+    for (let i = 0; i < 4; i++) {
+      h.said.at(-1)?.end();
+      await settle();
+      h.at(200 - PREFETCH_SECONDS);
+      await settle();
+      h.at(197);
+      await settle();
+      h.said.at(-1)?.end();
+      await settle();
+      h.at(198.5);
+      h.at(199.4);
+      await settle();
+      h.endSong();
+      await settle();
+    }
+    expect(h.asked.map((r) => r.trackId)).toEqual(['a', 'd']);
+    expect(h.said.map((s) => s.text)).toEqual(['Up next, Song a.', 'Up next, Song d.']);
+  });
+
+  it('asks nothing on repeat one: the same entry comes back', async () => {
+    const h = harness();
+    h.playMix();
+    await settle();
+    h.said[0]!.end();
+    await settle();
+    h.queue((q) => setRepeat(q, 'one'));
+    for (let p = 170; p < 200; p += 0.25) h.at(p);
+    await settle();
+    expect(h.asked.map((r) => r.trackId)).toEqual(['a']);
+  });
+
+  it('does not take a shuffle mid-mix for a new mix', async () => {
+    const h = harness({ dj: { every: 'start' } });
+    h.playMix();
+    await settle();
+    h.said[0]!.end();
+    await settle();
+    h.at(200 - PREFETCH_SECONDS);
+    h.endSong();
+    await settle();
+    // Shuffle on during the second song: it moves to the front with its own key.
+    h.at(50);
+    h.queue((q) => setShuffle(q, true, () => 0.3));
+    h.at(200 - PREFETCH_SECONDS);
+    await settle();
+    h.endSong();
+    await settle();
+    h.at(1);
+    await settle();
+    expect(h.asked.map((r) => r.trackId)).toEqual(['a']);
+  });
+
+  it('brings the volume back when the voice never says it is done', async () => {
+    const h = harness();
+    h.playMix();
+    await settle();
+    h.at(1);
+    await settle();
+    expect(h.duck()).toBeCloseTo(DUCK_LEVEL);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(h.said[0]!.cancelled).toBe(true);
+    expect(h.duck()).toBeCloseTo(1);
+  });
+
+  it('stays quiet where the song cannot be turned down', async () => {
+    const h = harness({ canDuck: false });
+    h.playMix();
+    await settle();
+    h.at(1);
+    await settle();
+    expect(h.client.intro).not.toHaveBeenCalled();
+    expect(h.said).toHaveLength(0);
   });
 });
 

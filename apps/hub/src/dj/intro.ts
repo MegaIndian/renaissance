@@ -29,7 +29,13 @@ import type { CacheStore } from '../db/cache.js';
 import type { Logger } from '../log.js';
 
 export const INTRO_TTL_MS = 30 * 24 * 60 * 60_000;
-export const INTRO_MAX_TOKENS = 160;
+/**
+ * A refused or cut-off intro's template is kept a week, so a song whose words the model keeps
+ * getting wrong is not paid for on every play; an outage or a spent budget is not kept.
+ */
+export const REFUSED_TTL_MS = 7 * 24 * 60 * 60_000;
+/** Output tokens per intro: Gujarati script takes several tokens a word. */
+export const INTRO_MAX_TOKENS: Record<'en' | 'gu', number> = { en: 160, gu: 400 };
 /** Bumped when the prompt or the facts change, so old intros are not replayed. */
 const VERSION = 'v1';
 
@@ -137,7 +143,7 @@ export function introService(deps: IntroDeps) {
     try {
       message = await deps.client.messages.create({
         model: deps.model,
-        max_tokens: INTRO_MAX_TOKENS,
+        max_tokens: INTRO_MAX_TOKENS[facts.language],
         system: [{ type: 'text', text: DJ_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
         messages: [{ role: 'user', content: introMessage(facts) }],
       });
@@ -151,7 +157,15 @@ export function introService(deps: IntroDeps) {
       return fallback('error');
     }
     budget.record(profile, message.usage, reservation, new Date(), deps.model);
-    if (message.stop_reason === 'refusal') return fallback('refusal');
+    /** The template in place of words that will not do, kept so the next play calls nothing. */
+    const refused = (reason: DjFallbackReason): DjIntro => {
+      const intro = fallback(reason);
+      cache.set(key, intro, REFUSED_TTL_MS);
+      return intro;
+    };
+    if (message.stop_reason === 'refusal') return refused('refusal');
+    // Cut off mid-sentence: never spoken, never kept as the song's intro.
+    if (message.stop_reason === 'max_tokens') return refused('truncated');
     const text = message.content
       .map((b) => (b.type === 'text' ? b.text : ''))
       .join(' ')
@@ -160,7 +174,7 @@ export function introService(deps: IntroDeps) {
     const problem = introProblem(text, facts);
     if (problem) {
       log.warn({ kind: 'dj', problem }, 'intro refused; the template stands');
-      return fallback('ungrounded');
+      return refused('ungrounded');
     }
     const intro: DjIntro = { text, language: facts.language, source: 'model', cached: false };
     cache.set(key, intro, INTRO_TTL_MS);
@@ -173,10 +187,12 @@ export function introService(deps: IntroDeps) {
       const key = introKey(facts);
       const kept = cache.get<DjIntro>(key);
       if (kept) return { ...kept, cached: true };
-      const running = pending.get(key);
+      // Per person: one person's spent budget is not another's answer.
+      const flight = `${profile}|${key}`;
+      const running = pending.get(flight);
       if (running) return running;
-      const call = write(profile, facts, key).finally(() => pending.delete(key));
-      pending.set(key, call);
+      const call = write(profile, facts, key).finally(() => pending.delete(flight));
+      pending.set(flight, call);
       return call;
     },
   };

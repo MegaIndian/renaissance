@@ -46,6 +46,12 @@ export function pickVoice<V extends { voiceURI: string; lang: string; default?: 
   );
 }
 
+/**
+ * Utterances being said, held until they end: Chrome can collect one nobody references and then
+ * never fire its `end`, which would leave the music turned down.
+ */
+const live = new Set<SpeechSynthesisUtterance>();
+
 export function browserSpeaker(
   synth: SpeechSynthesis | undefined = typeof window === 'undefined'
     ? undefined
@@ -89,8 +95,13 @@ export function browserSpeaker(
       const done = new Promise<void>((resolve) => {
         finish = resolve;
       });
-      utterance.onend = () => finish();
-      utterance.onerror = () => finish();
+      const settle = (): void => {
+        live.delete(utterance);
+        finish();
+      };
+      utterance.onend = settle;
+      utterance.onerror = settle;
+      live.add(utterance);
       // One voice at a time: whatever was still talking (a sample, an older intro) stops.
       synth.cancel();
       synth.speak(utterance);
@@ -98,7 +109,7 @@ export function browserSpeaker(
         done,
         cancel: () => {
           synth.cancel();
-          finish();
+          settle();
         },
       };
     },

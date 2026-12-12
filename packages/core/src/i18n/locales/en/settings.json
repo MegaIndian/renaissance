@@ -69,6 +69,7 @@
     "djVoiceAuto": "Automatic",
     "djNoVoices": "This browser has no voices for speech, so the DJ stays quiet here.",
     "djTry": "Hear a sample",
-    "djSample": "This is your DJ. Up next, something from your library."
+    "djSample": "This is your DJ. Up next, something from your library.",
+    "djNoDuck": "This browser cannot turn a song down under a voice, so the DJ stays quiet here."
   }
 }

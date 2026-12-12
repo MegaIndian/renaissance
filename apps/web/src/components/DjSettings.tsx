@@ -2,6 +2,8 @@ import type { Settings } from '@renaissance/core';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ensureCatalog } from '../lib/i18n';
+import { canDuckPlayback } from '../lib/player';
 import { updateSettings } from '../lib/settings';
 import { speakerSource } from '../lib/speech';
 import type { VoiceChoice } from '../lib/speech';
@@ -27,6 +29,7 @@ export function DjSettings({ dj }: { dj: Settings['dj'] }) {
   // A device without a voice for Gujarati speaks the English intro; its English voices are offered.
   const offered = voices.length ? voices : speaker.voices('en');
   const canSpeak = speaker.available() && offered.length > 0;
+  const canDuck = canDuckPlayback();
 
   return (
     <>
@@ -47,6 +50,8 @@ export function DjSettings({ dj }: { dj: Settings['dj'] }) {
       </label>
       {!canSpeak ? (
         <p className="text-caption text-muted-foreground">{t('settings.djNoVoices')}</p>
+      ) : !canDuck ? (
+        <p className="text-caption text-muted-foreground">{t('settings.djNoDuck')}</p>
       ) : null}
       {dj.enabled ? (
         <>
@@ -90,16 +95,23 @@ export function DjSettings({ dj }: { dj: Settings['dj'] }) {
               </select>
             </label>
           ) : null}
-          {voices.length ? (
+          {canSpeak ? (
             <div className="flex flex-wrap gap-2">
               <Button
                 tone="secondary"
-                onClick={() =>
-                  void speaker.speak(t('settings.djSample'), {
-                    language,
-                    voice: dj.voice,
-                  })
-                }
+                onClick={() => {
+                  // No voice for the app's language: the DJ speaks English here, and so does the sample.
+                  if (voices.length) {
+                    void speaker.speak(t('settings.djSample'), { language, voice: dj.voice });
+                    return;
+                  }
+                  void ensureCatalog('en', 'settings').then(() =>
+                    speaker.speak(i18n.getFixedT('en')('settings.djSample'), {
+                      language: 'en',
+                      voice: dj.voice,
+                    }),
+                  );
+                }}
               >
                 {t('settings.djTry')}
               </Button>

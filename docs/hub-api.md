@@ -454,8 +454,8 @@ the song's mood words from its tags (F77) and sends nothing else to the model
 about 30 words, no figure that was not in the facts, no markup) or the template answers instead
 ("Up next, <title> by <artist>, from <album>, <year>." in the asker's language). `reason` says why the
 template answered: `no_key`, `budget`, `daily_limit`, `error`, `not_recorded`, `refusal`,
-`ungrounded`. One intro per song and context (the same facts and language) is kept 30 days
-(`cached: true`). Model calls go through the Ask budget and the daily calls (ADR 0036). Its own limit
+`ungrounded`, `truncated`. One intro per song and context (the same facts and language) is kept 30 days
+(`cached: true`); a refused or cut-off intro's template a week. Model calls go through the Ask budget and the daily calls (ADR 0036). Its own limit
 per person: `RENAISSANCE_DJ_RATE_LIMIT` a minute (default 30). With `RENAISSANCE_ASK_RECORDED=<dir>`
 the intros come from `<dir>/dj` (`apps/hub/fixtures/ask/dj`, format in that folder's README).
 

@@ -98,6 +98,24 @@ describe('introProblem', () => {
     ).toBe('too_long');
   });
 
+  it('lets the facts be quoted as written, brackets, hashes and abbreviations included', () => {
+    const odd = {
+      title: 'Song [Remastered 2011]',
+      artist: 'Calvin Harris feat. Rihanna',
+      album: '#1 Hits Vol. 2',
+      language: 'en',
+    };
+    expect(
+      introProblem(
+        'Up next, Song [Remastered 2011] by Calvin Harris feat. Rihanna. From #1 Hits Vol. 2.',
+        odd,
+      ),
+    ).toBeNull();
+    expect(introProblem('Song [Remastered 2011], number 3 on the charts.', odd)).toBe(
+      'unknown_figure',
+    );
+  });
+
   it('refuses markup and empty words', () => {
     expect(introProblem('  ', facts)).toBe('empty');
     expect(introProblem('Carefree from {album}', facts)).toBe('markup');
