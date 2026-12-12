@@ -14,6 +14,7 @@ import { getPlayer } from '../lib/player';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from './Artwork';
 import { Button } from './Button';
+import { CastButton } from './CastButton';
 import { RemoteArt } from './CatalogueRow';
 import { FavoriteButton } from './FavoriteButton';
 import { Icon } from './Icon';
@@ -101,6 +102,7 @@ export function NowPlayingBar() {
         <div className="flex shrink-0 flex-nowrap items-center gap-1">
           {desktop ? <FavoriteButton kind="track" item={track} /> : null}
           {desktop ? <VolumeControl from={wideFrom} /> : null}
+          {desktop ? <CastButton variant="icon" /> : null}
           {desktop ? (
             <Link
               to="/queue"

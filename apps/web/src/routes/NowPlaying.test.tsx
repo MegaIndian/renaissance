@@ -32,8 +32,11 @@ describe('NowPlaying', () => {
     await user.click(main.getByRole('button', { name: 'Remove from favourites' }));
     expect(calls.favorites).toEqual([{ id: 't3', favorite: false }]);
     expect(main.getAllByRole('link', { name: 'Queue' }).length).toBeGreaterThan(0);
-    // Lyrics and cast are present but muted; the phase hint shows in advanced mode only.
+    // Lyrics is present but muted; the phase hint shows in advanced mode only. Cast is muted in a
+    // browser that cannot cast (jsdom), and says where it works.
     expect(screen.getByRole('button', { name: 'Lyrics' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cast' })).toBeDisabled();
+    expect(screen.getByText('Casting works in Chrome or Edge')).toBeInTheDocument();
     expect(screen.queryByText('Lyrics arrive in phase 6')).not.toBeInTheDocument();
     updateSettings({ mode: 'advanced' });
     expect(await screen.findByText('Lyrics arrive in phase 6')).toBeInTheDocument();
