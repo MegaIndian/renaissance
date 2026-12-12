@@ -2,7 +2,8 @@
  * "About" (F81, ADR 0021): `GET /about/:kind/:id?language=` answers the facts, the Wikipedia
  * excerpt and the cited summary for an album or an artist; `POST /about/:kind/:id/report/:hash`
  * is "Report a mistake" on the summary with that hash. A library id is read with the caller's
- * own Jellyfin token, so nobody learns about an item they cannot see.
+ * own Jellyfin token, so nobody learns about an item they cannot see. Its own per-person limit,
+ * at the Ask bar's rate (`RENAISSANCE_ASK_RATE_LIMIT`), on top of the per-address one.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -51,7 +52,9 @@ export async function aboutRoutes(
       } catch (error) {
         if (error instanceof AboutNotFound) return reply.code(404).send({ error: 'not_found' });
         if (error instanceof AboutUnavailable)
-          return reply.code(503).send({ error: 'busy', message: 'MusicBrainz did not answer.' });
+          return error.service === 'jellyfin'
+            ? reply.code(503).send({ error: 'jellyfin_unreachable' })
+            : reply.code(503).send({ error: 'busy', message: 'MusicBrainz did not answer.' });
         throw error;
       }
     };

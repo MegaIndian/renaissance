@@ -27,7 +27,7 @@ import { MBID, releaseGroupQuery } from '../catalogue/musicbrainz.js';
 import type { CacheStore } from '../db/cache.js';
 import type { JellyfinItem } from '../jellyfin/library.js';
 import type { Logger } from '../log.js';
-import { luceneEscape, normalize } from '../text.js';
+import { luceneEscape, normalize, tokenOverlap } from '../text.js';
 import {
   albumFacts,
   artistFacts,
@@ -66,11 +66,13 @@ export class AboutNotFound extends Error {
   }
 }
 
-/** MusicBrainz did not answer (busy, down); nothing is cached, the app offers to try again. */
+/** MusicBrainz or Jellyfin did not answer (busy, down); nothing is cached, the app offers to try again. */
 export class AboutUnavailable extends Error {
-  constructor(cause: unknown) {
+  readonly service: 'musicbrainz' | 'jellyfin';
+  constructor(cause: unknown, service: 'musicbrainz' | 'jellyfin') {
     super('sources unavailable', { cause });
     this.name = 'AboutUnavailable';
+    this.service = service;
   }
 }
 
@@ -125,7 +127,12 @@ export function aboutService(deps: AboutDeps) {
       if (!input.id.startsWith(prefix) || !MBID.test(mbid)) throw new AboutNotFound();
       return { mbid };
     }
-    const item = await library.item(input.token, input.id);
+    let item: LibraryItem | undefined;
+    try {
+      item = await library.item(input.token, input.id);
+    } catch (error) {
+      throw new AboutUnavailable(error, 'jellyfin');
+    }
     const type = input.kind === 'album' ? 'MusicAlbum' : 'MusicArtist';
     if (!item || item.Type !== type) throw new AboutNotFound();
     const own =
@@ -151,25 +158,31 @@ export function aboutService(deps: AboutDeps) {
     const key = `${V}:find:${kind}:${normalize(title)}|${normalize(artist ?? '')}`;
     const cached = cache.get<{ mbid: string | null }>(key);
     if (cached) return cached.mbid ?? undefined;
+    // A name alone is not enough: an album needs its artist, and exactly one row may fit, or
+    // the note would describe another record (two bands called Nirvana, a "Greatest Hits").
     let mbid: string | undefined;
     try {
       if (kind === 'album') {
-        const rows = await musicBrainz.searchReleaseGroups(releaseGroupQuery(title, artist), 5, {
-          patient: true,
-        });
-        mbid = rows.find(
-          (r) =>
+        if (!artist) return undefined;
+        const rows = await musicBrainz.searchReleaseGroups(releaseGroupQuery(title, artist), 5);
+        const fits = rows.filter((r) => {
+          const credit = (r['artist-credit'] ?? []).map((c) => c.name).join(' ');
+          return (
             ((r as { score?: number }).score ?? 0) >= MIN_SCORE &&
-            normalize(r.title) === normalize(title),
-        )?.id;
+            normalize(r.title) === normalize(title) &&
+            (tokenOverlap(artist, credit) >= 0.6 || tokenOverlap(credit, artist) >= 0.6)
+          );
+        });
+        mbid = fits.length === 1 ? fits[0]?.id : undefined;
       } else {
         const rows = await musicBrainz.searchArtists(`artist:"${luceneEscape(title)}"`, 5);
-        mbid = rows.find(
+        const fits = rows.filter(
           (r) => (r.score ?? 0) >= MIN_SCORE && normalize(r.name) === normalize(title),
-        )?.id;
+        );
+        mbid = fits.length === 1 ? fits[0]?.id : undefined;
       }
     } catch (error) {
-      throw new AboutUnavailable(error);
+      throw new AboutUnavailable(error, 'musicbrainz');
     }
     const ttl = mbid ? FIND_TTL_MS : FIND_MISS_TTL_MS;
     cache.set(key, { mbid: mbid ?? null }, ttl, now().getTime());
@@ -181,25 +194,36 @@ export function aboutService(deps: AboutDeps) {
     links: ReturnType<typeof linksOf>,
     languages: string[],
   ): Promise<{ intro?: WikipediaIntro; description?: string; partial: boolean }> {
-    try {
-      const item = links.qid ? await wikimedia.item(links.qid, languages) : undefined;
-      const description = languages.map((l) => item?.descriptions[l]).find(Boolean);
-      const withDescription = description ? { description } : {};
-      for (const language of languages) {
-        const title =
-          item?.pages[language] ?? links.wikipedia.find((p) => p.language === language)?.title;
-        if (!title) continue;
-        const intro = await wikimedia.intro(language, title);
-        if (intro) return { intro, ...withDescription, partial: false };
-      }
-      return { ...withDescription, partial: false };
-    } catch (error) {
+    // Each call stands alone: a Gujarati page that times out still leaves the Hindi and English
+    // ones and the description already read.
+    let partial = false;
+    const warn = (error: unknown) => {
+      partial = true;
       log.warn(
         { kind: 'about', error: error instanceof Error ? error.message : String(error) },
-        'wikimedia lookup failed; answering from MusicBrainz alone',
+        'wikimedia lookup failed; answering from what came back',
       );
-      return { partial: true };
+    };
+    let item: Awaited<ReturnType<WikimediaClient['item']>>;
+    try {
+      item = links.qid ? await wikimedia.item(links.qid, languages) : undefined;
+    } catch (error) {
+      warn(error);
     }
+    const description = languages.map((l) => item?.descriptions[l]).find(Boolean);
+    const withDescription = description ? { description } : {};
+    for (const language of languages) {
+      const title =
+        item?.pages[language] ?? links.wikipedia.find((p) => p.language === language)?.title;
+      if (!title) continue;
+      try {
+        const intro = await wikimedia.intro(language, title);
+        if (intro) return { intro, ...withDescription, partial };
+      } catch (error) {
+        warn(error);
+      }
+    }
+    return { ...withDescription, partial };
   }
 
   async function readSources(
@@ -216,19 +240,17 @@ export function aboutService(deps: AboutDeps) {
     if (!base) {
       try {
         if (kind === 'album') {
-          const { group, editions, editionCount } = await musicBrainz.releaseGroupAbout(mbid, {
-            patient: true,
-          });
+          const { group, editions, editionCount } = await musicBrainz.releaseGroupAbout(mbid);
           base = {
             facts: albumFacts(group, editions, editionCount),
             links: linksOf(group.relations),
           };
         } else {
-          const artist = await musicBrainz.artistAbout(mbid, { patient: true });
+          const artist = await musicBrainz.artistAbout(mbid);
           base = { facts: artistFacts(artist), links: linksOf(artist.relations) };
         }
       } catch (error) {
-        throw new AboutUnavailable(error);
+        throw new AboutUnavailable(error, 'musicbrainz');
       }
       cache.set(mbKey, base, SOURCES_TTL_MS, now().getTime());
     }
@@ -364,6 +386,9 @@ export function aboutService(deps: AboutDeps) {
       if (resolved.mbid === undefined) return answer(input);
       const { mbid } = resolved;
       const at = now().getTime();
+      // Only the summary shown can be reported: a made-up hash changes nothing.
+      const current = cache.get<CachedSummary>(summaryKey(input.kind, mbid, input.language));
+      if (!current || 'none' in current || current.hash !== input.hash) return answer(input);
       const rKey = reportedKey(input.kind, mbid, input.language);
       const reported = new Set(cache.get<string[]>(rKey));
       reported.add(input.hash);
@@ -371,14 +396,12 @@ export function aboutService(deps: AboutDeps) {
       log.info({ kind: 'about', subject: `${input.kind}:${mbid}` }, 'summary reported');
       const windowKey = `${V}:refetch:${input.kind}:${mbid}:${input.language}`;
       if (cache.get<boolean>(windowKey)) {
-        const cached = cache.get<CachedSummary>(summaryKey(input.kind, mbid, input.language));
-        if (cached && !('none' in cached) && cached.hash === input.hash)
-          cache.set(
-            summaryKey(input.kind, mbid, input.language),
-            { none: 'reported' },
-            NO_SUMMARY_TTL_MS,
-            at,
-          );
+        cache.set(
+          summaryKey(input.kind, mbid, input.language),
+          { none: 'reported' },
+          NO_SUMMARY_TTL_MS,
+          at,
+        );
         return answer(input);
       }
       cache.set(windowKey, true, REFETCH_WINDOW_MS, at);

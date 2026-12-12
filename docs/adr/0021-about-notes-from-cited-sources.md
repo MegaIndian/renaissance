@@ -15,7 +15,8 @@ way round. The hub already talks to MusicBrainz under a one-a-second limiter and
 
 1. **The hub reads the sources, the model only rewords them.** `GET /about/:kind/:id` finds the
    album (release group) or artist in MusicBrainz, by the MusicBrainz id the file carries, else by
-   an exact-name search at score 90 or more; it reads the release group and up to 25 official
+   an exact-name search at score 90 or more that exactly one row passes (an album's credited artist
+   must match too; an album with no artist is not searched); it reads the release group and up to 25 official
    editions (labels, media) or the artist, then the linked Wikidata item and the Wikipedia intro.
    Nothing is read from memory, and the model sees only these texts.
 2. **The reader's language first.** A Gujarati reader gets the Gujarati page, else the Hindi one,
@@ -33,11 +34,11 @@ way round. The hub already talks to MusicBrainz under a one-a-second limiter and
    beside them, a dropped summary marked for a week so a refusal is not paid for on every visit,
    identical requests in flight shared. The summary call is billed to the person who opened it,
    against the same household cap and daily limit as the Ask bar.
-6. **Polite to the sources.** MusicBrainz through the hub's limiter in the `patient` lane (the
-   typing goes first); Wikidata and Wikipedia through a limiter of their own, one call every 250 ms,
+6. **Polite to the sources.** MusicBrainz through the hub's one-a-second limiter in the typing
+   lane (someone is waiting; Discover's background batch is not ahead of them); Wikidata and Wikipedia through a limiter of their own, one call every 250 ms,
    with the hub's User-Agent naming the app and a contact.
-7. **"Report a mistake" hides for good and reads again.** The summary's hash is kept a year; that
-   text is never shown again for the item and language. The sources are read again and a new
+7. **"Report a mistake" hides for good and reads again.** Only the summary shown can be reported;
+   its hash is kept a year and that text is never shown again for the item and language. The sources are read again and a new
    summary written, at most once per item every ten minutes.
 8. **The Ask bar's `explain` points at the same note.** The answer carries `result.about` (`kind`,
    `id`) for an album, an artist or a catalogue song's album; the app fetches `/about` for the card.

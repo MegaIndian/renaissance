@@ -28,7 +28,7 @@ import type { Stores } from '../db/index.js';
 import type { JellyfinLibrary } from '../jellyfin/library.js';
 import type { Logger } from '../log.js';
 import type { RequestService } from '../requests/service.js';
-import { COMMAND, COMMAND_END, hasGujarati, normalize } from '../text.js';
+import { COMMAND, COMMAND_END, EXPLAIN, hasGujarati, normalize } from '../text.js';
 import type { BudgetMeter } from './budget.js';
 import { NotRecordedError } from './recorded.js';
 import { SYSTEM_PROMPT, userMessage } from './prompt.js';
@@ -92,8 +92,12 @@ export function stripCommand(text: string): string {
     .trim();
 }
 
-/** "play X" / "X vagad" with X exactly a library track title: no model needed. */
+/**
+ * "play X" / "X vagad" with X exactly a library track title: no model needed. "tell me about X"
+ * asks about X, so it goes to the model (and its `explain`), never straight to play.
+ */
 export function exactTrack(text: string, instant: InstantResults) {
+  if (EXPLAIN.test(normalize(text))) return undefined;
   const stripped = stripCommand(text);
   return instant.tracks.find((t) => normalize(t.title) === stripped);
 }

@@ -149,7 +149,11 @@ export function citationProblems(
       problems.push({ index, problem: 'no_source' });
       return;
     }
-    const unknown = s.sources.find((id) => sourceTexts[id] === undefined);
+    const known = (id: string) =>
+      (AboutSourceId.options as readonly string[]).includes(id) &&
+      Object.hasOwn(sourceTexts, id) &&
+      typeof sourceTexts[id] === 'string';
+    const unknown = s.sources.find((id) => !known(id));
     if (unknown !== undefined) {
       problems.push({ index, problem: 'unknown_source', source: unknown });
       return;

@@ -71,11 +71,14 @@ export function firstEdition(
   const tracks = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
   const rare = (e: MbReleaseEdition) =>
     (e.media ?? []).some((m) => /reel|cassette|cartridge/i.test(m.format ?? ''));
-  const rank = (e: MbReleaseEdition): [number, number, string, number] => [
+  // The first release date's own edition, then a common format, then the earliest year, then the
+  // most precise date within that year ("1959-08-17" before a bare "1959"), then the date itself.
+  const rank = (e: MbReleaseEdition): [number, number, string, number, string] => [
     firstDate && e.date === firstDate ? 0 : 1,
     rare(e) ? 1 : 0,
-    e.date ?? '9999',
+    (e.date ?? '9999').slice(0, 4),
     -(e.date ?? '').length,
+    e.date ?? '9999',
   ];
   const sorted = [...editions].sort((a, b) => {
     const x = rank(a);

@@ -314,6 +314,10 @@ describe('POST /ask with recorded answers', () => {
       tool: 'explain',
       result: { about: { kind: 'artist', id: 'jf-kevin' } },
     });
+    // "tell me about <a library title>" asks; it never plays the song on its own.
+    const asked = (await ask('tell me about monkeys spinning monkeys')).body;
+    expect(asked.reason).not.toBe('deterministic');
+    expect(asked.actions.some((a) => a.tool === 'play')).toBe(false);
     const search = (await ask('find kevin')).body.actions[0];
     expect(search).toMatchObject({ tool: 'search_library', ranBy: 'hub', undoable: false });
     // The model's own library search runs with the caller's token.

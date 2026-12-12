@@ -18,9 +18,11 @@ import {
   firstSentence,
 } from '../src/about/recorded.js';
 import { albumFacts, artistFacts, excerptOf, firstEdition, linksOf } from '../src/about/sources.js';
+import { aboutService } from '../src/about/service.js';
 import { checkSummary, summaryHash, summaryMessage } from '../src/about/summary.js';
 import type { SummaryInput } from '../src/about/summary.js';
 import { qidFrom, wikimediaClient, wikipediaPageFrom } from '../src/about/wikimedia.js';
+import { createBudget } from '../src/ask/budget.js';
 import type { ModelClient } from '../src/ask/engine.js';
 import { aboutTarget } from '../src/ask/engine.js';
 import { staticAuthenticator } from '../src/auth/authenticator.js';
@@ -621,6 +623,165 @@ describe('POST /about/.../report', () => {
   it('wants a well-formed hash', async () => {
     const { report } = await build();
     expect((await report(`${ALBUM}/report/nothex?language=en`)).status).toBe(400);
+  });
+});
+
+describe('review fixes', () => {
+  it('refuses a name two MusicBrainz rows share, and an album whose artist does not match', async () => {
+    const twin = { id: '11111111-1111-4111-8111-111111111111', name: 'A. R. Rahman', score: 100 };
+    const ambiguous = fakeFetch({
+      '/ws/2/artist?': () => ({
+        artists: [{ id: RAHMAN, name: 'A. R. Rahman', score: 100 }, twin],
+      }),
+      '/ws/2/release-group?': () => ({
+        'release-groups': [
+          {
+            ...group,
+            score: 100,
+            'artist-credit': [{ name: 'Someone Else', artist: { id: 'x', name: 'Someone Else' } }],
+          },
+        ],
+      }),
+    });
+    const stores = memoryStores();
+    const about = aboutService({
+      musicBrainz: musicBrainzClient({
+        version: 't',
+        contact: undefined,
+        fetch: ambiguous.fetch,
+        limiter: createRateLimiter(0),
+      }),
+      wikimedia: wikimediaClient({
+        userAgent: 'u',
+        fetch: ambiguous.fetch,
+        limiter: createRateLimiter(0),
+      }),
+      library: {
+        item: async (_t: string, id: string) =>
+          id === 'artist'
+            ? { Id: id, Name: 'A. R. Rahman', Type: 'MusicArtist' }
+            : id === 'no-artist'
+              ? { Id: id, Name: 'Kind of Blue', Type: 'MusicAlbum' }
+              : { Id: id, Name: 'Kind of Blue', Type: 'MusicAlbum', AlbumArtist: 'Miles Davis' },
+      },
+      cache: stores.cache,
+      budget: createBudget({ usage: stores.usage, capUsd: 0, model: 'm' }),
+      client: undefined,
+      model: 'm',
+      log: { info() {}, warn() {}, error() {} },
+    });
+    const input = { profile: sahil, token: 't', language: 'en' as const };
+    expect((await about.get({ ...input, kind: 'artist', id: 'artist' })).reason).toBe('not_found');
+    expect((await about.get({ ...input, kind: 'album', id: 'album' })).reason).toBe('not_found');
+    const searched = ambiguous.calls.length;
+    expect((await about.get({ ...input, kind: 'album', id: 'no-artist' })).reason).toBe(
+      'not_found',
+    );
+    // An album with no artist is not searched by its title alone.
+    expect(ambiguous.calls.length).toBe(searched);
+  });
+
+  it('says the server is unreachable when Jellyfin fails, not MusicBrainz', async () => {
+    const failing = await buildApp({
+      config: loadConfig({
+        RENAISSANCE_HUB_DB: ':memory:',
+        JELLYFIN_URL: 'http://jf.test',
+        RENAISSANCE_HUB_RATE_LIMIT: '0',
+      }),
+      stores: memoryStores(),
+      authenticator,
+      library: {
+        ...fakeLibrary().library,
+        item: async () => {
+          throw new Error('jellyfin timed out');
+        },
+      } as ReturnType<typeof fakeLibrary>['library'],
+      catalogue: fakeCatalogue(),
+      startRunner: false,
+      discoverPrefetch: false,
+      tagTickMs: 0,
+    });
+    apps.push(failing);
+    const res = await failing.inject({
+      method: 'GET',
+      url: '/about/album/jf-kob',
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'jellyfin_unreachable' });
+  });
+
+  it('ignores a report for a summary that is not the one shown', async () => {
+    const { get, report, net } = await build({ recorded: true });
+    const first = (await get(`${ALBUM}?language=en`)).body;
+    const before = net.calls.length;
+    const after = (await report(`${ALBUM}/report/ffffffffffffffff?language=en`)).body;
+    expect(net.calls.length).toBe(before);
+    expect(after.summary?.hash).toBe(first.summary?.hash);
+  });
+
+  it('keeps the description and the next language when one Wikipedia call fails', async () => {
+    const net = fakeFetch({
+      'ids=Q108560': () => read('wikidata-ar-rahman.json'),
+      'gu.wikipedia.test': () => ({ __status: 503, body: {} }),
+      'hi.wikipedia.test': () => ({ __status: 503, body: {} }),
+      'en.wikipedia.test': () => ({
+        query: {
+          pages: [
+            {
+              title: 'A. R. Rahman',
+              extract: 'A. R. Rahman is an Indian composer. More.',
+              fullurl: 'https://en.wikipedia.org/wiki/A._R._Rahman',
+            },
+          ],
+        },
+      }),
+      [`/ws/2/artist/${RAHMAN}`]: () => rahman,
+    });
+    const stores = memoryStores();
+    const about = aboutService({
+      musicBrainz: musicBrainzClient({
+        version: 't',
+        contact: undefined,
+        fetch: net.fetch,
+        limiter: createRateLimiter(0),
+        sleep: () => Promise.resolve(),
+      }),
+      wikimedia: wikimediaClient({
+        userAgent: 'u',
+        fetch: net.fetch,
+        limiter: createRateLimiter(0),
+        wikidataUrl: 'https://wikidata.test',
+        wikipediaUrl: (l) => `https://${l}.wikipedia.test`,
+      }),
+      library: { item: async () => undefined },
+      cache: stores.cache,
+      budget: createBudget({ usage: stores.usage, capUsd: 0, model: 'm' }),
+      client: undefined,
+      model: 'm',
+      log: { info() {}, warn() {}, error() {} },
+    });
+    const answer = await about.get({
+      profile: mom,
+      token: 't',
+      kind: 'artist',
+      id: `mb:artist:${RAHMAN}`,
+      language: 'gu',
+    });
+    expect(answer.excerpt?.language).toBe('en');
+    expect(answer.facts.description).toContain('1967');
+  });
+
+  it('does not take an inherited key for a source', () => {
+    expect(
+      citationProblems([{ text: 'x', sources: ['constructor'] }], { musicbrainz: 'm' }),
+    ).toEqual([{ index: 0, problem: 'unknown_source', source: 'constructor' }]);
+  });
+
+  it('prefers the most precise date within the earliest year', () => {
+    const vague = { ...releases.releases[0]!, id: 'vague', date: '1959' };
+    const exact = { ...releases.releases[0]!, id: 'exact', date: '1959-08-17' };
+    expect(firstEdition([vague, exact], '1959-08').edition?.id).toBe('exact');
   });
 });
 

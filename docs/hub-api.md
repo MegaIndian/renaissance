@@ -450,13 +450,16 @@ caller's rules; `DELETE /rules/:id` removes one of the caller's own (`404` for a
 artist (`artist`); shapes in `packages/core/src/about.ts`, the app's client is `createAboutClient`
 from `@renaissance/core/about`. `id` is a library id (read with the caller's token: `404` for an item
 they cannot see or of the other kind) or a catalogue id `mb:release-group:<id>` / `mb:artist:<id>`.
-`language` defaults to the profile's. It shares the Ask bar's per-person rate limit and budget.
+`language` defaults to the profile's. It has its own per-person rate limit at the Ask bar's rate
+(`RENAISSANCE_ASK_RATE_LIMIT`) and shares the Ask bar's budget. Jellyfin not answering is
+`503 { error: "jellyfin_unreachable" }`.
 
 The hub finds the item in MusicBrainz (the file's MusicBrainz id, else an exact-name search at score
-90 or more), reads the release group (genres, tags, links) and up to 25 official editions (labels,
+90 or more that exactly one row passes, an album's credited artist included; no match or two is
+`not_found` with the library's own facts), reads the release group (genres, tags, links) and up to 25 official editions (labels,
 media), or the artist, then the linked Wikidata item and the Wikipedia intro in the first of
 Gujarati, Hindi, English that has a page (English only for English readers). Everything goes
-through the MusicBrainz limiter (one call a second, `patient`) and a Wikimedia limiter of its own
+through the MusicBrainz limiter (one call a second, in the typing lane) and a Wikimedia limiter of its own
 (one call every 250 ms), with the hub's User-Agent. Sources are cached 30 days per item and language
 (a day when Wikimedia failed); MusicBrainz down answers `503 { error: "busy" }` and caches nothing.
 

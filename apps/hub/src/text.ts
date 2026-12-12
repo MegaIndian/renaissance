@@ -85,6 +85,8 @@ export function contentTokens(text: string): string[] {
 /** Verbs and phrasings that make the words a request rather than a title. */
 export const COMMAND =
   /^(play|put on|start|queue|get me|get|give me|find me|find|tell me about|i want|i would like|can you|could you|please)\b/;
+/** Words that ask about something rather than for it: never the exact-title play path. */
+export const EXPLAIN = /^(tell me about|who is|who are|what is)\b/;
 /** `\b` knows ASCII letters only, so the Gujarati verbs are bounded by a space or the start. */
 export const COMMAND_END =
   /(?:^|\s)(vagad|vagado|chalu kar|chalavo|lavo|lavi aapo|aapo|વગાડ|વગાડો|ચાલુ કર|ચલાવો|લાવો|લાવ|આપો|આપ)$/u;

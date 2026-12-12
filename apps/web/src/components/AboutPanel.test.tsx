@@ -174,6 +174,28 @@ describe('AboutPanel (F81)', () => {
     expect(await screen.findByText('Columbia')).toBeInTheDocument();
   });
 
+  it('says when there were too many lookups, and retries with a hub that arrived late', async () => {
+    setLanguage('en');
+    aboutClientSource.make = () => null;
+    renderWithI18n(<AboutPanel kind="album" id="jf-kob" name="Kind of Blue" />);
+    expect(
+      await screen.findByText("Couldn't reach MusicBrainz. Try again in a minute"),
+    ).toBeInTheDocument();
+    let calls = 0;
+    fakeAbout(async () => {
+      calls += 1;
+      if (calls === 1) throw new HubClientError(429, 'rate_limited');
+      return facts;
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByText('Too many lookups this minute. Try again in a minute'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Columbia')).toBeInTheDocument();
+  });
+
   it('reads Gujarati, with the page language named', async () => {
     setLanguage('gu');
     const client = fakeAbout(async () => ({

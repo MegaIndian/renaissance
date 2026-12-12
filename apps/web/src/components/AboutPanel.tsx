@@ -4,8 +4,9 @@
  * then every source as a link. "Report a mistake" hides a bad summary for good and asks the hub to
  * read the sources again. Shown on the album and artist pages and in the Ask bar's explain card.
  */
+import { HubClientError } from '@renaissance/core';
 import type { AboutAnswer, AboutKind, AboutSourceId } from '@renaissance/core/about';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { aboutClientSource } from '../lib/about';
@@ -14,7 +15,7 @@ import { focusRing } from './focus';
 
 type State =
   | { kind: 'loading' }
-  | { kind: 'failed' }
+  | { kind: 'failed'; why?: string }
   | { kind: 'answer'; answer: AboutAnswer; report?: 'sending' | 'done' | 'failed' };
 
 const link = `rounded-sm underline hover:text-foreground ${focusRing}`;
@@ -34,7 +35,8 @@ export function AboutPanel({
   const { t, i18n } = useTranslation();
   const language: 'en' | 'gu' = i18n.language === 'gu' ? 'gu' : 'en';
   const [attempt, setAttempt] = useState(0);
-  const [client] = useState(() => aboutClientSource.make());
+  // Made again on every try: a hub or a session that arrived after the panel opened is used.
+  const client = useMemo(() => (attempt >= 0 ? aboutClientSource.make() : null), [attempt]);
   /** What the hub said, and for which item, language and attempt. */
   const key = `${kind}|${id}|${language}|${attempt}`;
   const [held, setHeld] = useState<State & { key: string }>({ key: '', kind: 'loading' });
@@ -46,7 +48,8 @@ export function AboutPanel({
     const controller = new AbortController();
     client.get(kind, id, language, controller.signal).then(
       (answer) => !controller.signal.aborted && setHeld({ key, kind: 'answer', answer }),
-      () => !controller.signal.aborted && setHeld({ key, kind: 'failed' }),
+      (error: unknown) =>
+        !controller.signal.aborted && setHeld({ key, kind: 'failed', why: failureKey(error) }),
     );
     return () => controller.abort();
   }, [client, kind, id, language, key]);
@@ -54,8 +57,9 @@ export function AboutPanel({
   async function report(answer: AboutAnswer, hash: string): Promise<void> {
     setState({ kind: 'answer', answer, report: 'sending' });
     try {
-      if (!client) throw new Error('signed out');
-      const next = await client.report(kind, id, language, hash);
+      const fresh = aboutClientSource.make();
+      if (!fresh) throw new Error('signed out');
+      const next = await fresh.report(kind, id, language, hash);
       setState({ kind: 'answer', answer: next, report: 'done' });
     } catch {
       setState({ kind: 'answer', answer, report: 'failed' });
@@ -76,7 +80,7 @@ export function AboutPanel({
       {state.kind === 'failed' ? (
         <div className="flex flex-wrap items-center gap-3">
           <p role="status" className="text-caption text-muted-foreground">
-            {t('about.failed')}
+            {t(state.why ?? 'about.failed')}
           </p>
           <Button onClick={() => setAttempt((n) => n + 1)}>{t('about.retry')}</Button>
         </div>
@@ -91,6 +95,15 @@ export function AboutPanel({
       ) : null}
     </section>
   );
+}
+
+/** The line for a failed read: too many this minute, the server, or MusicBrainz. */
+export function failureKey(error: unknown): string {
+  if (!(error instanceof HubClientError)) return 'about.failed';
+  if (error.status === 429) return 'about.tooMany';
+  if (error.code === 'jellyfin_unreachable' || error.status === 401 || error.status === 404)
+    return 'about.failedServer';
+  return 'about.failed';
 }
 
 function Note({
