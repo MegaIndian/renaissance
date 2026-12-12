@@ -10,7 +10,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./i18n": "./src/i18n/index.ts",
-    "./locales/*": "./src/i18n/locales/*.json"
+    "./locales/*": "./src/i18n/locales/*.json",
+    "./remote-sessions": "./src/remote-sessions.ts"
   },
   "scripts": {
     "lint": "eslint .",

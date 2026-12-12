@@ -1,0 +1,15 @@
+{
+  "remote": {
+    "playOn": "બીજા ડિવાઇસ પર વગાડો",
+    "none": "હમણાં કંટ્રોલ કરવા કોઈ Jellyfin એપ નથી",
+    "playingOn": "{{device}} પર વાગી રહ્યું છે",
+    "onDevice": "{{device}} પર",
+    "lost": "{{device}} જવાબ આપતું નથી",
+    "failed": "{{device}} સુધી પહોંચી શકાયું નહીં",
+    "playHere": "અહીં વગાડો",
+    "playingHere": "અહીં વાગી રહ્યું છે",
+    "stop": "{{device}} નું કંટ્રોલ બંધ કરો",
+    "stopped": "{{device}} નું કંટ્રોલ બંધ કર્યું",
+    "nothing": "કંઈ વાગતું નથી"
+  }
+}

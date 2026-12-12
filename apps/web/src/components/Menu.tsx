@@ -31,6 +31,7 @@ export function Menu({
   align = 'end',
   trigger,
   className = '',
+  placement = 'auto',
 }: {
   label: string;
   items: MenuItem[];
@@ -39,6 +40,8 @@ export function Menu({
   /** Replace the default icon button with custom trigger content. */
   trigger?: ReactNode;
   className?: string;
+  /** `above`: always open above the trigger (a menu in the bottom bar). */
+  placement?: 'auto' | 'above';
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -54,8 +57,10 @@ export function Menu({
   // effect re-renders synchronously, so the list is never painted below first.
   useLayoutEffect(() => {
     if (!open) return;
-    setAbove(flipsAbove(button.current, list.current, scroller?.current ?? null));
-  }, [open, scroller]);
+    setAbove(
+      placement === 'above' || flipsAbove(button.current, list.current, scroller?.current ?? null),
+    );
+  }, [open, scroller, placement]);
 
   useEffect(() => {
     if (!open) return;
@@ -69,7 +74,10 @@ export function Menu({
     // follows the row instead of keeping a stale place. It stays open: a list taller than the room
     // below is reached by scrolling, and closing it there would put its items out of reach.
     const place = (): void =>
-      setAbove(flipsAbove(button.current, list.current, scroller?.current ?? null));
+      setAbove(
+        placement === 'above' ||
+          flipsAbove(button.current, list.current, scroller?.current ?? null),
+      );
     const container = scroller?.current;
     container?.addEventListener('scroll', place, { passive: true });
     window.addEventListener('resize', place);
@@ -81,7 +89,7 @@ export function Menu({
       container?.removeEventListener('scroll', place);
       window.removeEventListener('resize', place);
     };
-  }, [open, scroller]);
+  }, [open, scroller, placement]);
 
   const enabled = items.filter((i) => !i.disabled);
 

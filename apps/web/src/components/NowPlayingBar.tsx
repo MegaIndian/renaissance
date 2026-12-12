@@ -1,8 +1,11 @@
+import { Suspense, lazy } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
 import type { CatalogueSong } from '@renaissance/core';
 
+import { withStrings } from '../lib/i18n';
 import { addRow, addsStore, requestsStore, rowStatus, rowStatusText } from '../lib/hub';
 import { titleOf } from '../lib/names';
 import { nextSample, previousSample, sampleStore, stopPreview, toggleSample } from '../lib/preview';
@@ -11,6 +14,7 @@ import { useStoreValue } from '../lib/useStore';
 import { useIsDesktop } from '../lib/media';
 import { useMode } from '../lib/mode';
 import { getPlayer } from '../lib/player';
+import { remoteModeStore } from '../lib/remote-mode';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from './Artwork';
 import { Button } from './Button';
@@ -19,6 +23,26 @@ import { FavoriteButton } from './FavoriteButton';
 import { Icon } from './Icon';
 import { Scrubber, TransportControls, VolumeControl } from './PlayerControls';
 import { focusRing } from './focus';
+
+/**
+ * Play on another Jellyfin app (F57, ADR 0030): the "Play on…" button and the bar that controls the
+ * other app, in their own chunk with the `remote` strings, fetched once the bar holds a song.
+ */
+const remoteChunk = withStrings(() => import('./remote/PlayOn'), ['remote', 'tracks']);
+/** A chunk that will not load (offline, a deploy since) leaves the button out, never the bar. */
+const Nothing = (): ReactNode => null;
+const PlayOnButton = lazy(() =>
+  remoteChunk().then(
+    (m) => ({ default: m.PlayOnButton }),
+    () => ({ default: Nothing }),
+  ),
+);
+const RemoteBar = lazy(() =>
+  remoteChunk().then(
+    (m) => ({ default: m.RemoteBar }),
+    () => ({ default: Nothing }),
+  ),
+);
 
 /**
  * Bottom player, on every screen (F24 bar form). Nothing queued: the Play button is muted, never a
@@ -39,6 +63,15 @@ export function NowPlayingBar() {
   const { status, error } = usePlayer();
   const location = useLocation();
   const sample = useStoreValue(sampleStore);
+  const remote = useStoreValue(remoteModeStore);
+  // Another Jellyfin app plays: the bar controls it, on every screen.
+  if (remote) {
+    return (
+      <Suspense fallback={null}>
+        <RemoteBar />
+      </Suspense>
+    );
+  }
   if (location.pathname === '/now-playing' && !desktop) return null;
   // A catalogue sample owns the bar while it is loaded: the player is paused meanwhile.
   if (sample.song) return <SampleBar sample={sample} song={sample.song} />;
@@ -101,6 +134,9 @@ export function NowPlayingBar() {
         <div className="flex shrink-0 flex-nowrap items-center gap-1">
           {desktop ? <FavoriteButton kind="track" item={track} /> : null}
           {desktop ? <VolumeControl from={wideFrom} /> : null}
+          <Suspense fallback={null}>
+            <PlayOnButton />
+          </Suspense>
           {desktop ? (
             <Link
               to="/queue"
