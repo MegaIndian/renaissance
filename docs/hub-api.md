@@ -444,6 +444,48 @@ one per tool plus a refusal, malformed input, an invented id, a tool outside the
 `remainingUsd`, `dailyCalls`, `off` and per-day `calls`, tokens and cost. `GET /rules` lists the
 caller's rules; `DELETE /rules/:id` removes one of the caller's own (`404` for anyone else's).
 
+## About (F81)
+
+`GET /about/:kind/:id?language=en|gu` answers "About this album" (`kind` `album`) or "About" an
+artist (`artist`); shapes in `packages/core/src/about.ts`, the app's client is `createAboutClient`
+from `@renaissance/core/about`. `id` is a library id (read with the caller's token: `404` for an item
+they cannot see or of the other kind) or a catalogue id `mb:release-group:<id>` / `mb:artist:<id>`.
+`language` defaults to the profile's. It has its own per-person rate limit at the Ask bar's rate
+(`RENAISSANCE_ASK_RATE_LIMIT`) and shares the Ask bar's budget. Jellyfin not answering is
+`503 { error: "jellyfin_unreachable" }`.
+
+The hub finds the item in MusicBrainz (the file's MusicBrainz id, else an exact-name search at score
+90 or more that exactly one row passes, an album's credited artist included; no match or two is
+`not_found` with the library's own facts), reads the release group (genres, tags, links) and up to 25 official editions (labels,
+media), or the artist, then the linked Wikidata item and the Wikipedia intro in the first of
+Gujarati, Hindi, English that has a page (English only for English readers). Everything goes
+through the MusicBrainz limiter (one call a second, in the typing lane) and a Wikimedia limiter of its own
+(one call every 250 ms), with the hub's User-Agent. Sources are cached 30 days per item and language
+(a day when Wikimedia failed); MusicBrainz down answers `503 { error: "busy" }` and caches nothing.
+
+The answer: `kind`, `id`, `facts` (`title`, `artist?`, `year?`, `endYear?`, `type?`, `labels`,
+`genres`, `area?`, `disambiguation?`, `tracks?`, `format?`, `editions?`, `description?`),
+`excerpt?` (`{ text, language, source: "wikipedia" }`, the intro cut at a sentence near 600
+characters), `summary?` (`{ sentences: [{ text, sources: ["musicbrainz" | "wikipedia" |
+"wikidata", ...] }], language, model, hash }`), `reason?` (`no_key`, `budget`, `daily_limit`,
+`no_text`, `uncited`, `reported`, `error`, `not_recorded`, `not_found`), `sources[]` (`{ id, title,
+url, language? }`) and `fetchedAt`. The summary is 3 to 5 sentences from one model call per item and
+language (the intent model, `write_about` forced, strict), kept only when every sentence cites a
+source it was given and every year in it is in a cited source (`citationProblems`); otherwise
+`reason: "uncited"` and no model call for a week. With no key, no budget or no Wikipedia page the
+facts and the excerpt stand alone.
+
+`POST /about/:kind/:id/report/:hash?language=` is "Report a mistake": the summary with that hash is
+never shown again for that item and language, the sources are fetched again and a new summary is
+written. One refetch per item and language in ten minutes; a second report in the window only hides.
+
+`RENAISSANCE_ABOUT_RECORDED=<dir>` replays recorded summaries (`apps/hub/fixtures/about`, format in
+its README) instead of the model; the facts and intros are still read live.
+
+```sh
+curl -s "http://localhost:8787/about/artist/<jellyfin artist id>?language=gu" -H "Authorization: Bearer $TOKEN"
+```
+
 ## `GET /events` (Server-Sent Events)
 
 Request status changes and "Ready" for the caller only. Events are
@@ -560,6 +602,7 @@ the TrueNAS layout). Nothing is read from a file except `.env` through Node's ow
 | `ANTHROPIC_API_KEY`                     |                              | Optional; the intent engine and the tie pick. Without it the Ask answer says the assistant is off     |
 | `ANTHROPIC_INTENT_MODEL`                | `claude-opus-5-5`            | The model the intent engine and the tie pick call                                                     |
 | `RENAISSANCE_ASK_RECORDED`              |                              | A folder of recorded answers (`apps/hub/fixtures/ask`) replayed instead of the model                  |
+| `RENAISSANCE_ABOUT_RECORDED`            |                              | A folder of recorded About summaries (`apps/hub/fixtures/about`) replayed instead of the model        |
 | `RENAISSANCE_ASK_BUDGET_USD_MONTH`      | `10`                         | The household's model spend a month in US dollars; 0 turns the model off                              |
 | `RENAISSANCE_ASK_DAILY_CALLS`           | `200`                        | Model calls one person may make a day (UTC); 0 no limit                                               |
 | `RENAISSANCE_ASK_RATE_LIMIT`            | `20`                         | Asks a minute per person; 0 off                                                                       |

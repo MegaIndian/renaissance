@@ -1,0 +1,56 @@
+{
+  "about": {
+    "region": "About {{name}}",
+    "loading": "Reading MusicBrainz and Wikipedia…",
+    "failed": "Couldn't reach MusicBrainz. Try again in a minute",
+    "tooMany": "Too many lookups this minute. Try again in a minute",
+    "failedServer": "The server could not be reached, or this isn't on it any more",
+    "retry": "Try again",
+    "facts": {
+      "released": "First released",
+      "active": "Active",
+      "activeFrom": "from {{year}}",
+      "activeSpan": "{{start}} to {{end}}",
+      "type": "Type",
+      "area": "From",
+      "label": "Label",
+      "genres": "Genres",
+      "tracklist": "Tracklist",
+      "tracks_one": "{{count, number}} track",
+      "tracks_other": "{{count, number}} tracks",
+      "editions_one": "{{count, number}} edition listed",
+      "editions_other": "{{count, number}} editions listed"
+    },
+    "summary": "Summary",
+    "written": "Written by the assistant from the sources below; each sentence names its source",
+    "cites": "Source: {{names}}",
+    "excerpt": "From Wikipedia ({{language}})",
+    "language": {
+      "en": "English",
+      "gu": "Gujarati",
+      "hi": "Hindi"
+    },
+    "sources": "Sources",
+    "source": {
+      "musicbrainz": "MusicBrainz",
+      "wikipedia": "Wikipedia",
+      "wikidata": "Wikidata"
+    },
+    "opensNew": "opens in a new tab",
+    "report": "Report a mistake",
+    "reporting": "Hiding it and reading the sources again…",
+    "reported": "Thanks. That summary is hidden and won't be shown again",
+    "reportFailed": "Couldn't send the report. Try again",
+    "reason": {
+      "no_key": "The assistant is off on this hub, so here are the facts and the Wikipedia intro",
+      "budget": "This month's assistant allowance is used up, so here are the facts and the Wikipedia intro",
+      "daily_limit": "You've used today's assistant answers, so here are the facts and the Wikipedia intro",
+      "no_text": "Wikipedia has no page for this, so there is no summary",
+      "uncited": "The summary had a sentence without a source, so it isn't shown",
+      "reported": "A summary was reported as wrong, so it isn't shown",
+      "error": "The summary didn't come through. The facts are below",
+      "not_recorded": "No recorded summary for this. The hub is replaying recorded answers only",
+      "not_found": "MusicBrainz doesn't list this one, so these are the library's own details"
+    }
+  }
+}

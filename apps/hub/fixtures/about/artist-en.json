@@ -1,0 +1,17 @@
+{
+  "subject": "artist:*",
+  "language": "en",
+  "note": "Any artist in English: the Wikipedia intro's first sentence, MusicBrainz's area and start year, the genres, the Wikidata description.",
+  "response": {
+    "sentences": [
+      { "text": "{{wikipedia.first}}", "sources": ["wikipedia"] },
+      {
+        "text": "MusicBrainz files {{facts.title}} under {{facts.area}}, active from {{facts.year}}.",
+        "sources": ["musicbrainz"]
+      },
+      { "text": "Their genres there are {{facts.genres}}.", "sources": ["musicbrainz"] },
+      { "text": "Wikidata describes them as: {{facts.description}}.", "sources": ["wikidata"] }
+    ],
+    "usage": { "input_tokens": 1700, "output_tokens": 210, "cache_read_input_tokens": 600 }
+  }
+}

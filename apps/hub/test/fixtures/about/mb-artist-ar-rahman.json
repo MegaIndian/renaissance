@@ -1,0 +1,118 @@
+{
+  "genres": [
+    {
+      "disambiguation": "",
+      "id": "6ed4e4d1-9a97-4e2c-b8df-083754f154f4",
+      "count": 5,
+      "name": "classical"
+    },
+    {
+      "disambiguation": "",
+      "count": 1,
+      "name": "filmi",
+      "id": "aa457e7c-614f-4396-b79a-cf94c7c970d2"
+    },
+    {
+      "disambiguation": "",
+      "count": 2,
+      "name": "world fusion",
+      "id": "7af339eb-e666-4aa6-a6ca-8444ca573fe0"
+    }
+  ],
+  "gender": "Male",
+  "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+  "end-area": null,
+  "relations": [
+    {
+      "attribute-ids": {},
+      "type": "official homepage",
+      "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+      "url": {
+        "id": "4324b054-e8d9-4a00-beb6-2ed339e4ee67",
+        "resource": "https://www.arrahman.com/"
+      },
+      "begin": null,
+      "ended": false,
+      "direction": "forward",
+      "end": null,
+      "target-type": "url",
+      "attributes": [],
+      "source-credit": "",
+      "attribute-values": {},
+      "target-credit": ""
+    },
+    {
+      "ended": false,
+      "target-type": "url",
+      "end": null,
+      "direction": "forward",
+      "attributes": [],
+      "source-credit": "",
+      "attribute-values": {},
+      "target-credit": "",
+      "type": "wikidata",
+      "attribute-ids": {},
+      "type-id": "689870a4-a1e4-4912-b17f-7b2664215698",
+      "begin": null,
+      "url": {
+        "id": "0c52ef8b-3711-45e3-881f-3a93810fd82b",
+        "resource": "https://www.wikidata.org/wiki/Q108560"
+      }
+    }
+  ],
+  "sort-name": "Rahman, A. R.",
+  "name": "A. R. Rahman",
+  "gender-id": "36d3d30a-839d-3eda-8cb3-29be4384e4a9",
+  "type": "Person",
+  "area": {
+    "type-id": null,
+    "sort-name": "India",
+    "iso-3166-1-codes": ["IN"],
+    "name": "India",
+    "id": "d31a9a15-537f-3669-ad53-25753ddd2772",
+    "type": null,
+    "disambiguation": ""
+  },
+  "begin-area": {
+    "name": "Chennai",
+    "type-id": null,
+    "id": "a03385a0-da43-41f9-bbfc-741b949c2e0c",
+    "type": null,
+    "sort-name": "Chennai",
+    "disambiguation": ""
+  },
+  "life-span": {
+    "ended": false,
+    "begin": "1967-01-06",
+    "end": null
+  },
+  "country": "IN",
+  "tags": [
+    {
+      "name": "academy award winner",
+      "count": 1
+    },
+    {
+      "count": 5,
+      "name": "classical"
+    },
+    {
+      "count": 4,
+      "name": "film score"
+    },
+    {
+      "count": 1,
+      "name": "filmi"
+    },
+    {
+      "count": 4,
+      "name": "indian"
+    },
+    {
+      "count": 4,
+      "name": "soundtrack"
+    }
+  ],
+  "id": "e0bba708-bdd3-478d-84ea-c706413bedab",
+  "disambiguation": ""
+}

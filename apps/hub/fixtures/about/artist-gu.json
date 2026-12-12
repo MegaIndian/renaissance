@@ -1,0 +1,17 @@
+{
+  "subject": "artist:*",
+  "language": "gu",
+  "note": "Any artist in Gujarati, from the same fields as artist-en.json.",
+  "response": {
+    "sentences": [
+      { "text": "{{wikipedia.first}}", "sources": ["wikipedia"] },
+      {
+        "text": "MusicBrainz મુજબ {{facts.title}} {{facts.area}} ના છે અને {{facts.year}} થી સક્રિય છે.",
+        "sources": ["musicbrainz"]
+      },
+      { "text": "તેમની શૈલીઓ: {{facts.genres}}.", "sources": ["musicbrainz"] },
+      { "text": "Wikidata નું વર્ણન: {{facts.description}}.", "sources": ["wikidata"] }
+    ],
+    "usage": { "input_tokens": 1800, "output_tokens": 320, "cache_read_input_tokens": 600 }
+  }
+}

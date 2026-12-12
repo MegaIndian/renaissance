@@ -28,7 +28,7 @@ import type { Stores } from '../db/index.js';
 import type { JellyfinLibrary } from '../jellyfin/library.js';
 import type { Logger } from '../log.js';
 import type { RequestService } from '../requests/service.js';
-import { COMMAND, COMMAND_END, hasGujarati, normalize } from '../text.js';
+import { COMMAND, COMMAND_END, EXPLAIN, hasGujarati, normalize } from '../text.js';
 import type { BudgetMeter } from './budget.js';
 import { NotRecordedError } from './recorded.js';
 import { SYSTEM_PROMPT, userMessage } from './prompt.js';
@@ -92,8 +92,12 @@ export function stripCommand(text: string): string {
     .trim();
 }
 
-/** "play X" / "X vagad" with X exactly a library track title: no model needed. */
+/**
+ * "play X" / "X vagad" with X exactly a library track title: no model needed. "tell me about X"
+ * asks about X, so it goes to the model (and its `explain`), never straight to play.
+ */
 export function exactTrack(text: string, instant: InstantResults) {
+  if (EXPLAIN.test(normalize(text))) return undefined;
   const stripped = stripCommand(text);
   return instant.tracks.find((t) => normalize(t.title) === stripped);
 }
@@ -392,11 +396,14 @@ export function createEngine(deps: EngineDeps) {
         const { subjectId } = grounded.input as ToolInput<'explain'>;
         const subject = describe(ctx, subjectId);
         const source = sourceUrl(subjectId);
+        // The card shows the same About note as the album and artist pages (F81); it is fetched
+        // by the app from `/about`, so this answer stays one model call.
+        const about = aboutTarget(ctx, subjectId);
         return {
           tool,
           input: grounded.input,
           ranBy: 'hub',
-          result: { subject, source },
+          result: { subject, source, ...(about ? { about } : {}) },
           undoable: false,
           summary: t(language, 'answer.hub.summary.explain', { title: subject?.title ?? '' }),
         };
@@ -690,6 +697,25 @@ export function createEngine(deps: EngineDeps) {
 export type Engine = ReturnType<typeof createEngine>;
 
 class TooManyRules extends Error {}
+
+/**
+ * What "About" (F81) can say for an explain subject: a library album or artist, a catalogue album
+ * or artist, or a catalogue song's album. A library song has none (its album id is not in the
+ * context).
+ */
+export function aboutTarget(
+  ctx: GroundingContext,
+  id: string,
+): { kind: 'album' | 'artist'; id: string } | undefined {
+  if (ctx.instant.albums.some((a) => a.id === id)) return { kind: 'album', id };
+  if (ctx.instant.artists.some((a) => a.id === id)) return { kind: 'artist', id };
+  if (/^mb:release-group:[0-9a-f-]{36}$/.test(id)) return { kind: 'album', id };
+  if (/^mb:artist:[0-9a-f-]{36}$/.test(id)) return { kind: 'artist', id };
+  const song = ctx.catalogue?.songs.find((s) => s.id === id);
+  if (song?.releaseGroupId && /^[0-9a-f-]{36}$/.test(song.releaseGroupId))
+    return { kind: 'album', id: `mb:release-group:${song.releaseGroupId}` };
+  return undefined;
+}
 
 /** Where a catalogue id comes from, for the explain card's link; library ids have none. */
 export function sourceUrl(id: string): string | undefined {

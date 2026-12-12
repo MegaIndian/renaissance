@@ -9,6 +9,7 @@ import { titleOf } from '../lib/names';
 import { isNotFound, useAlbum, useAlbumTracks } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
+import { AboutSection } from '../components/AboutSection';
 import { Artwork, colorIndex } from '../components/Artwork';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
@@ -135,6 +136,7 @@ export function AlbumPage() {
           </div>
         </div>
       </header>
+      <AboutSection kind="album" id={album.id} name={title} label={t('album.about')} />
       {tracks.length === 0 ? (
         <EmptyState title={t('library.nothingHere')} quiet />
       ) : (

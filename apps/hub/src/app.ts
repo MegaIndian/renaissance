@@ -48,6 +48,13 @@ import { createEngine } from './ask/engine.js';
 import type { Engine, ModelClient } from './ask/engine.js';
 import { loadFixtures, recordedClient, RECORDED_MODEL } from './ask/recorded.js';
 import { askRoutes } from './routes/ask.js';
+import { aboutService } from './about/service.js';
+import type { AboutService } from './about/service.js';
+import { loadAboutFixtures, recordedAboutClient } from './about/recorded.js';
+import { wikimediaClient } from './about/wikimedia.js';
+import type { WikimediaClient } from './about/wikimedia.js';
+import { aboutRoutes } from './routes/about.js';
+import { userAgent } from './catalogue/musicbrainz.js';
 import { budgetRoutes } from './routes/budget.js';
 import { ruleRoutes } from './routes/rules.js';
 import { catalogueRoutes } from './routes/catalogue.js';
@@ -92,6 +99,12 @@ export interface BuildOptions {
   fetch?: Fetch;
   /** The intent model's client (tests); default: the recorded answers, else the SDK with the key. */
   model?: ModelClient;
+  /** The About summaries' client (tests); default: the recorded summaries, else the SDK with the key. */
+  aboutModel?: ModelClient;
+  /** Wikidata and Wikipedia for About (tests). */
+  wikimedia?: WikimediaClient;
+  /** About (F81) as a whole (tests). */
+  about?: AboutService;
   /** Milliseconds between SSE keepalives; tests shorten it. */
   pingMs?: number;
   /** Milliseconds between Lidarr album polls. */
@@ -361,6 +374,34 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     log,
   });
   await askRoutes(app, { authenticator, engine, perMinute: config.ask.perMinute });
+  // About (F81, ADR 0021): MusicBrainz and Wikipedia read by the hub, summarised with sources by
+  // the intent model (or the recorded summaries), on the same budget as the Ask bar.
+  const aboutClient: ModelClient | undefined =
+    options.aboutModel ??
+    (config.ask.aboutRecordedDir
+      ? recordedAboutClient(
+          loadAboutFixtures(config.ask.aboutRecordedDir, (file, why) =>
+            log.warn({ kind: 'about', file, why }, 'recorded summary skipped'),
+          ),
+        )
+      : config.anthropic.apiKey
+        ? (new Anthropic({ apiKey: config.anthropic.apiKey, maxRetries: 1 }) as ModelClient)
+        : undefined);
+  const about =
+    options.about ??
+    aboutService({
+      musicBrainz,
+      wikimedia:
+        options.wikimedia ??
+        wikimediaClient({ userAgent: userAgent(version, config.contact), fetch: doFetch }),
+      library,
+      cache: stores.cache,
+      budget,
+      client: aboutClient,
+      model: config.ask.aboutRecordedDir ? RECORDED_MODEL : config.anthropic.intentModel,
+      log,
+    });
+  await aboutRoutes(app, { authenticator, about, perMinute: config.ask.perMinute });
   await budgetRoutes(app, { authenticator, budget });
   await ruleRoutes(app, { authenticator, stores });
 

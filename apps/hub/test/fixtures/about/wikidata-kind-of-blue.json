@@ -1,0 +1,22 @@
+{
+  "entities": {
+    "Q283221": {
+      "type": "item",
+      "id": "Q283221",
+      "descriptions": {
+        "en": {
+          "language": "en",
+          "value": "1959 studio album by Miles Davis"
+        }
+      },
+      "sitelinks": {
+        "enwiki": {
+          "site": "enwiki",
+          "title": "Kind of Blue",
+          "badges": ["Q17437798"]
+        }
+      }
+    }
+  },
+  "success": 1
+}

@@ -47,7 +47,7 @@ type Hit =
   | { kind: 'all'; term: string };
 
 /** The answer's code and strings (F75), fetched once the hub is on and something is typed. */
-const loadAsk = withStrings(() => import('./AskAnswer'), ['answer', 'playlist', 'tracks']);
+const loadAsk = withStrings(() => import('./AskAnswer'), ['answer', 'about', 'playlist', 'tracks']);
 type AskModule = Awaited<ReturnType<typeof loadAsk>>;
 
 const isCatalogue = (hit: Hit): hit is Extract<Hit, { kind: 'song' | 'catalogueAlbum' }> =>

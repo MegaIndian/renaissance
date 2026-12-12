@@ -1,0 +1,36 @@
+{
+  "entities": {
+    "Q108560": {
+      "type": "item",
+      "id": "Q108560",
+      "descriptions": {
+        "en": {
+          "language": "en",
+          "value": "Indian composer and musician"
+        },
+        "hi": {
+          "language": "hi",
+          "value": "भारतीय संगीतकार (जन्म: 1967)"
+        }
+      },
+      "sitelinks": {
+        "enwiki": {
+          "site": "enwiki",
+          "title": "A. R. Rahman",
+          "badges": []
+        },
+        "guwiki": {
+          "site": "guwiki",
+          "title": "એ. આર. રહેમાન",
+          "badges": []
+        },
+        "hiwiki": {
+          "site": "hiwiki",
+          "title": "ए॰ आर॰ रहमान",
+          "badges": []
+        }
+      }
+    }
+  },
+  "success": 1
+}

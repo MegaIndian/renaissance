@@ -37,6 +37,7 @@ in place of `response` replays a failed call. `usage` is billed against the budg
 | `get me fireman by lil wayne`        | `request` from the first catalogue song, with Undo |
 | `no live versions please`            | `set_rule`, with Undo                              |
 | `find monkeys`                       | `explain`                                          |
+| `tell me about kevin`                | `explain` on an artist, with its About note (F81)  |
 | `find kevin`                         | `search_library` with other words                  |
 | `albums by lil wayne`                | `lookup_catalogue`                                 |
 | `write me a poem about my neighbour` | a refusal                                          |

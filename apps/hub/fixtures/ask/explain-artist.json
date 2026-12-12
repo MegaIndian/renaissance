@@ -1,0 +1,12 @@
+{
+  "utterance": "tell me about kevin",
+  "note": "explain on a library artist: the card shows the same About note as the artist page (F81).",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      { "type": "text", "text": "Here is what the sources say about this artist." },
+      { "type": "tool_use", "name": "explain", "input": { "subjectId": "$library.artists.0.id" } }
+    ],
+    "usage": { "input_tokens": 320, "output_tokens": 60, "cache_read_input_tokens": 1650 }
+  }
+}

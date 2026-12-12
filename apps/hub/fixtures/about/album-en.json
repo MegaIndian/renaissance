@@ -1,0 +1,17 @@
+{
+  "subject": "album:*",
+  "language": "en",
+  "note": "Any album in English: the credit and year from MusicBrainz, the first sentence of the Wikipedia intro, the genres. A sentence whose field is missing is left out.",
+  "response": {
+    "sentences": [
+      { "text": "{{facts.title}} is an album by {{facts.artist}}.", "sources": ["musicbrainz"] },
+      {
+        "text": "MusicBrainz dates its first release to {{facts.year}}.",
+        "sources": ["musicbrainz"]
+      },
+      { "text": "{{wikipedia.first}}", "sources": ["wikipedia"] },
+      { "text": "Its genres there are {{facts.genres}}.", "sources": ["musicbrainz"] }
+    ],
+    "usage": { "input_tokens": 1800, "output_tokens": 220, "cache_read_input_tokens": 600 }
+  }
+}

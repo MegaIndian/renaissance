@@ -14,6 +14,7 @@ import {
 } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { useMode } from '../lib/mode';
+import { AboutSection } from '../components/AboutSection';
 import { Artwork, colorIndex } from '../components/Artwork';
 import { Button } from '../components/Button';
 import { AlbumCard, ArtistCard } from '../components/Cards';
@@ -125,6 +126,7 @@ export function ArtistPage() {
           ) : null}
         </section>
       ) : null}
+      <AboutSection kind="artist" id={artist.id} name={name} label={t('artist.about')} />
       {albums.length ? (
         <Row
           title={t('artist.albums')}
