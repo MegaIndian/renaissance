@@ -12,6 +12,7 @@ import { networkFor } from '../lib/network';
 import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
+import { shortcutsOpenStore } from '../lib/shortcuts';
 import { Button } from '../components/Button';
 import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -22,7 +23,8 @@ declare const __APP_VERSION__: string;
 
 /**
  * Settings (F67 shape, F84 switch, F27 quality, F5 token note): mode, appearance, language, playback
- * quality per network, album-aware shuffle, account and sign-out, library refresh, about.
+ * quality per network, album-aware shuffle, the keyboard shortcuts (F68), account and sign-out,
+ * library refresh, about.
  */
 export function Settings() {
   const { t, i18n } = useTranslation();
@@ -173,6 +175,15 @@ export function Settings() {
             </span>
           </span>
         </label>
+      </Section>
+
+      <Section title={t('settings.shortcuts')}>
+        <p className="text-caption text-muted-foreground">{t('settings.shortcutsHelp')}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button tone="secondary" onClick={() => shortcutsOpenStore.set(true)}>
+            {t('settings.shortcuts')}
+          </Button>
+        </div>
       </Section>
 
       <Section title={t('settings.account')}>

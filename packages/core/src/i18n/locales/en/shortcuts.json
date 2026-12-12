@@ -1,0 +1,17 @@
+{
+  "shortcuts": {
+    "title": "Keyboard shortcuts",
+    "intro": "They work anywhere except while typing in a box or with a dialog open.",
+    "keySpace": "Space",
+    "keyShift": "Shift",
+    "playPause": "Play or pause",
+    "seek": "Back or forward 10 seconds",
+    "volume": "Volume up or down",
+    "next": "Next song",
+    "previous": "Previous song",
+    "mute": "Mute or unmute",
+    "search": "Go to the search box",
+    "lists": "Move between songs in a list",
+    "help": "Show this list"
+  }
+}

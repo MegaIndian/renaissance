@@ -2,10 +2,14 @@ import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { focusableIn, trapTab } from '../lib/focus';
 import { Icon } from './Icon';
 import { focusRing } from './focus';
 
-/** A small modal card: labelled, Escape and the close button dismiss it, focus moves in and back out. */
+/**
+ * A small modal card: labelled, Escape and the close button dismiss it, Tab stays inside it, focus
+ * moves in and back to what opened it.
+ */
 export function Dialog({
   title,
   description,
@@ -22,32 +26,24 @@ export function Dialog({
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    const first = card.current?.querySelector<HTMLElement>(
-      'input, button:not([aria-label="' + t('actions.close') + '"]), [tabindex]',
-    );
-    (first ?? card.current)?.focus();
+    const box = card.current;
+    // The first field or action, not the close button; the card itself when there is none.
+    const first = box
+      ? focusableIn(box).find((el) => el.getAttribute('aria-label') !== t('actions.close'))
+      : undefined;
+    (first ?? box)?.focus();
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
-      if (event.key === 'Tab' && card.current) {
-        const focusable = [
-          ...card.current.querySelectorAll<HTMLElement>('input, button, [tabindex]'),
-        ].filter((el) => !el.hasAttribute('disabled'));
-        const firstEl = focusable[0];
-        const lastEl = focusable[focusable.length - 1];
-        if (!firstEl || !lastEl) return;
-        if (event.shiftKey && document.activeElement === firstEl) {
-          event.preventDefault();
-          lastEl.focus();
-        } else if (!event.shiftKey && document.activeElement === lastEl) {
-          event.preventDefault();
-          firstEl.focus();
-        }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
       }
+      if (box) trapTab(box, event);
     };
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
-      previous?.focus();
+      // Back to what opened it, if that is still on the page.
+      if (previous?.isConnected) previous.focus();
     };
   }, [onClose, t]);
   return (

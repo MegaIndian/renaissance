@@ -76,10 +76,13 @@ export function localFor(row: CatalogueRow, index: LibraryIndex): Track | Album 
 export function AskBar({
   autoFocus = false,
   compact = false,
+  listBelow = !compact,
 }: {
   autoFocus?: boolean;
   /** Phone: no hint line until there is something to say. */
   compact?: boolean;
+  /** Results open under the box (top of the screen) or above it (the phone's bottom box). */
+  listBelow?: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -349,7 +352,7 @@ export function AskBar({
           role="listbox"
           aria-label={value.trim() ? t('ask.results') : t('ask.recent')}
           // On a phone the box sits at the bottom of the screen: the list opens upward.
-          className={`absolute left-0 right-0 z-20 flex max-h-96 flex-col overflow-y-auto rounded-md border border-border bg-card p-1 shadow-low ${compact ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+          className={`absolute left-0 right-0 z-20 flex max-h-96 flex-col overflow-y-auto rounded-md border border-border bg-card p-1 shadow-low ${listBelow ? 'top-full mt-1' : 'bottom-full mb-1'}`}
         >
           {!value.trim() ? (
             <div className="flex items-center justify-between px-2 py-1 text-caption text-muted-foreground">

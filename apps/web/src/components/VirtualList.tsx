@@ -1,7 +1,9 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 
+import { controlsIn, rovingTarget } from '../lib/focus';
+import { isTypingTarget } from '../lib/shortcuts';
 import { useScrollContainer } from './ScrollContainer';
 
 const FALLBACK_RECT = { width: 1024, height: 1200 };
@@ -9,6 +11,10 @@ const FALLBACK_RECT = { width: 1024, height: 1200 };
 /**
  * A list that renders only the rows in view, scrolling with the shell's `main` (F14: 20,000 songs
  * scroll smoothly). Rows are fixed-height on the token grid; `columns` turns it into a grid.
+ *
+ * Keyboard (F68): the list is one Tab stop, the row last used. ↑ and ↓ move a row (← and → an item
+ * in a grid), Home and End go to the ends, Page Up and Page Down ten rows, landing on the same
+ * control (play, heart, menu) as the row left; the row is scrolled into view and rendered first.
  */
 export function VirtualList<T>({
   items,
@@ -35,6 +41,7 @@ export function VirtualList<T>({
   const outer = useRef<HTMLDivElement>(null);
   const [margin, setMargin] = useState(0);
   const rows = Math.ceil(items.length / columns);
+  const active = useRef(0);
 
   useLayoutEffect(() => {
     const scroller = container?.current;
@@ -74,6 +81,53 @@ export function VirtualList<T>({
     },
   });
 
+  // One Tab stop: the controls of every rendered item but the active one leave the Tab order. When
+  // the active item is scrolled out of the rendered range, the first rendered one stands in.
+  const applyStops = (): void => {
+    const el = outer.current;
+    if (!el) return;
+    const cells = [...el.querySelectorAll<HTMLElement>('[data-index]')];
+    const indices = cells.map((cell) => Number(cell.dataset['index']));
+    const stop = indices.includes(active.current) ? active.current : indices[0];
+    for (const [i, cell] of cells.entries()) {
+      const isStop = indices[i] === stop;
+      for (const control of controlsIn(cell)) {
+        if (isStop) control.removeAttribute('tabindex');
+        else control.setAttribute('tabindex', '-1');
+      }
+    }
+  };
+  useLayoutEffect(applyStops);
+
+  const focusItem = (index: number, slot: number, tries = 12): void => {
+    const cell = outer.current?.querySelector<HTMLElement>(`[data-index="${index}"]`);
+    const controls = cell ? controlsIn(cell) : [];
+    const control = controls[Math.min(slot, controls.length - 1)];
+    if (control) {
+      active.current = index;
+      applyStops();
+      control.focus();
+      return;
+    }
+    if (tries > 0) requestAnimationFrame(() => focusItem(index, slot, tries - 1));
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.shiftKey) return;
+    const target = event.target as HTMLElement;
+    if (isTypingTarget(target) || target.closest('[role="menu"]')) return;
+    const cell = target.closest<HTMLElement>('[data-index]');
+    if (!cell || !outer.current?.contains(cell)) return;
+    const index = Number(cell.dataset['index']);
+    const next = rovingTarget(event.key, index, items.length, columns);
+    if (next === null) return;
+    event.preventDefault();
+    const slot = Math.max(0, controlsIn(cell).indexOf(target));
+    virtualizer.scrollToIndex(Math.floor(next / columns), { align: 'auto' });
+    focusItem(next, slot);
+  };
+
   const total = virtualizer.getTotalSize();
   return (
     <div
@@ -81,6 +135,16 @@ export function VirtualList<T>({
       role={role}
       aria-label={label}
       aria-rowcount={role === 'grid' ? rows : undefined}
+      data-roving={columns > 1 ? 'grid' : 'rows'}
+      onKeyDown={onKeyDown}
+      onFocus={(event) => {
+        const cell = (event.target as HTMLElement).closest<HTMLElement>('[data-index]');
+        if (!cell) return;
+        const index = Number(cell.dataset['index']);
+        if (index === active.current) return;
+        active.current = index;
+        applyStops();
+      }}
       className={`relative w-full ${className}`}
       style={{ height: total }}
     >
@@ -104,6 +168,7 @@ export function VirtualList<T>({
               <div
                 key={keyOf(item, start + i)}
                 role={role === 'grid' ? 'gridcell' : 'listitem'}
+                data-index={start + i}
                 className="min-w-0"
               >
                 {renderItem(item, start + i)}
