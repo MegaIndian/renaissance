@@ -17,6 +17,8 @@ public class RenaissanceCrossfadeModule: Module {
   private var fadeTimer: Timer?
   private var timeout: DispatchWorkItem?
   private var ready = false
+  /** Resolves the prepare in flight; `stop` answers it with false so no promise is left hanging. */
+  private var pending: ((Bool) -> Void)?
 
   public func definition() -> ModuleDefinition {
     Name("RenaissanceCrossfade")
@@ -38,12 +40,14 @@ public class RenaissanceCrossfadeModule: Module {
       let settle: (Bool) -> Void = { ok in
         if settled { return }
         settled = true
+        self.pending = nil
         self.timeout?.cancel()
         self.timeout = nil
         self.statusObservation = nil
         self.ready = ok && self.player === player
         promise.resolve(self.ready)
       }
+      self.pending = settle
       let timeout = DispatchWorkItem { settle(false) }
       self.timeout = timeout
       DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: timeout)
@@ -83,7 +87,14 @@ public class RenaissanceCrossfadeModule: Module {
       if abs(player.currentTime().seconds - position) > 0.08 {
         let time = CMTime(seconds: position, preferredTimescale: 600)
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-          DispatchQueue.main.async(execute: begin)
+          DispatchQueue.main.async {
+            // A stop during the seek (a pause, a skip) wins: this player stays silent.
+            guard self.player === player, self.ready else {
+              promise.resolve(false)
+              return
+            }
+            begin()
+          }
         }
       } else {
         begin()
@@ -91,12 +102,12 @@ public class RenaissanceCrossfadeModule: Module {
     }.runOnQueue(.main)
 
     /** Silence and release the tail (a pause, a seek or a skip during the fade). */
-    Function("stop") {
+    AsyncFunction("stop") {
       self.stop()
     }.runOnQueue(.main)
 
     /** What the tail is doing, for checking the crossfade on a simulator or a device. */
-    Function("state") { () -> [String: Any] in
+    AsyncFunction("state") { () -> [String: Any] in
       guard let player = self.player else {
         return ["prepared": false, "playing": false, "volume": 0, "position": 0]
       }
@@ -130,6 +141,9 @@ public class RenaissanceCrossfadeModule: Module {
   }
 
   private func stop() {
+    let settle = pending
+    pending = nil
+    settle?(false)
     timeout?.cancel()
     timeout = nil
     fadeTimer?.invalidate()

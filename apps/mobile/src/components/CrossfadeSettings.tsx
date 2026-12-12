@@ -73,7 +73,7 @@ export function CrossfadeSettings() {
             color: colors.foreground,
             fontSize: type.body.size * scale,
             fontVariant: ['tabular-nums'],
-            minWidth: 64,
+            minWidth: space[12] + space[4],
             textAlign: 'center',
           }}
         >

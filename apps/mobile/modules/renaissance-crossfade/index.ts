@@ -14,8 +14,8 @@ export interface TailState {
 export interface RenaissanceCrossfadeModule {
   prepare(url: string, position: number): Promise<boolean>;
   start(position: number, volume: number, seconds: number): Promise<boolean>;
-  stop(): void;
-  state(): TailState;
+  stop(): Promise<void>;
+  state(): Promise<TailState>;
 }
 
 export const RenaissanceCrossfade =

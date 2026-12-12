@@ -194,6 +194,11 @@ describe('CrossfadeAudioPort', () => {
     expect(s.tail.start).not.toHaveBeenCalled();
     expect(s.events.some((e) => e.type === 'ended')).toBe(false);
     expect(s.inner.volume).toBe(1);
+    // RNTP moves on by itself; core's takeOver after that is not a skip, so there is no dip.
+    s.inner.fire({ type: 'ended' });
+    expect(s.inner.moves().at(-1)).toEqual(['takeOver', 'c?static=true']);
+    jest.advanceTimersByTime(200);
+    expect(s.inner.volume).toBe(1);
   });
 
   it('crossfades within an album when Keep albums gapless is off', async () => {
@@ -301,6 +306,59 @@ describe('CrossfadeAudioPort', () => {
     expect(s.inner.moves().at(-1)).toEqual(['takeOver', 'b?static=true']);
     jest.advanceTimersByTime(3100);
     expect(s.inner.volume).toBe(1);
+  });
+
+  it('dips from where a fade left the song when skipped during it, never back to full first', async () => {
+    const s = setup({ tail: null, settings: { crossfadeSeconds: 10 } });
+    playing(s, 'a?static=true', 'b?static=true');
+    tick(s, 185);
+    tick(s, 189);
+    jest.advanceTimersByTime(1000);
+    await settle();
+    jest.advanceTimersByTime(8000);
+    const reached = s.inner.volume;
+    expect(reached).toBeLessThan(0.5);
+    s.port.takeOver('b?static=true');
+    // The old song goes from where it was down to silence, then the new one comes up.
+    expect(s.inner.volume).toBeCloseTo(reached);
+    jest.advanceTimersByTime(50);
+    expect(s.inner.volume).toBe(0);
+    expect(s.inner.moves().at(-1)).toEqual(['takeOver', 'b?static=true']);
+    jest.advanceTimersByTime(300);
+    expect(s.inner.volume).toBe(1);
+  });
+
+  it('keeps fading out through the Ready RNTP passes on its way to the next song', async () => {
+    const s = setup({ tail: null });
+    playing(s, 'a?static=true', 'b?static=true');
+    tick(s, 190);
+    tick(s, 193.5);
+    jest.advanceTimersByTime(6600);
+    await settle();
+    s.inner.fire({ type: 'paused' });
+    expect(s.inner.volume).toBe(0);
+    s.inner.fire({ type: 'ended' });
+    s.inner.fire({ type: 'playing' });
+    jest.advanceTimersByTime(50);
+    expect(s.inner.volume).toBeLessThan(0.1);
+    jest.advanceTimersByTime(3100);
+    expect(s.inner.volume).toBe(1);
+  });
+
+  it('drops a fade not yet started when the stream stalls, and sets it again after', async () => {
+    const s = setup();
+    playing(s, 'a?static=true', 'b?static=true');
+    tick(s, 190);
+    await settle();
+    tick(s, 193);
+    s.inner.fire({ type: 'waiting' });
+    expect(s.tail.stop).toHaveBeenCalled();
+    jest.advanceTimersByTime(3000);
+    await settle();
+    expect(s.tail.start).not.toHaveBeenCalled();
+    tick(s, 193.2);
+    await settle();
+    expect(s.tail.prepare).toHaveBeenCalledTimes(2);
   });
 
   it('falls back to a fade without overlap for a converted stream or a tail that is not ready', async () => {

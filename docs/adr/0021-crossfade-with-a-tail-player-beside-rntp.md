@@ -40,7 +40,11 @@ controls, ReplayGain, the equalizer) rely on.
 - The tail player does not go through the equalizer's audio tap (ADR 0020 attaches it to RNTP's
   items), so EQ changes the incoming song but not the fading tail. If both land, the tail can take the
   same tap in its own item.
-- A pause, a seek or a skip during the fade stops the tail at once and brings the song back to full.
+- A pause, a seek or a skip during the fade stops the tail at once; RNTP comes back to full over the
+  150 ms skip ramp. A skip during a fade dips from wherever the fade had got to.
+- A volume change during the fade reaches the incoming song only; the tail keeps fading from the
+  volume it started at, for at most 12 seconds.
+- RNTP's own gapless move (an album in order, crossfade off) is not a skip: no dip.
 - The fade starts from a JavaScript timer set from RNTP's once-a-second progress events; the tail
   seeks to RNTP's position when they differ by more than 80 ms.
 - An Android tail would be a second `ExoPlayer` (Media3) in the same module, built and checked on an

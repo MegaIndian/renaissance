@@ -80,6 +80,8 @@ export class CrossfadeAudioPort implements AudioPort {
   private lastTime = { position: 0, duration: 0, at: 0 };
   private tailReady: string | null = null;
   private fadeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** RNTP ended the song by itself (gapless): core's move onto the next one is not a skip. */
+  private endedAlone = false;
   /** Calls held back while a skip dips the song out; null when none is running. */
   private held: (() => void)[] | null = null;
   private readonly now: () => number;
@@ -114,6 +116,8 @@ export class CrossfadeAudioPort implements AudioPort {
           this.phase = { kind: 'handing', fadeIn: this.phase.seconds / 2 };
         } else {
           this.cancel();
+          this.restore();
+          this.endedAlone = true;
         }
         this.emit(event);
         return;
@@ -123,15 +127,19 @@ export class CrossfadeAudioPort implements AudioPort {
         return;
       case 'paused':
         this.playing = false;
-        // RNTP passes through Ready while it moves onto the next song; a fade-in carries on then.
-        if (this.phase.kind === 'armed' || this.phase.kind === 'fadingOut') this.cancel();
+        // RNTP passes through Ready while it moves onto the next song, so only a fade not yet
+        // started is dropped here; a pause by hand stops a running one in `pause()`.
+        if (this.phase.kind === 'armed') this.disarm();
         this.emit(event);
         return;
       case 'waiting':
+        // A stall before the fade would leave the timer ahead of the music: set it again later.
+        if (this.phase.kind === 'armed') this.disarm();
         this.emit(event);
         return;
       case 'error':
         this.cancel();
+        this.restore();
         this.emit(event);
         return;
     }
@@ -152,7 +160,7 @@ export class CrossfadeAudioPort implements AudioPort {
       this.deps.settings(),
     );
     if (plan.kind !== 'crossfade') {
-      if (this.phase.kind === 'armed') this.cancel();
+      if (this.phase.kind === 'armed') this.disarm();
       return;
     }
     const fadeAt = duration - plan.seconds;
@@ -206,22 +214,39 @@ export class CrossfadeAudioPort implements AudioPort {
       }
     }
     // No overlap: fade out on RNTP; its own end reports `ended`, and the next song fades in.
+    this.deps.tail?.stop();
+    this.tailReady = null;
     this.phase = { kind: 'fadingOut', seconds };
     this.rampTo(0, seconds * 1000);
   }
 
-  /** Stop a crossfade where it is: the tail goes quiet and RNTP comes back to full. */
+  /**
+   * Stop a crossfade where it is: the tail goes quiet and any ramp stops. RNTP stays at the gain it
+   * reached; the caller brings it back (at once while paused, over a short ramp while playing).
+   */
   private cancel(): void {
     if (this.fadeTimer) clearTimeout(this.fadeTimer);
     this.fadeTimer = null;
     if (this.phase.kind !== 'idle' || this.tailReady) this.deps.tail?.stop();
     this.tailReady = null;
-    const wasFading = this.phase.kind !== 'idle' && this.phase.kind !== 'armed';
     this.phase = { kind: 'idle' };
-    if (wasFading || this.ramp) {
-      this.stopRamp();
-      this.setGain(1);
-    }
+    this.stopRamp();
+  }
+
+  /** Drop a fade that has not started; a fade-in still running from the last one carries on. */
+  private disarm(): void {
+    if (this.fadeTimer) clearTimeout(this.fadeTimer);
+    this.fadeTimer = null;
+    this.deps.tail?.stop();
+    this.tailReady = null;
+    this.phase = { kind: 'idle' };
+  }
+
+  /** Back to full volume: over the skip's short ramp while music plays, at once otherwise. */
+  private restore(): void {
+    if (this.gain === 1) return;
+    if (this.playing) this.rampTo(1, SKIP_FADE_MS);
+    else this.setGain(1);
   }
 
   private setGain(gain: number): void {
@@ -269,21 +294,25 @@ export class CrossfadeAudioPort implements AudioPort {
       return;
     }
     this.cancel();
-    if (!this.playing || this.deps.settings().crossfadeSeconds <= 0 || this.gain === 0) {
-      this.currentUrl = url;
+    this.currentUrl = url;
+    const gapless = this.endedAlone;
+    this.endedAlone = false;
+    if (gapless || !this.playing || this.deps.settings().crossfadeSeconds <= 0) {
       move();
-      if (this.gain !== 1) this.setGain(1);
+      this.restore();
       return;
     }
-    this.held = [];
-    this.currentUrl = url;
-    this.rampTo(0, SKIP_FADE_MS, () => {
+    // The dip starts from wherever a fade left the song, never from a jump back to full.
+    const after = () => {
       move();
       const held = this.held ?? [];
       this.held = null;
       for (const call of held) call();
       this.rampTo(1, SKIP_FADE_MS);
-    });
+    };
+    this.held = [];
+    if (this.gain === 0) after();
+    else this.rampTo(0, SKIP_FADE_MS * this.gain, after);
   }
 
   /** Run now, or after the skip's dip when one is running. */
@@ -318,8 +347,9 @@ export class CrossfadeAudioPort implements AudioPort {
   pause(): void {
     this.later(() => {
       this.playing = false;
-      this.cancel();
       this.inner.pause();
+      this.cancel();
+      this.restore();
     });
   }
 
@@ -327,6 +357,7 @@ export class CrossfadeAudioPort implements AudioPort {
     this.later(() => {
       this.cancel();
       this.inner.seek(seconds);
+      this.restore();
     });
   }
 
@@ -336,7 +367,7 @@ export class CrossfadeAudioPort implements AudioPort {
   }
 
   preload(url: string | null): void {
-    if (url !== this.nextUrl && this.phase.kind === 'armed') this.cancel();
+    if (url !== this.nextUrl && this.phase.kind === 'armed') this.disarm();
     this.nextUrl = url;
     this.later(() => this.inner.preload(url));
   }
