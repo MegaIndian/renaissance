@@ -317,6 +317,7 @@ function Review({
           t('import.summary', { matched: summary.matched, total: rows.length }),
           result.skipped ? t('import.skipped', { count: result.skipped }) : '',
           result.unnamed ? t('import.unnamed', { count: result.unnamed }) : '',
+          result.ignored ? t('import.ignored', { count: result.ignored }) : '',
         ]
           .filter(Boolean)
           .join(' · ')}
@@ -572,7 +573,9 @@ function Prepare({
   const info = typeof inspection === 'string' ? null : inspection;
   const mapping: ColumnMapping | undefined =
     choice.source === 'generic' && info ? (choice.mapping ?? info.mapping) : undefined;
-  const ready = !problem && (!mapping || (mapping.title >= 0 && mapping.artist >= 0));
+  // A read that failed may work a second time; the other problems stay until the choice changes.
+  const ready =
+    (!problem || problem === 'read') && (!mapping || (mapping.title >= 0 && mapping.artist >= 0));
   return (
     <div className="flex flex-col gap-3">
       <p className="text-body">
@@ -598,7 +601,7 @@ function Prepare({
           ))}
         </select>
       </label>
-      {info && info.playlists.length > 1 ? (
+      {info?.askPlaylist ? (
         <label className="flex flex-col gap-1 text-label font-medium" htmlFor={playlistId}>
           {t('import.playlist')}
           <select

@@ -82,6 +82,8 @@
     "readAs": "Read as {{source}}",
     "change": "Change",
     "unnamed_one": "{{count, number}} video the songs file does not name was left out",
-    "unnamed_other": "{{count, number}} videos the songs file does not name were left out"
+    "unnamed_other": "{{count, number}} videos the songs file does not name were left out",
+    "ignored_one": "{{count, number}} other file was left out: one playlist is imported at a time",
+    "ignored_other": "{{count, number}} other files were left out: one playlist is imported at a time"
   }
 }

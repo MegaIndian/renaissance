@@ -42,6 +42,8 @@ export interface LoadedImport {
   /** `music-library-songs.csv`, when it came with a YouTube playlist that names only video ids. */
   songs?: string;
   detected: ImportSource;
+  /** Other files dropped with it, left out: one playlist is imported at a time. */
+  ignored: number;
 }
 
 /** How to read a loaded file: the source, and for some files the columns or one playlist. */
@@ -58,6 +60,8 @@ export interface ImportResult {
   skipped: number;
   /** YouTube videos the songs file does not name. */
   unnamed: number;
+  /** Files dropped with this one and left out. */
+  ignored: number;
   source: ImportSource;
 }
 
@@ -108,13 +112,14 @@ async function readText(file: File): Promise<string> {
 
 /**
  * Read the dropped files and name the source. One file is the usual case; a YouTube playlist that
- * names only video ids comes with `music-library-songs.csv` from the same Takeout, in either order.
+ * names only video ids comes with `music-library-songs.csv` from the same Takeout, in any order and
+ * among other Takeout files. One playlist is imported; the other files are counted as left out.
  */
 export async function loadImport(files: readonly File[]): Promise<LoadedImport> {
   const usable = files.filter(isImportFile);
   if (!usable.length) throw new ImportFileError('notSupported');
   const read = await Promise.all(
-    usable.slice(0, 2).map(async (file) => {
+    usable.map(async (file) => {
       const text = await readText(file);
       return { file, text, source: detectSource(text) };
     }),
@@ -123,7 +128,13 @@ export async function loadImport(files: readonly File[]): Promise<LoadedImport> 
   const songs = read.find((r) => r.source === 'youtubeSongs');
   const main = playlist ?? read[0];
   if (!main) throw new ImportFileError('notSupported');
-  const loaded: LoadedImport = { fileName: main.file.name, text: main.text, detected: main.source };
+  const used = playlist && songs ? 2 : 1;
+  const loaded: LoadedImport = {
+    fileName: main.file.name,
+    text: main.text,
+    detected: main.source,
+    ignored: files.length - used,
+  };
   if (playlist && songs) loaded.songs = songs.text;
   return loaded;
 }
@@ -144,7 +155,7 @@ export function inspectImport(loaded: LoadedImport, source: ImportSource): Sourc
  */
 export function autoChoice(loaded: LoadedImport): ImportChoice | null {
   const inspection = inspectImport(loaded, loaded.detected);
-  if (inspection.playlists.length > 1) return null;
+  if (inspection.askPlaylist) return null;
   if (
     loaded.detected === 'generic' &&
     (inspection.mapping.title < 0 || inspection.mapping.artist < 0)
@@ -196,6 +207,7 @@ export async function matchImport(
     rows,
     skipped: parsed.skipped,
     unnamed: parsed.unnamed,
+    ignored: loaded.ignored,
     source: choice.source,
   };
 }

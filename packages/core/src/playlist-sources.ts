@@ -11,7 +11,13 @@
  *   holds several.
  * - `readSource` turns the text into rows for the chosen source.
  */
-import { CsvFormatError, normalizeIsrc, parseCsv, parseExportify } from './playlist-import';
+import {
+  CsvFormatError,
+  normalizeIsrc,
+  normalizeText,
+  parseCsv,
+  parseExportify,
+} from './playlist-import';
 import type { CsvTrack, ParsedPlaylist } from './playlist-import';
 
 export type ImportSource =
@@ -71,6 +77,11 @@ export interface SourceInspection {
   mapping: ColumnMapping;
   /** The playlists in the file; empty when it is one list. */
   playlists: PlaylistChoice[];
+  /**
+   * Whether a screen should ask which playlist (or every song): several playlists, or a whole Apple
+   * Music library with even one, where every song is as likely as that one list.
+   */
+  askPlaylist: boolean;
 }
 
 export interface SourceOptions {
@@ -140,7 +151,15 @@ function sniffDelimiter(text: string): string {
 
 /** The rows of a CSV, tab- or semicolon-separated file. */
 export function readTable(text: string): string[][] {
-  return parseCsv(text, sniffDelimiter(text));
+  const delimiter = sniffDelimiter(text);
+  if (delimiter !== '\t') return parseCsv(text, delimiter);
+  // Tab-separated files (Apple Music's text export) never quote: a cell that starts with `"` is
+  // text, not the start of a field that runs on over tabs and lines.
+  return text
+    .replace(/^\uFEFF/, '')
+    .split(/\r\n|\r|\n/)
+    .filter((line) => line !== '')
+    .map((line) => line.split('\t'));
 }
 
 const headerKey = (cell: string): string => cell.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -340,20 +359,25 @@ const SOUNDIIZ = new Set(['title', 'artist', 'album', 'isrc', 'duration', 'playl
 export function inspectSource(text: string, source: ImportSource): SourceInspection {
   if (source === 'appleXml') {
     const library = appleLibrary(text);
+    const playlists = library.playlists.map(({ name, ids }) => ({ name, count: ids.length }));
     return {
       header: [],
       sample: [],
       mapping: { title: -1, artist: -1, album: -1, duration: -1 },
-      playlists: library.playlists.map(({ name, ids }) => ({ name, count: ids.length })),
+      playlists,
+      askPlaylist: playlists.length > 1 || (library.whole && playlists.length > 0),
     };
   }
   const rows = readTable(text);
   const header = rows[0] ?? [];
+  const named = source === 'tuneMyMusic' || source === 'soundiiz' ? tablePlaylists(rows) : [];
+  const playlists = named.length > 1 ? named : [];
   return {
     header,
     sample: rows.slice(1, 4),
     mapping: guessMapping(header),
-    playlists: source === 'tuneMyMusic' || source === 'soundiiz' ? tablePlaylists(rows) : [],
+    playlists,
+    askPlaylist: playlists.length > 1,
   };
 }
 
@@ -398,13 +422,14 @@ function readColumns(
   if (mapping.title < 0 || mapping.artist < 0) throw new SourceFormatError('columns');
   let body = rows.slice(1);
   let name: string | undefined;
-  if ((source === 'tuneMyMusic' || source === 'soundiiz') && options.playlist !== undefined) {
+  if (source === 'tuneMyMusic' || source === 'soundiiz') {
     const at = find(keys, ['playlist name', 'playlist']);
-    const chosen = tablePlaylists(rows)[options.playlist];
+    const named = tablePlaylists(rows);
+    const chosen = options.playlist !== undefined ? named[options.playlist] : undefined;
     if (at >= 0 && chosen) {
       body = body.filter((row) => (row[at] ?? '').trim() === chosen.name);
       name = chosen.name;
-    }
+    } else if (named.length === 1) name = named[0]?.name;
   }
   const columns: Columns = {
     title: mapping.title,
@@ -426,7 +451,7 @@ function tablePlaylists(rows: readonly string[][]): PlaylistChoice[] {
     const name = (row[at] ?? '').trim();
     if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
   }
-  return counts.size > 1 ? [...counts].map(([name, count]) => ({ name, count })) : [];
+  return [...counts].map(([name, count]) => ({ name, count }));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -441,16 +466,27 @@ const VIDEO_KEEP =
 // A bracket's body cannot hold another bracket, so these run in linear time on any title.
 const VIDEO_BRACKET = /[([]([^()[\]]*)[)\]]/g;
 
-/** `Artist - Topic` → `Artist`; `AdeleVEVO` → `Adele`, `TaylorSwiftVEVO` → `Taylor Swift`. */
-export function cleanChannel(channel: string): string {
+/**
+ * The artist names a channel stands for: `Artist - Topic` → `Artist`; `AdeleVEVO` → `Adele`;
+ * `TaylorSwiftVEVO` → `Taylor Swift` and `TaylorSwift`, since a name like `McFly` or `JoJo` is
+ * written in camel case itself.
+ */
+export function channelNames(channel: string): string[] {
   const name = channel.trim();
-  if (name.toLowerCase().endsWith(' - topic')) return name.slice(0, -' - topic'.length).trim();
-  if (/vevo$/i.test(name) && name.length > 4) {
+  if (name.toLowerCase().endsWith(' - topic')) return [name.slice(0, -' - topic'.length).trim()];
+  if (isVevo(name)) {
     const base = name.slice(0, -4).trim();
-    return /\s/.test(base) ? base : base.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2');
+    const spaced = base.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2');
+    return spaced === base ? [base] : [spaced, base];
   }
-  return name;
+  return name ? [name] : [];
 }
+
+const isVevo = (name: string): boolean => /vevo$/i.test(name) && name.length > 4;
+
+/** Words after ` - ` that name a version of the song, not the song: the title stays whole. */
+const VERSION_AFTER_DASH =
+  /\b(?:live|remaster(?:ed)?|edit|version|remix|mix|acoustic|demo|mono|stereo|session|unplugged|instrumental|extended)\b/i;
 
 /**
  * A video's title and channel as a song's title and artists: posting noise (`(Official Video)`,
@@ -464,7 +500,7 @@ export function cleanYoutube(
   split = true,
 ): { title: string; artists: string[] } {
   const topic = artists.some((a) => a.trim().toLowerCase().endsWith(' - topic'));
-  const names = artists.map(cleanChannel).filter(Boolean);
+  const names = [...new Set(artists.flatMap(channelNames))];
   let clean = title.replace(VIDEO_BRACKET, (whole, words: string) => {
     if (!VIDEO_NOISE.test(words)) return whole;
     const keep = words.match(VIDEO_KEEP);
@@ -479,8 +515,15 @@ export function cleanYoutube(
     const at = clean.indexOf(' - ');
     const left = at > 0 ? clean.slice(0, at).trim() : '';
     const right = at > 0 ? clean.slice(at + 3).trim() : '';
-    // On the artist's own channel or a label's, the left side names the artist.
-    if (left && right) return { title: right, artists: [left] };
+    // Spaces aside, so `KevinMacLeodVEVO` is Kevin MacLeod's own channel.
+    const squash = (name: string): string => normalizeText(name).replace(/ /g, '');
+    const own = names.some((n) => squash(n) === squash(left));
+    // `Artist - Title`, unless the part after the dash names a version ("Hello - Live at the BBC")
+    // on the artist's own (VEVO) channel or anyone else's that does not open with the artist.
+    // Brackets aside: "Paper Lanterns (Live)" names a song, "Live at the BBC" a version.
+    const version = VERSION_AFTER_DASH.test(right.replace(VIDEO_BRACKET, ''));
+    const vevo = artists.some((a) => isVevo(a.trim()));
+    if (left && right && (own || (!version && !vevo))) return { title: right, artists: [left] };
   }
   return { title: clean, artists: names };
 }
@@ -664,7 +707,8 @@ export function parsePlist(xml: string): PlistValue {
         return list;
       }
       case 'dict': {
-        const dict: { [key: string]: PlistValue } = {};
+        // No prototype: a `__proto__` key in the file is a key like any other.
+        const dict = Object.create(null) as { [key: string]: PlistValue };
         if (tag.empty) return dict;
         for (
           let next = nextTag();
@@ -691,12 +735,24 @@ interface AppleLibrary {
   songs: Map<string, { title: string; artists: string[]; album: string; durationMs?: number }>;
   /** The person's playlists: no master list, no built-in Music or Podcasts lists, no folders. */
   playlists: { name: string; ids: string[] }[];
+  /** A whole library (it has the master list), not one playlist exported as XML. */
+  whole: boolean;
 }
 
 const isDict = (value: PlistValue | undefined): value is { [key: string]: PlistValue } =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** The last library read, so a 100 MB Library.xml is parsed once for the screen and the import. */
+let lastLibrary: { text: string; library: AppleLibrary } | null = null;
+
 function appleLibrary(text: string): AppleLibrary {
+  if (lastLibrary?.text === text) return lastLibrary.library;
+  const library = readAppleLibrary(text);
+  lastLibrary = { text, library };
+  return library;
+}
+
+function readAppleLibrary(text: string): AppleLibrary {
   const root = parsePlist(text);
   if (!isDict(root) || !isDict(root['Tracks'])) throw new SourceFormatError('xml');
   const songs: AppleLibrary['songs'] = new Map();
@@ -717,8 +773,10 @@ function appleLibrary(text: string): AppleLibrary {
   }
   const playlists: AppleLibrary['playlists'] = [];
   const lists = root['Playlists'];
+  let whole = false;
   for (const list of Array.isArray(lists) ? lists : []) {
     if (!isDict(list)) continue;
+    if (list['Master'] === true) whole = true;
     if (list['Master'] === true || list['Folder'] === true) continue;
     if (list['Distinguished Kind'] !== undefined) continue;
     const items = list['Playlist Items'];
@@ -727,19 +785,19 @@ function appleLibrary(text: string): AppleLibrary {
     );
     playlists.push({ name: String(list['Name'] ?? '').trim(), ids });
   }
-  return { songs, playlists };
+  return { songs, playlists, whole };
 }
 
 /**
- * Apple's XML: the chosen playlist, the only one when the file holds one (a playlist exported as
- * XML), or every song in the library's order.
+ * Apple's XML: the chosen playlist, the only one when the file is one playlist exported as XML, or
+ * every song in the library's order.
  */
 function readAppleXml(text: string, playlist: number | undefined): SourceResult {
   const library = appleLibrary(text);
   const chosen =
     playlist !== undefined
       ? library.playlists[playlist]
-      : library.playlists.length === 1
+      : !library.whole && library.playlists.length === 1
         ? library.playlists[0]
         : undefined;
   const ids = chosen ? chosen.ids : [...library.songs.keys()];

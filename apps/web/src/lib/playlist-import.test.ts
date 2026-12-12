@@ -158,8 +158,13 @@ describe('other sources', () => {
     const loaded = await loadImport([songs, playlist]);
     expect(loaded.detected).toBe('youtubePlaylist');
     const result = await matchImport(loaded, { source: 'youtubePlaylist' }, options);
-    expect(result).toMatchObject({ name: 'Road trip', unnamed: 1 });
+    expect(result).toMatchObject({ name: 'Road trip', unnamed: 1, ignored: 0 });
     expect(result.rows[0]).toMatchObject({ status: 'matched', source: { title: 'Carefree' } });
+    // Among other Takeout files, in any order; the other playlist is counted as left out.
+    const other = fixture('Gym-videos.csv', 'Video ID,Playlist Video Creation Timestamp\nv2,x\n');
+    const three = await loadImport([playlist, other, songs]);
+    expect(three).toMatchObject({ fileName: 'Road trip-videos.csv', ignored: 1 });
+    expect(three.songs).toContain('Carefree');
     const alone = await loadImport([playlist]);
     await expect(matchImport(alone, { source: 'youtubePlaylist' }, options)).rejects.toEqual(
       new ImportFileError('videoIds'),

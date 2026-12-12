@@ -6,7 +6,7 @@ import { buildMatchIndex, matchTrack, summarizeImport } from '../src/playlist-im
 import {
   IMPORT_SOURCES,
   SourceFormatError,
-  cleanChannel,
+  channelNames,
   cleanYoutube,
   decodeText,
   detectSource,
@@ -163,6 +163,34 @@ describe('Apple Music', () => {
     expect(all.tracks).toHaveLength(4);
   });
 
+  it('asks between every song and the one playlist of a whole library', () => {
+    const one = fixture('apple-music-library.xml').replace(
+      /<dict>\s*<key>Name<\/key><string>Rainy Day[\s\S]*?<\/array>\s*<\/dict>/,
+      '',
+    );
+    const inspection = inspectSource(one, 'appleXml');
+    expect(inspection.playlists).toEqual([{ name: 'Sunday Morning', count: 2 }]);
+    expect(inspection.askPlaylist).toBe(true);
+    expect(readSource(one, 'appleXml').tracks).toHaveLength(4);
+    expect(readSource(one, 'appleXml', { playlist: 0 }).tracks).toHaveLength(2);
+    // One playlist exported on its own is read without a question.
+    expect(inspectSource(fixture('apple-music-playlist.xml'), 'appleXml').askPlaylist).toBe(false);
+  });
+
+  it('keeps a __proto__ key as a plain key', () => {
+    const value = parsePlist(
+      '<plist><dict><key>__proto__</key><dict><key>Tracks</key><dict/></dict></dict></plist>',
+    ) as Record<string, unknown>;
+    expect(Object.keys(value)).toEqual(['__proto__']);
+    expect(value['Tracks']).toBeUndefined();
+    expect(({} as Record<string, unknown>)['Tracks']).toBeUndefined();
+  });
+
+  it('reads a quote at the start of a tab-separated cell as text', () => {
+    const text = 'Name\tArtist\tComments\rSong A\tA\t"best live take\rSong B\tB\t\r';
+    expect(readSource(text, 'appleText').tracks.map((t) => t.title)).toEqual(['Song A', 'Song B']);
+  });
+
   it('says a file is not an Apple plist', () => {
     expect(() => readSource('<?xml version="1.0"?><html></html>', 'appleXml')).toThrow(
       SourceFormatError,
@@ -225,6 +253,13 @@ describe('TuneMyMusic and Soundiiz', () => {
     expect(result.tracks[0]?.isrc).toBe('ZZRNS2600004');
     expect(inspectSource(fixture('soundiiz.csv'), 'soundiiz').playlists).toEqual([]);
   });
+
+  it('names the playlist after the one the file holds', () => {
+    const text =
+      'Track name,Artist name,Album,Playlist name\nA,B,,Evening Walk\nC,D,,Evening Walk\n';
+    expect(inspectSource(text, 'tuneMyMusic')).toMatchObject({ playlists: [], askPlaylist: false });
+    expect(readSource(text, 'tuneMyMusic').name).toBe('Evening Walk');
+  });
 });
 
 describe('YouTube Music (Takeout)', () => {
@@ -282,10 +317,28 @@ describe('YouTube Music (Takeout)', () => {
   });
 
   it('cleans channels and titles', () => {
-    expect(cleanChannel('Kevin MacLeod - Topic')).toBe('Kevin MacLeod');
-    expect(cleanChannel('TaylorSwiftVEVO')).toBe('Taylor Swift');
-    expect(cleanChannel('Some Band VEVO')).toBe('Some Band');
-    expect(cleanChannel('VEVO')).toBe('VEVO');
+    expect(channelNames('Kevin MacLeod - Topic')).toEqual(['Kevin MacLeod']);
+    expect(channelNames('TaylorSwiftVEVO')).toEqual(['Taylor Swift', 'TaylorSwift']);
+    expect(channelNames('McFlyVEVO')).toEqual(['Mc Fly', 'McFly']);
+    expect(channelNames('AdeleVEVO')).toEqual(['Adele']);
+    expect(channelNames('Some Band VEVO')).toEqual(['Some Band']);
+    expect(channelNames('VEVO')).toEqual(['VEVO']);
+    expect(channelNames('  ')).toEqual([]);
+    // A version after the dash keeps the title whole on the artist's channel.
+    expect(cleanYoutube('Hello - Live at the BBC', ['AdeleVEVO'])).toEqual({
+      title: 'Hello - Live at the BBC',
+      artists: ['Adele'],
+    });
+    expect(cleanYoutube('Hello - Live at the BBC', ['Adele'])).toEqual({
+      title: 'Hello - Live at the BBC',
+      artists: ['Adele'],
+    });
+    // Unless the left side is the channel's own artist, or the channel is a label's.
+    expect(cleanYoutube('Adele - Hello (Live)', ['AdeleVEVO'])).toEqual({
+      title: 'Hello (Live)',
+      artists: ['Adele'],
+    });
+    expect(cleanYoutube('Adele - Hello', ['XL Recordings']).artists).toEqual(['Adele']);
     expect(cleanYoutube('Song (Official Audio) [4K]', ['A'])).toEqual({
       title: 'Song',
       artists: ['A'],
