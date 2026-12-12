@@ -1,4 +1,5 @@
 import type { Album, Artist, Playlist, SearchGroup, Track } from '@renaissance/core';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
@@ -7,6 +8,8 @@ import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fr
 
 import { playNow } from '@/lib/actions';
 import { artistNameOf, playlistNameOf, titleOf } from '@/lib/names';
+import { askClientSource } from '@/lib/hub';
+import { sessionStore } from '@/lib/session';
 import { useLibrary, useSession } from '@/lib/queries';
 import { clearRecent, recentSearchesStore, rememberRecent } from '@/lib/recent';
 import { useTheme } from '@/lib/theme';
@@ -49,15 +52,37 @@ export function AskBar({ compact = false }: { compact?: boolean }) {
     setValue(text);
     setAsked(null);
   }, []);
+  // The hub at the phone's hub address answers: only then is asking it offered.
+  const serverUrl = session.session?.server.url ?? null;
+  const hub = useQuery({
+    queryKey: ['hub-reachable', serverUrl],
+    queryFn: () => askClientSource.reachable(),
+    enabled: signedIn,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const hubOn = signedIn && hub.data === true;
+  const queries = useQueryClient();
   // Spoken words go where typed ones do: into the box, then to the hub as an Ask.
   const [voice] = useState(() =>
     createVoice((text) => {
       setValue(text);
+      // Read when the words arrive: the hub may have come or gone since the bar was drawn.
+      const url = sessionStore.get().session?.server.url ?? null;
+      if (queries.getQueryData(['hub-reachable', url]) !== true) {
+        setFocused(true);
+        return;
+      }
       rememberRecent(text);
       setAsked(text);
+      setFocused(false);
+      Keyboard.dismiss();
     }),
   );
   useEffect(() => () => voice.cancel(), [voice]);
+  useEffect(() => {
+    if (!signedIn) voice.cancel();
+  }, [signedIn, voice]);
 
   const groups: SearchGroup[] | null = useMemo(
     () => (signedIn && value.trim() ? index.groups(value, 4) : null),
@@ -76,8 +101,8 @@ export function AskBar({ compact = false }: { compact?: boolean }) {
             : group.items.map((item) => ({ kind: 'playlist', item }) as const),
     );
     // Asking the hub is offered after the hits, whether or not anything matched.
-    return [...library, { kind: 'ask', term: value.trim() }];
-  }, [recent, groups, signedIn, value]);
+    return hubOn ? [...library, { kind: 'ask', term: value.trim() }] : library;
+  }, [recent, groups, signedIn, value, hubOn]);
 
   const done = (): void => {
     if (value.trim()) rememberRecent(value);
@@ -149,17 +174,20 @@ export function AskBar({ compact = false }: { compact?: boolean }) {
 
   return (
     <View style={{ gap: space[2] }}>
-      {asked !== null && signedIn && !showList ? (
-        <AskAnswer
-          key={asked}
-          text={asked}
-          onClose={() => setAsked(null)}
-          onShow={(query) => {
-            setAsked(null);
-            setValue(query);
-            input.current?.focus();
-          }}
-        />
+      {asked !== null && hubOn ? (
+        // Kept mounted while the hits show, only hidden: a new mount would ask (and act) again.
+        <View style={showList ? styles.hidden : undefined}>
+          <AskAnswer
+            key={asked}
+            text={asked}
+            onClose={() => setAsked(null)}
+            onShow={(query) => {
+              setAsked(null);
+              setValue(query);
+              input.current?.focus();
+            }}
+          />
+        </View>
       ) : null}
       {signedIn ? <VoiceStatus voice={voice} /> : null}
       {showList ? (
@@ -335,4 +363,5 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center' },
   box: { flexDirection: 'row', alignItems: 'center', borderWidth: 1 },
   input: { flex: 1, padding: 0 },
+  hidden: { display: 'none' },
 });

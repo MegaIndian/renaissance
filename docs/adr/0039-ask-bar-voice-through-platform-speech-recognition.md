@@ -31,7 +31,10 @@ letters), on the phone and in the car. The hub's `/ask` already takes text and a
    session, and a local module would repeat it. `requiresOnDeviceRecognition` is asked for first;
    a language with no on-device model on that phone (Gujarati on most iPhones) answers `not-allowed`
    before any audio is taken, and the engine then asks Apple's recognizer once. Music pauses while
-   listening so the recognizer hears the person. `NSMicrophoneUsageDescription` and
+   listening so the recognizer hears the person, and comes back when listening ends. The recognizer
+   leaves the audio session in playAndRecord (measurement mode); after each session the engine puts
+   it back to playback. The native events carry no session, so the engine keeps one session at a
+   time and a new start waits (at most 1 s) for an aborted session's end. `NSMicrophoneUsageDescription` and
    `NSSpeechRecognitionUsageDescription` say in plain words when the microphone is used and where
    the words go; a refusal is answered with the reason and a Settings button.
 5. **Web**: the Web Speech API (`SpeechRecognition`, prefixed in Chrome and Safari). The mic shows
@@ -51,5 +54,7 @@ letters), on the phone and in the car. The hub's `/ask` already takes text and a
   typed path can be checked there; recognition itself needs a real iPhone (Apple membership).
 - A Hindi or Gujarati utterance reaches `/ask` in that script. The hub's deterministic layer and
   recorded answers match whole words; live answers need the hub's Anthropic key.
-- The phone's hub address is `EXPO_PUBLIC_HUB_URL`, else the signed-in server's host on port 8787,
-  as on web. There is no Settings field for it yet.
+- The phone's hub address is `EXPO_PUBLIC_HUB_URL`, else the signed-in server's host on port 8787.
+  The "Ask: …" row shows only once that address answers `/health` (no token is sent for the check),
+  so a Jellyfin behind a proxy with no hub beside it never receives Ask calls. There is no Settings
+  field for the address yet.

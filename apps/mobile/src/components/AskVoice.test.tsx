@@ -7,6 +7,7 @@ import { AskBar } from '@/components/AskBar';
 import { askClientSource } from '@/lib/hub';
 import { getPlayer, resetPlayerForTests } from '@/lib/player';
 import { removeItem } from '@/lib/kv';
+import { resetSpeechEngineForTests } from '@/lib/voice';
 import { setLibrary, signIn, signOutForTests, track } from '@/test/fixtures';
 import { renderWithApp } from '@/test/render';
 
@@ -19,6 +20,7 @@ const speech = ExpoSpeechRecognitionModule as typeof ExpoSpeechRecognitionModule
   __reset: () => void;
 };
 const realMake = askClientSource.make;
+const realReachable = askClientSource.reachable;
 
 const queueDuck: AskAction = {
   tool: 'queue',
@@ -71,13 +73,16 @@ function fakeAsk(answer: AskResponse | Error) {
 beforeEach(() => {
   jest.clearAllMocks();
   speech.__reset();
+  resetSpeechEngineForTests();
   resetPlayerForTests();
   removeItem('renaissance.voiceLanguage');
   signIn();
   setLibrary([track('1', { title: 'Carefree' }), track('2', { title: 'Fluffing a Duck' })]);
+  askClientSource.reachable = async () => true;
 });
 afterEach(() => {
   askClientSource.make = realMake;
+  askClientSource.reachable = realReachable;
 });
 
 describe('Ask bar: asking the hub (F75)', () => {
@@ -116,6 +121,35 @@ describe('Ask bar: asking the hub (F75)', () => {
     expect(undone).toEqual(['/rules/7']);
   });
 
+  it('offers no "Ask: …" when no hub answers at the phone\'s hub address', async () => {
+    askClientSource.reachable = async () => false;
+    const { asked } = fakeAsk(reply({}));
+    await renderWithApp(<AskBar />);
+    const input = screen.getByTestId('ask-input');
+    await fireEvent(input, 'focus');
+    await fireEvent.changeText(input, 'carefree');
+    expect(await screen.findByTestId('ask-hit-track-1')).toBeTruthy();
+    expect(screen.queryByTestId('ask-hit-ask-carefree')).toBeNull();
+    await fireEvent(input, 'submitEditing');
+    expect(asked).toEqual([]);
+  });
+
+  it('keeps the answer while the box is edited, so nothing is asked twice', async () => {
+    const { asked } = fakeAsk(reply({ actions: [rule] }));
+    await renderWithApp(<AskBar />);
+    const input = screen.getByTestId('ask-input');
+    await fireEvent(input, 'focus');
+    await fireEvent.changeText(input, 'no live versions please');
+    await fireEvent(input, 'submitEditing');
+    await screen.findByText('Rule saved: "no live versions"');
+    await fireEvent(input, 'focus');
+    await fireEvent(input, 'blur');
+    await fireEvent(input, 'focus');
+    await fireEvent(input, 'blur');
+    expect(asked).toEqual(['no live versions please']);
+    expect(screen.getByText('Rule saved: "no live versions"')).toBeTruthy();
+  });
+
   it('says when the hub did not answer', async () => {
     fakeAsk(new Error('offline'));
     await renderWithApp(<AskBar />);
@@ -148,6 +182,31 @@ describe('Ask bar: the microphone (F75 voice)', () => {
     expect(screen.queryByTestId('ask-voice-status')).toBeNull();
   });
 
+  it('spoken words show their answer even when the box had the keyboard', async () => {
+    const { asked } = fakeAsk(reply({ why: 'Queued.' }));
+    await renderWithApp(<AskBar />);
+    await fireEvent(screen.getByTestId('ask-input'), 'focus');
+    await fireEvent.press(screen.getByLabelText('Speak'));
+    await screen.findByText('Listening in English (US)…');
+    await act(async () => {
+      speech.__emit('result', { isFinal: true, results: [{ transcript: 'queue duck' }] });
+      speech.__emit('end');
+    });
+    expect(asked).toEqual(['queue duck']);
+    expect(await screen.findByText('Queued.')).toBeTruthy();
+    expect(screen.queryByTestId('ask-hit-ask-queue duck')).toBeNull();
+  });
+
+  it('signing out while listening stops the microphone', async () => {
+    await renderWithApp(<AskBar />);
+    await fireEvent.press(screen.getByLabelText('Speak'));
+    await screen.findByText('Listening in English (US)…');
+    await act(async () => {
+      signOutForTests();
+    });
+    expect(speech.abort).toHaveBeenCalled();
+  });
+
   it('picks another language from the sheet and listens again in it', async () => {
     await renderWithApp(<AskBar />);
     await fireEvent.press(screen.getByLabelText('Speak'));
@@ -155,6 +214,11 @@ describe('Ask bar: the microphone (F75 voice)', () => {
     await fireEvent.press(screen.getByTestId('ask-voice-language'));
     await fireEvent.press(screen.getByTestId('ask-voice-language-gu-IN'));
     expect(speech.abort).toHaveBeenCalled();
+    // The aborted English session ends; then listening starts again in Gujarati.
+    await act(async () => {
+      speech.__emit('error', { error: 'aborted', message: '' });
+      speech.__emit('end');
+    });
     expect(await screen.findByText('Listening in ગુજરાતી (Gujarati)…')).toBeTruthy();
     expect(speech.start).toHaveBeenLastCalledWith(expect.objectContaining({ lang: 'gu-IN' }));
     await fireEvent.press(screen.getByText('Cancel'));

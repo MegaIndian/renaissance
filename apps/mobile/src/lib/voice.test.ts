@@ -4,7 +4,7 @@ import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import { askClientSource, hubUrlFor } from '@/lib/hub';
 import { getItem } from '@/lib/kv';
 import { getPlayer, resetPlayerForTests } from '@/lib/player';
-import { createVoice, expoSpeechEngine } from '@/lib/voice';
+import { createVoice, expoSpeechEngine, resetSpeechEngineForTests } from '@/lib/voice';
 import { session, signIn, signOutForTests, track } from '@/test/fixtures';
 
 type Mocked = typeof ExpoSpeechRecognitionModule & {
@@ -20,6 +20,7 @@ function listener(): jest.Mocked<SpeechListener> {
 beforeEach(() => {
   jest.clearAllMocks();
   speech.__reset();
+  resetSpeechEngineForTests();
   resetPlayerForTests();
 });
 
@@ -74,6 +75,60 @@ describe('expoSpeechEngine (iOS SFSpeechRecognizer through expo-speech-recogniti
     expect(l.end).toHaveBeenCalledTimes(1);
   });
 
+  it('a start while an aborted session is still ending waits for its end', () => {
+    const engine = expoSpeechEngine();
+    const first = listener();
+    const second = listener();
+    engine.start({ language: 'en-US' }, first);
+    engine.abort();
+    engine.start({ language: 'gu-IN' }, second);
+    expect(speech.start).toHaveBeenCalledTimes(1);
+    // The old session's last events reach no one.
+    speech.__emit('error', { error: 'aborted', message: '' });
+    speech.__emit('end');
+    expect(first.end).not.toHaveBeenCalled();
+    expect(second.error).not.toHaveBeenCalled();
+    expect(second.end).not.toHaveBeenCalled();
+    expect(speech.start).toHaveBeenLastCalledWith(expect.objectContaining({ lang: 'gu-IN' }));
+    speech.__emit('result', { isFinal: true, results: [{ transcript: 'કેમ છો' }] });
+    expect(second.final).toHaveBeenCalledWith('કેમ છો');
+  });
+
+  it('starts anyway when an aborted session never reports its end', () => {
+    jest.useFakeTimers();
+    try {
+      const engine = expoSpeechEngine();
+      engine.start({ language: 'en-US' }, listener());
+      engine.abort();
+      engine.start({ language: 'hi-IN' }, listener());
+      expect(speech.start).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(1000);
+      expect(speech.start).toHaveBeenLastCalledWith(expect.objectContaining({ lang: 'hi-IN' }));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a cancel during the on-device retry does not start the microphone again', () => {
+    const engine = expoSpeechEngine();
+    const l = listener();
+    engine.start({ language: 'gu-IN' }, l);
+    speech.__emit('error', { error: 'not-allowed', message: 'on-device unavailable' });
+    engine.abort();
+    speech.__emit('end');
+    expect(speech.start).toHaveBeenCalledTimes(1);
+    expect(l.end).not.toHaveBeenCalled();
+  });
+
+  it('puts the audio session back to playback after listening', () => {
+    const engine = expoSpeechEngine();
+    engine.start({ language: 'en-US' }, listener());
+    speech.__emit('end');
+    expect(speech.setCategoryIOS).toHaveBeenCalledWith(
+      expect.objectContaining({ category: 'playback' }),
+    );
+  });
+
   it('maps errors and passes stop and abort through', () => {
     const engine = expoSpeechEngine();
     const l = listener();
@@ -92,11 +147,13 @@ describe('createVoice', () => {
     signIn();
     const player = getPlayer();
     player.playTracks([track('1')]);
-    const pause = jest.spyOn(player, 'pause');
-    jest.spyOn(player, 'snapshot', 'get').mockReturnValue({
-      ...player.snapshot,
-      status: 'playing',
+    const real = player.snapshot;
+    let status: typeof real.status = 'playing';
+    jest.spyOn(player, 'snapshot', 'get').mockImplementation(() => ({ ...real, status }));
+    const pause = jest.spyOn(player, 'pause').mockImplementation(() => {
+      status = 'paused';
     });
+    const play = jest.spyOn(player, 'play').mockResolvedValue(undefined);
     const onText = jest.fn();
     const voice = createVoice(onText);
     voice.choose('hi-IN');
@@ -107,6 +164,8 @@ describe('createVoice', () => {
     speech.__emit('result', { isFinal: true, results: [{ transcript: 'गाना चलाओ' }] });
     speech.__emit('end');
     expect(onText).toHaveBeenCalledWith('गाना चलाओ');
+    // The music that was paused for listening comes back.
+    expect(play).toHaveBeenCalled();
     expect(createVoice(onText).language.get()).toBe('hi-IN');
   });
 });

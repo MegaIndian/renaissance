@@ -191,7 +191,12 @@ export class VoiceController {
     this.clearTimers();
     const session = this.session;
     // An engine that never says `end` after a stop still hands on what it heard.
-    this.limit = this.timers.set(() => this.end(session), this.settleMs);
+    this.limit = this.timers.set(() => {
+      if (this.session !== session) return;
+      this.end(session);
+      // The recognizer may still hold the microphone: let it go before anyone listens again.
+      this.engine.abort();
+    }, this.settleMs);
     this.engine.stop();
   }
 

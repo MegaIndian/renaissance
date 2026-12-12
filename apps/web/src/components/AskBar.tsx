@@ -168,6 +168,9 @@ export function AskBar({
     };
   }, [listens, voice, i18n.language, heard]);
   useEffect(() => () => voice?.voice.cancel(), [voice]);
+  useEffect(() => {
+    if (!listens) voice?.voice.cancel();
+  }, [listens, voice]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {

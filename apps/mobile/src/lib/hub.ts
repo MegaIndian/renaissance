@@ -24,8 +24,26 @@ export function hubUrlFor(
   }
 }
 
-/** Where the client comes from; tests swap `make`. Null while signed out. */
+/**
+ * Where the client comes from; tests swap `make` and `reachable`. Null while signed out. The Ask
+ * row is offered only once the hub at that address answers `/health` (no token is sent for that).
+ */
 export const askClientSource = {
+  async reachable(): Promise<boolean> {
+    const { session } = sessionStore.get();
+    const url = session ? hubUrlFor(session) : null;
+    if (!url) return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    try {
+      const res = await fetch(`${url}/health`, { signal: controller.signal });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  },
   make(): AskClient | null {
     const { session } = sessionStore.get();
     const url = session ? hubUrlFor(session) : null;

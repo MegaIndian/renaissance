@@ -52,6 +52,7 @@ jest.mock('expo-speech-recognition', () => {
     start: jest.fn(),
     stop: jest.fn(),
     abort: jest.fn(),
+    setCategoryIOS: jest.fn(),
     __emit: (event, payload) => {
       for (const fn of [...(listeners.get(event) ?? [])]) fn(payload);
     },

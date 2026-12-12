@@ -104,6 +104,7 @@ describe('VoiceController', () => {
     expect(engine.stopped).toBe(1);
     vi.advanceTimersByTime(800);
     expect(onText).toHaveBeenCalledExactlyOnceWith('find monkeys');
+    expect(engine.aborted).toBe(1);
     expect(voice.state.get()).toEqual({ kind: 'idle' });
   });
 
