@@ -8,6 +8,7 @@ import { startApp } from './lib/app';
 import { installErrorReporting } from './lib/errors';
 import { i18n, i18nReady, loadStrings } from './lib/i18n';
 import { applyDocumentAttributes } from './lib/settings';
+import { applyStoredTheme } from './lib/theme-boot';
 import { registerShellCache } from './lib/sw';
 import './styles.css';
 import { router } from './router';
@@ -18,6 +19,7 @@ export const queryClient = new QueryClient({
 
 installErrorReporting();
 applyDocumentAttributes();
+applyStoredTheme();
 startApp(queryClient);
 registerShellCache();
 

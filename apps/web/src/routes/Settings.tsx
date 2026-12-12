@@ -16,6 +16,7 @@ import { Button } from '../components/Button';
 import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
+import { ThemeSettings } from '../components/ThemeSettings';
 import { focusRing } from '../components/focus';
 
 declare const __APP_VERSION__: string;
@@ -122,6 +123,7 @@ export function Settings() {
             }}
           />
         </Captioned>
+        <ThemeSettings />
       </Section>
 
       <Section title={t('settings.playback')}>
