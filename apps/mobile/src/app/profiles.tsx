@@ -8,10 +8,9 @@ import { Button } from '@/components/Button';
 import { PinSheet, ProfileMark, pinMessage, signInAs, useSwitcher } from '@/components/Profiles';
 import { Sheet } from '@/components/Sheet';
 import { PageShell } from '@/components/Shell';
-import { refreshLibrary } from '@/lib/library';
 import {
   activeId,
-  guardians,
+  guardianFor,
   profileId,
   profilesStore,
   removePin,
@@ -20,6 +19,7 @@ import {
   setHideExplicit,
   setPin,
   signOutProfile,
+  verifyPin,
 } from '@/lib/profiles';
 import type { PinResult, SwitchResult } from '@/lib/profiles';
 import { useSession } from '@/lib/queries';
@@ -27,19 +27,22 @@ import { useTheme } from '@/lib/theme';
 import { toast } from '@/lib/toast';
 import { useStoreValue } from '@/lib/useStore';
 
-/** A step waiting on a PIN: whose PIN to ask for, and what to run with it. */
+/** A step waiting on a PIN: whose PIN to ask for, what to run with it, and what comes after. */
 interface Pending {
   title: string;
   confirm?: boolean;
   run: (pin: string) => Promise<PinResult | SwitchResult>;
   done: string;
+  /** A second step once this PIN passed (a new PIN after the current one). */
+  next?: (pin: string) => Pending;
 }
 
 /**
  * Settings > Profiles (F73): who is on this phone, switching, adding (sign in as another Jellyfin
  * user), a PIN per profile, kid-safe, signing a profile out and removing it, and whether to ask
  * who is listening at launch. Acting on another profile that has a PIN asks for that PIN; turning
- * kid-safe off asks for a parent's (a profile with a PIN that is not kid-safe).
+ * kid-safe off, or removing a kid-safe profile, asks for a parent's (a profile with a PIN that is
+ * not kid-safe).
  */
 function ProfilesContent() {
   const { t } = useTranslation();
@@ -59,14 +62,16 @@ function ProfilesContent() {
     fontWeight: '500' as const,
   };
 
-  /** Run an action; when it answers `pin`, ask for `whose` PIN and run it again with it. */
+  /** Run an action; when it answers `pin`, ask for that person's PIN and run it again with it. */
   const guarded = async (
     first: () => Promise<PinResult | SwitchResult>,
-    ask: Pending,
+    run: (pin: string) => Promise<PinResult | SwitchResult>,
+    done: string,
   ): Promise<void> => {
     const result = await first();
-    if (result.result === 'ok') toast(ask.done);
-    else if (result.result === 'pin') setPending(ask);
+    if (result.result === 'ok') toast(done);
+    else if (result.result === 'pin')
+      setPending({ title: t('profiles.pinTitle', { name: result.name }), run, done });
     else toast(pinMessage(result, t) ?? t('profiles.failed'), { tone: 'danger' });
   };
 
@@ -75,33 +80,53 @@ function ProfilesContent() {
     const done = t(hide ? 'profiles.hideExplicitOn' : 'profiles.hideExplicitOff', {
       name: account.userName,
     });
-    const guardian = guardians().find((a) => profileId(a) !== id);
-    void guarded(() => setHideExplicit(id, hide), {
-      title: t('profiles.pinTitle', { name: guardian?.userName ?? account.userName }),
-      run: (pin) => setHideExplicit(id, hide, pin),
+    void guarded(
+      () => setHideExplicit(id, hide),
+      (pin) => setHideExplicit(id, hide, pin),
       done,
-    }).then(() => {
-      // Songs cached before ratings were read carry none: read them again once.
-      if (hide && id === current) void refreshLibrary({ full: true });
-    });
+    );
   };
 
   const signOut = (account: SavedAccount): void => {
     const id = profileId(account);
-    void guarded(() => signOutProfile(id), {
-      title: t('profiles.pinTitle', { name: account.userName }),
-      run: (pin) => signOutProfile(id, pin),
-      done: t('profiles.signedOutDone', { name: account.userName }),
-    });
+    void guarded(
+      () => signOutProfile(id),
+      (pin) => signOutProfile(id, pin),
+      t('profiles.signedOutDone', { name: account.userName }),
+    );
   };
 
   const remove = (account: SavedAccount): void => {
     const id = profileId(account);
     setRemoving(null);
-    void guarded(() => removeProfile(id), {
+    void guarded(
+      () => removeProfile(id),
+      (pin) => removeProfile(id, pin),
+      t('profiles.removed', { name: account.userName }),
+    );
+  };
+
+  /** A new PIN, typed twice; changing one asks for the current PIN first. */
+  const pinStep = (id: string, name: string, title: string, currentPin?: string): Pending => ({
+    title,
+    confirm: true,
+    run: (pin) => setPin(id, pin, currentPin),
+    done: t('profiles.pinSaved', { name }),
+  });
+
+  const editPin = (account: SavedAccount): void => {
+    const id = profileId(account);
+    const has = !!options[id]?.pin;
+    const title = has ? t('profiles.changePin') : t('profiles.setPin');
+    if (!has) {
+      setPending(pinStep(id, account.userName, title));
+      return;
+    }
+    setPending({
       title: t('profiles.pinTitle', { name: account.userName }),
-      run: (pin) => removeProfile(id, pin),
-      done: t('profiles.removed', { name: account.userName }),
+      run: (pin) => verifyPin(id, pin),
+      done: '',
+      next: (current) => pinStep(id, account.userName, title, current),
     });
   };
 
@@ -109,7 +134,7 @@ function ProfilesContent() {
     const id = profileId(account);
     const o = options[id];
     const isActive = id === current;
-    const guardian = guardians().find((a) => profileId(a) !== id);
+    const guardian = guardianFor(id);
     return (
       <View
         key={id}
@@ -169,17 +194,7 @@ function ProfilesContent() {
               testID="set-pin"
               tone="secondary"
               title={o?.pin ? t('profiles.changePin') : t('profiles.setPin')}
-              onPress={() =>
-                setPending({
-                  title: o?.pin ? t('profiles.changePin') : t('profiles.setPin'),
-                  confirm: true,
-                  run: async (pin) => {
-                    await setPin(id, pin);
-                    return { result: 'ok' };
-                  },
-                  done: t('profiles.pinSaved', { name: account.userName }),
-                })
-              }
+              onPress={() => editPin(account)}
             />
           ) : null}
           {isActive && o?.pin ? (
@@ -275,6 +290,7 @@ function ProfilesContent() {
       {sheet}
       {pending ? (
         <PinSheet
+          key={`${pending.title}:${pending.confirm ? 'new' : 'check'}`}
           title={pending.title}
           {...(pending.confirm ? { confirm: true } : {})}
           onClose={() => setPending(null)}
@@ -282,8 +298,11 @@ function ProfilesContent() {
             const result = await pending.run(pin);
             const message = pinMessage(result, t);
             if (!message) {
-              toast(pending.done);
-              setPending(null);
+              if (pending.next) setPending(pending.next(pin));
+              else {
+                toast(pending.done);
+                setPending(null);
+              }
             }
             return message;
           }}

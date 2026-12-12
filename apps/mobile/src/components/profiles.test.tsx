@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import ProfilesScreen from '@/app/profiles';
 import WhoIsListening from '@/app/who';
-import { resetKvForTests, setItem } from '@/lib/kv';
+import { resetKvForTests } from '@/lib/kv';
 import { resetPlayerForTests } from '@/lib/player';
 import { digest, profilesStore, resetProfilesForTests } from '@/lib/profiles';
 import { toastStore } from '@/lib/toast';
@@ -21,9 +21,9 @@ const kid: Session = { server, userId: 'u-kid', userName: 'Kid', token: 'tok-kid
 const ashaId = `${server.id}:${session.userId}`;
 const kidId = `${server.id}:${kid.userId}`;
 
-async function twoProfiles(kidOptions: { pin: boolean; hideExplicit: boolean }): Promise<void> {
+async function twoProfiles(kid0: { pin: boolean; hideExplicit: boolean }): Promise<void> {
+  const kidOptions = { ...kid0, refresh: false };
   signIn();
-  setItem(`renaissance.profile.${kidId}`, JSON.stringify(kidOptions));
   if (kidOptions.pin)
     await pinVault.save(kidId, await createPinRecord('2468', 'salt-salt', digest));
   profilesStore.set({
@@ -37,11 +37,12 @@ async function twoProfiles(kidOptions: { pin: boolean; hideExplicit: boolean }):
       ],
     },
     options: {
-      [ashaId]: { pin: false, hideExplicit: false },
+      [ashaId]: { pin: false, hideExplicit: false, refresh: false },
       [kidId]: kidOptions,
     },
     askOnLaunch: true,
     picking: true,
+    locked: false,
   });
 }
 

@@ -15,7 +15,7 @@ import type { TextInputProps } from 'react-native';
 
 import { Button } from '@/components/Button';
 import { getItem, setItem } from '@/lib/kv';
-import { donePicking, quickConnectProfile, signInProfile } from '@/lib/profiles';
+import { donePicking, profilesStore, quickConnectProfile, signInProfile } from '@/lib/profiles';
 import { useSession } from '@/lib/queries';
 import { sessions } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
@@ -47,8 +47,12 @@ export default function SignIn() {
   const params = useLocalSearchParams<{ add?: string; user?: string; server?: string }>();
   const adding = params.add === '1';
   const { colors, radius, space, type, scale } = useTheme();
+  // A `server` from a link is used only when it is a profile's own server, never a new address.
+  const knownServer = profilesStore.get().list.accounts.some((a) => a.server.url === params.server)
+    ? params.server
+    : undefined;
   const [address, setAddress] = useState(
-    () => params.server ?? session.session?.server.url ?? getItem(LAST_SERVER_KEY) ?? '',
+    () => knownServer ?? session.session?.server.url ?? getItem(LAST_SERVER_KEY) ?? '',
   );
   const [userName, setUserName] = useState(params.user ?? '');
   const [password, setPassword] = useState('');

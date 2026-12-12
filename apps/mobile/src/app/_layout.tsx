@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Stack, useRootNavigationState, useRouter } from 'expo-router';
+import { Stack, usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { I18nextProvider, useTranslation } from 'react-i18next';
@@ -11,7 +11,7 @@ import { TrackMenu } from '@/components/TrackMenu';
 import { startApp } from '@/lib/app';
 import { i18n, restoreLanguage } from '@/lib/i18n';
 import { hydrate } from '@/lib/kv';
-import { prepareProfiles, profilesStore } from '@/lib/profiles';
+import { noteInstall, prepareProfiles, profilesStore } from '@/lib/profiles';
 import { retryUnlessNotFound } from '@/lib/queries';
 import { loadRecent } from '@/lib/recent';
 import { loadSettings } from '@/lib/settings';
@@ -31,6 +31,7 @@ export default function RootLayout() {
   useEffect(() => {
     let active = true;
     void Promise.all([hydrate(), restoreLanguage()]).then(() => {
+      noteInstall();
       prepareProfiles();
       loadSettings();
       loadRecent();
@@ -108,11 +109,17 @@ function Shell() {
  */
 function WhoIsListeningGate() {
   const picking = useStoreSlice(profilesStore, (s) => s.picking);
+  const locked = useStoreSlice(profilesStore, (s) => s.locked);
   const navigation = useRootNavigationState();
   const router = useRouter();
+  const pathname = usePathname();
   const ready = !!navigation?.key;
   useEffect(() => {
     if (picking && ready) router.push('/who');
   }, [picking, ready, router]);
+  // Locked (the app opened on a profile with a PIN): a link to any other page lands on the picker.
+  useEffect(() => {
+    if (locked && ready && pathname !== '/who' && pathname !== '/sign-in') router.push('/who');
+  }, [locked, ready, pathname, router]);
   return null;
 }

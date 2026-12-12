@@ -12,7 +12,7 @@ import type { Session } from '@renaissance/core';
 import { deleteLibrary, startLibrary, stopLibrary } from './library';
 import { watchNetwork } from './network';
 import { forgetQueue, getPlayer, restoreQueue } from './player';
-import { startProfiles } from './profiles';
+import { startProfiles, wipeIfReinstalled } from './profiles';
 import { sessionStore, sessions } from './session';
 
 let started = false;
@@ -43,5 +43,8 @@ export function startApp(queryClient: QueryClient): void {
     }
   });
   // The family profiles (F73) are read once the active one is restored from the Keychain.
-  void sessions.restore().then(() => startProfiles());
+  // A reinstall's Keychain leftovers go first, so it never comes back signed in.
+  void wipeIfReinstalled()
+    .then(() => sessions.restore())
+    .then(() => startProfiles());
 }

@@ -37,6 +37,11 @@ export function removeItem(key: string): void {
   });
 }
 
+/** Whether anything of the app's is stored (false on a fresh install), read after `hydrate`. */
+export function hasStoredItems(): boolean {
+  return memory.size > 0;
+}
+
 /** For tests. */
 export function resetKvForTests(): void {
   memory.clear();

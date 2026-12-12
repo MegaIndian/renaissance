@@ -18,6 +18,7 @@ export function expoRouterMock() {
     useLocalSearchParams: () => params,
     useNavigation: () => navigation,
     useRootNavigationState: () => ({ key: 'root' }),
+    usePathname: () => '/',
     router,
     Stack: { Screen: () => null },
   };

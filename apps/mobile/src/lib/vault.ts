@@ -7,8 +7,8 @@
 import { Server } from '@renaissance/core';
 import type { Session, SessionVault } from '@renaissance/core';
 import type { AccountList } from '@renaissance/core/accounts';
-import { parsePinRecord } from '@renaissance/core/profiles';
-import type { PinRecord } from '@renaissance/core/profiles';
+import { parseOptionsRecord, parsePinRecord } from '@renaissance/core/profiles';
+import type { PinRecord, ProfileOptions } from '@renaissance/core/profiles';
 import * as SecureStore from 'expo-secure-store';
 import { z } from 'zod';
 
@@ -69,6 +69,33 @@ export const profilesVault = {
   },
   async save(list: AccountList): Promise<void> {
     await SecureStore.setItemAsync(PROFILES_KEY, JSON.stringify(list), options);
+  },
+  async clear(): Promise<void> {
+    await SecureStore.deleteItemAsync(PROFILES_KEY, options);
+  },
+};
+
+/**
+ * Each profile's options (PIN set, kid-safe), in the Keychain beside the list: they guard the
+ * profiles, so they must not be lost (or reset) on their own while the tokens stay.
+ */
+const OPTIONS_KEY = 'renaissance.profileOptions';
+
+export const optionsVault = {
+  async load(): Promise<Record<string, ProfileOptions>> {
+    const raw = await SecureStore.getItemAsync(OPTIONS_KEY, options);
+    if (!raw) return {};
+    try {
+      return parseOptionsRecord(JSON.parse(raw));
+    } catch {
+      return {};
+    }
+  },
+  async save(record: Record<string, ProfileOptions>): Promise<void> {
+    await SecureStore.setItemAsync(OPTIONS_KEY, JSON.stringify(record), options);
+  },
+  async clear(): Promise<void> {
+    await SecureStore.deleteItemAsync(OPTIONS_KEY, options);
   },
 };
 

@@ -18,6 +18,11 @@ export const ProfileOptions = z.object({
   pin: z.boolean().default(false),
   /** Hide songs whose parental rating is for adults (`isExplicit`). */
   hideExplicit: z.boolean().default(false),
+  /**
+   * Kid-safe was turned on while another profile was active: read the library again in full the
+   * next time this one is (songs cached before ratings were read carry none).
+   */
+  refresh: z.boolean().default(false),
 });
 export type ProfileOptions = z.infer<typeof ProfileOptions>;
 
@@ -27,6 +32,17 @@ export const defaultProfileOptions: ProfileOptions = ProfileOptions.parse({});
 export function parseProfileOptions(raw: unknown): ProfileOptions {
   const parsed = ProfileOptions.safeParse(raw ?? {});
   return parsed.success ? parsed.data : defaultProfileOptions;
+}
+
+/** Every profile's options, by profile id; a damaged entry is the defaults, the others survive. */
+export function parseOptionsRecord(raw: unknown): Record<string, ProfileOptions> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).map(([id, value]) => [
+      id,
+      parseProfileOptions(value),
+    ]),
+  );
 }
 
 export const PIN_LENGTH = 4;

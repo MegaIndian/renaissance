@@ -15,6 +15,7 @@ import {
   kidSafe,
   lockDuration,
   parsePinRecord,
+  parseOptionsRecord,
   parseProfileOptions,
   pinLock,
   profileInitial,
@@ -36,9 +37,15 @@ const kid: Session = { server, userId: 'u-kid', userName: 'Kid', token: 'tok-kid
 
 describe('profile options', () => {
   it('defaults to no PIN and every song shown; damaged values are the defaults', () => {
-    expect(parseProfileOptions(undefined)).toEqual({ pin: false, hideExplicit: false });
-    expect(parseProfileOptions({ hideExplicit: true })).toEqual({ pin: false, hideExplicit: true });
-    expect(parseProfileOptions({ pin: 'yes' })).toEqual({ pin: false, hideExplicit: false });
+    const none = { pin: false, hideExplicit: false, refresh: false };
+    expect(parseProfileOptions(undefined)).toEqual(none);
+    expect(parseProfileOptions({ hideExplicit: true })).toEqual({ ...none, hideExplicit: true });
+    expect(parseProfileOptions({ pin: 'yes' })).toEqual(none);
+    expect(parseOptionsRecord({ a: { pin: true }, b: 'junk' })).toEqual({
+      a: { ...none, pin: true },
+      b: none,
+    });
+    expect(parseOptionsRecord([1])).toEqual({});
   });
 });
 

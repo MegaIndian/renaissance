@@ -1,5 +1,5 @@
 import type { SavedAccount } from '@renaissance/core/accounts';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -23,7 +23,7 @@ export default function WhoIsListening() {
   const params = useLocalSearchParams<{ profile?: string }>();
   const { colors, radius, space, type, scale } = useTheme();
   useSession();
-  const { list, options } = useStoreValue(profilesStore);
+  const { list, options, locked } = useStoreValue(profilesStore);
   const current = activeId();
   const close = (): void => {
     donePicking();
@@ -97,6 +97,8 @@ export default function WhoIsListening() {
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={{ padding: space[4], gap: space[3] }}
     >
+      {/* Opened on a profile with a PIN: no swipe away from the picker. */}
+      <Stack.Screen options={{ gestureEnabled: !locked }} />
       <Text
         accessibilityRole="header"
         style={{ color: colors.foreground, fontSize: type.display.size * scale, fontWeight: '600' }}
@@ -114,7 +116,7 @@ export default function WhoIsListening() {
           title={t('profiles.add')}
           onPress={() => router.push({ pathname: '/sign-in', params: { add: '1' } })}
         />
-        {current ? (
+        {current && !locked ? (
           <Button testID="who-close" tone="ghost" title={t('profiles.cancel')} onPress={close} />
         ) : null}
       </View>

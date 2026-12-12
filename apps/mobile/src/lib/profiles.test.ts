@@ -8,6 +8,9 @@ import { getItem, resetKvForTests, setItem } from './kv';
 import { getPlayer, loadQueue, resetPlayerForTests, saveQueue } from './player';
 import {
   activeId,
+  noteInstall,
+  removePin,
+  wipeIfReinstalled,
   profileId,
   profilesSaved,
   profilesStore,
@@ -49,7 +52,7 @@ const track = (id: string, rating?: string): Track => ({
 /** A Jellyfin that knows two users; `revoked` tokens answer 401. */
 const revoked = new Set<string>();
 const loggedOut: string[] = [];
-const fetchMock = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+const jellyfin = async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(String(input));
   const auth = String((init?.headers as Record<string, string> | undefined)?.Authorization ?? '');
   const token = /Token="([^"]+)"/.exec(auth)?.[1];
@@ -75,7 +78,8 @@ const fetchMock = jest.fn(async (input: string | URL | Request, init?: RequestIn
     return new Response(null, { status: 204 });
   }
   return json({ Items: [], TotalRecordCount: 0 });
-});
+};
+const fetchMock = jest.fn(jellyfin);
 
 /** Everything in the app's ordinary storage, as one string, to look for secrets in. */
 async function plainStorage(): Promise<string> {
@@ -105,6 +109,7 @@ beforeEach(async () => {
   resetKvForTests();
   revoked.clear();
   loggedOut.length = 0;
+  fetchMock.mockImplementation(jellyfin);
   resetPlayerForTests();
   sessions.reset();
   resetProfilesForTests();
@@ -196,7 +201,7 @@ describe('the PIN', () => {
     await expect(setPin(kidId, '1111')).rejects.toThrow();
 
     await switchProfile(kidId);
-    expect(await switchProfile(parentId)).toEqual({ result: 'pin' });
+    expect(await switchProfile(parentId)).toEqual({ result: 'pin', id: parentId, name: 'Sahil' });
     for (let left = 4; left >= 1; left -= 1)
       expect(await switchProfile(parentId, '0000')).toEqual({ result: 'wrong', triesLeft: left });
     expect(await switchProfile(parentId, '0000')).toMatchObject({ result: 'locked' });
@@ -229,7 +234,11 @@ describe('kid-safe', () => {
     await switchProfile(kidId);
     expect(kidSafeStore.get()).toBe(true);
 
-    expect(await setHideExplicit(kidId, false)).toEqual({ result: 'pin' });
+    expect(await setHideExplicit(kidId, false)).toEqual({
+      result: 'pin',
+      id: parentId,
+      name: 'Sahil',
+    });
     expect(await setHideExplicit(kidId, false, '9999')).toMatchObject({ result: 'wrong' });
     expect(kidSafeStore.get()).toBe(true);
     expect(await setHideExplicit(kidId, false, '4321')).toEqual({ result: 'ok' });
@@ -260,8 +269,8 @@ describe('sign out and remove', () => {
     await addKid();
     await setPin(kidId, '1357');
     await switchProfile(parentId);
-    expect(await signOutProfile(kidId)).toEqual({ result: 'pin' });
-    expect(await signOutProfile(kidId, '1357')).toEqual({ result: 'ok' });
+    expect(await signOutProfile(kidId)).toMatchObject({ result: 'pin', name: 'Kid' });
+    expect(await signOutProfile(kidId, '1357')).toMatchObject({ result: 'ok' });
     await profilesSaved();
     await new Promise((r) => setTimeout(r, 0));
     expect(loggedOut).toEqual(['tok-kid']);
@@ -276,11 +285,103 @@ describe('sign out and remove', () => {
   it('signing the active profile out leaves the others and asks who is listening', async () => {
     await launchSignedInAsParent();
     await addKid();
-    expect(await signOutProfile(kidId)).toEqual({ result: 'ok' });
+    expect(await signOutProfile(kidId)).toMatchObject({ result: 'ok' });
     expect(sessionStore.get().status).toBe('signedOut');
     expect(profilesStore.get().picking).toBe(true);
     expect(loggedOut).toEqual(['tok-kid']);
     expect(profileId(profilesStore.get().list.accounts[0]!)).toBe(parentId);
     expect(await switchProfile(parentId)).toMatchObject({ result: 'ok' });
+  });
+});
+
+describe('guards a child cannot get round', () => {
+  it('keeps the PIN and kid-safe in the Keychain, not in the app storage', async () => {
+    await launchSignedInAsParent();
+    await addKid();
+    await setHideExplicit(kidId, true);
+    await profilesSaved();
+    expect(keychain.get('renaissance.profileOptions')).toContain('"hideExplicit":true');
+    expect(await plainStorage()).not.toContain('hideExplicit');
+  });
+
+  it('a reinstall (no app storage, Keychain still full) starts signed out with nothing left', async () => {
+    await launchSignedInAsParent();
+    await addKid();
+    await setPin(kidId, '1357');
+    await profilesSaved();
+    resetKvForTests();
+    await AsyncStorage.clear();
+    resetProfilesForTests();
+    sessions.reset();
+    noteInstall();
+    await wipeIfReinstalled();
+    await sessions.restore();
+    await startProfiles();
+    expect(sessionStore.get().status).toBe('signedOut');
+    expect([...keychain.keys()].filter((k) => k.startsWith('renaissance.'))).toEqual([]);
+  });
+
+  it('making the parent kid-safe from the kid’s profile needs the parent’s PIN', async () => {
+    await launchSignedInAsParent();
+    await addKid();
+    await switchProfile(parentId);
+    await setPin(parentId, '4321');
+    await switchProfile(kidId);
+    await setHideExplicit(kidId, true);
+    expect(await setHideExplicit(parentId, true)).toMatchObject({ result: 'pin', name: 'Sahil' });
+    expect(profilesStore.get().options[parentId]?.hideExplicit).toBe(false);
+  });
+
+  it('removing a kid-safe profile needs a parent’s PIN, even from that profile', async () => {
+    await launchSignedInAsParent();
+    await addKid();
+    await switchProfile(parentId);
+    await setPin(parentId, '4321');
+    await switchProfile(kidId);
+    await setHideExplicit(kidId, true);
+    expect(await removeProfile(kidId)).toMatchObject({ result: 'pin', name: 'Sahil' });
+    expect(await removeProfile(kidId, '0000')).toMatchObject({ result: 'wrong' });
+    expect(profilesStore.get().list.accounts).toHaveLength(2);
+  });
+
+  it('changing a PIN needs the current one', async () => {
+    await launchSignedInAsParent();
+    await setPin(parentId, '4321');
+    expect(await setPin(parentId, '1111')).toMatchObject({ result: 'pin' });
+    expect(await setPin(parentId, '1111', '9999')).toMatchObject({ result: 'wrong' });
+    expect(await setPin(parentId, '1111', '4321')).toEqual({ result: 'ok' });
+    expect(await removePin(parentId, '4321')).toMatchObject({ result: 'wrong' });
+    expect(await removePin(parentId, '1111')).toEqual({ result: 'ok' });
+  });
+
+  it('opening on a profile with a PIN locks the picker until that PIN or another profile', async () => {
+    await launchSignedInAsParent();
+    await addKid();
+    await switchProfile(parentId);
+    await setPin(parentId, '4321');
+    await profilesSaved();
+    resetProfilesForTests();
+    setAskOnLaunch(false);
+    await startProfiles();
+    expect(profilesStore.get()).toMatchObject({ picking: true, locked: true });
+    expect(await switchProfile(parentId)).toMatchObject({ result: 'pin' });
+    expect(await switchProfile(parentId, '4321')).toMatchObject({ result: 'ok' });
+    expect(profilesStore.get()).toMatchObject({ picking: false, locked: false });
+  });
+
+  it('measures a lock by the server’s clock when it answers, not the phone’s', async () => {
+    await launchSignedInAsParent();
+    await addKid();
+    await setPin(kidId, '1357');
+    await switchProfile(parentId);
+    for (let i = 0; i < 5; i += 1) await switchProfile(kidId, '0000');
+    const serverNow = Date.now();
+    fetchMock.mockImplementation(async (input) =>
+      String(input).endsWith('/System/Info/Public')
+        ? new Response('{}', { headers: { Date: new Date(serverNow).toUTCString() } })
+        : new Response('{}', { status: 404 }),
+    );
+    jest.spyOn(Date, 'now').mockReturnValue(serverNow + 60 * 60_000);
+    expect(await switchProfile(kidId, '1357')).toMatchObject({ result: 'locked' });
   });
 });
