@@ -15,6 +15,7 @@ import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
 import { Button, LinkButton } from '../components/Button';
+import { DownloadSettings } from '../components/DownloadSettings';
 import { Icon } from '../components/Icon';
 import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -25,7 +26,8 @@ declare const __APP_VERSION__: string;
 
 /**
  * Settings (F67 shape, F84 switch, F27 quality, F5 token note): mode, appearance, language, playback
- * quality per network, album-aware shuffle, account and sign-out, library refresh, about.
+ * quality per network, album-aware shuffle, account and sign-out, library refresh, downloads (F34,
+ * F35, F36), about.
  */
 export function Settings() {
   const { t, i18n } = useTranslation();
@@ -270,6 +272,7 @@ export function Settings() {
                   </span>
                 </span>
               </label>
+              <DownloadSettings />
             </>
           ) : (
             <p className="text-caption text-muted-foreground">

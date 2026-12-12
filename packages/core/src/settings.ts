@@ -5,7 +5,7 @@
 import { z } from 'zod';
 
 import { supportedLanguages } from './i18n';
-import type { PlaybackSettings } from './playback-policy';
+import type { NetworkClass, PlaybackSettings } from './playback-policy';
 import type { Track } from './models';
 import type { StreamQuality } from './server-adapter';
 import { defaultPlaybackSettings } from './playback-policy';
@@ -25,9 +25,11 @@ export const qualityBitrate: Record<StreamingQuality, number> = {
 /**
  * What a download keeps (F34, F35): `streaming` follows the Wi-Fi streaming quality (F27), so the
  * original file when that is lossless and a transcode capped at its bitrate otherwise; `original`
- * keeps the file as the server has it. Either way a codec this device cannot play is transcoded. The setting screen for it is F35's.
+ * keeps the file as the server has it; `high`, `medium` and `low` cap a transcode at that step's
+ * bitrate whatever the streaming quality is. Either way a codec this device cannot play is
+ * transcoded.
  */
-export const DownloadQualitySetting = z.enum(['streaming', 'original']);
+export const DownloadQualitySetting = z.enum(['streaming', 'original', 'high', 'medium', 'low']);
 export type DownloadQualitySetting = z.infer<typeof DownloadQualitySetting>;
 
 export const Settings = z.object({
@@ -41,6 +43,8 @@ export const Settings = z.object({
   network: z.enum(['auto', 'wifi', 'cellular']).default('auto'),
   albumAwareShuffle: z.boolean().default(false),
   downloadQuality: DownloadQualitySetting.default('streaming'),
+  /** Downloads wait unless the network is Wi-Fi (F35); see `downloadsAllowed`. */
+  downloadWifiOnly: z.boolean().default(false),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -80,12 +84,27 @@ export function downloadQualityFor(
   track?: Pick<Track, 'codec' | 'container'>,
   directPlayCodecs: readonly string[] = defaultPlaybackSettings.directPlayCodecs,
 ): StreamQuality {
+  const choice = settings.downloadQuality;
   const maxBitrate =
-    settings.downloadQuality === 'original' ? 0 : qualityBitrate[settings.wifiQuality];
+    choice === 'original'
+      ? 0
+      : qualityBitrate[choice === 'streaming' ? settings.wifiQuality : choice];
   if (maxBitrate !== 0) return { maxBitrate };
   const codec = (track?.codec ?? track?.container)?.toLowerCase();
   if (track && (codec === undefined || !directPlayCodecs.includes(codec))) {
     return { maxBitrate: qualityBitrate.high };
   }
   return 'original';
+}
+
+/**
+ * Whether a download may run now (F35). With Wi-Fi only on, only a network known to be Wi-Fi (or
+ * one the person set to be treated as Wi-Fi) is; mobile data, no network and a network the device
+ * cannot name are not, the same reading the playback policy gives an unknown network.
+ */
+export function downloadsAllowed(
+  settings: Pick<Settings, 'downloadWifiOnly'>,
+  network: NetworkClass,
+): boolean {
+  return !settings.downloadWifiOnly || network === 'wifi';
 }

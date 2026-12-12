@@ -45,6 +45,7 @@
     "offlineUnreachable": "Can't reach your server. Only downloaded music plays.",
     "goOnline": "Go online",
     "tryAgain": "Try again",
-    "needsServer": "Not available offline"
+    "needsServer": "Not available offline",
+    "waitingForWifi": "Downloads are waiting for Wi-Fi. They start when this browser is on Wi-Fi, or when Wi-Fi only is turned off in Settings."
   }
 }

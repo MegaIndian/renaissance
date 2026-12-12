@@ -1,6 +1,6 @@
 import { formatBytes, quotaSummary } from '@renaissance/core';
-import type { DownloadGroupView, DownloadKind, StorageEstimate } from '@renaissance/core';
-import { useEffect, useState } from 'react';
+import type { DownloadGroupView, DownloadKind } from '@renaissance/core';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { downloadsSupported } from '../lib/downloaded';
@@ -12,7 +12,10 @@ import {
   retryDownload,
   startDownloads,
   useDownloads,
+  useWifiOnly,
 } from '../lib/downloads';
+import { useStorageEstimate } from '../lib/storage-estimate';
+import { useOffline } from '../lib/offline';
 import { toast } from '../lib/toast';
 import { Artwork, colorIndex } from '../components/Artwork';
 import { Button } from '../components/Button';
@@ -40,33 +43,6 @@ const failureKey = {
   network: 'downloads.failedNetwork',
 } as const;
 
-/** What the browser says about this site's storage; `null` until it answers or when it cannot. */
-function useStorage(): {
-  estimate: StorageEstimate | null;
-  persisted: boolean | null;
-  refresh: () => void;
-} {
-  const [estimate, setEstimate] = useState<StorageEstimate | null>(null);
-  const [persisted, setPersisted] = useState<boolean | null>(null);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let live = true;
-    const storage = typeof navigator !== 'undefined' ? navigator.storage : undefined;
-    storage
-      ?.estimate?.()
-      .then((e) => live && setEstimate(e))
-      .catch(() => undefined);
-    storage
-      ?.persisted?.()
-      .then((p) => live && setPersisted(p))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [tick]);
-  return { estimate, persisted, refresh: () => setTick((n) => n + 1) };
-}
-
 /**
  * Downloads (F34, F38): what this browser keeps for offline play, each with its size and, while it
  * downloads, a progress bar with pause, resume, retry and remove; above them the space the downloads
@@ -77,7 +53,9 @@ export function Downloads() {
   const { t } = useTranslation();
   const supported = downloadsSupported();
   const snapshot = useDownloads();
-  const { estimate, persisted, refresh } = useStorage();
+  const { estimate, persisted, refresh } = useStorageEstimate();
+  const wifi = useWifiOnly();
+  const offline = useOffline();
   useEffect(() => {
     if (supported) void startDownloads();
   }, [supported]);
@@ -159,6 +137,15 @@ export function Downloads() {
           </div>
         )}
       </section>
+
+      {!wifi.allowed &&
+      wifi.network !== 'offline' &&
+      !offline &&
+      snapshot.groups.some((view) => view.status === 'queued') ? (
+        <p role="status" className="rounded-md border border-border p-3 text-body">
+          {t('downloads.waitingForWifi')}
+        </p>
+      ) : null}
 
       {snapshot.failure === 'quota' ? (
         <p role="alert" className="rounded-md border border-danger p-3 text-body">
