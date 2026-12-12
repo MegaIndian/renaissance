@@ -9,7 +9,7 @@ import type {
   SearchGroup,
   Track,
 } from '@renaissance/core';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -50,6 +50,16 @@ type Hit =
 const loadAsk = withStrings(() => import('./AskAnswer'), ['answer', 'playlist', 'tracks']);
 type AskModule = Awaited<ReturnType<typeof loadAsk>>;
 
+/** The microphone's code and strings (F75 voice), fetched only where the browser can listen. */
+const loadVoice = withStrings(() => import('./AskVoice'), ['answer']);
+type VoiceModule = Awaited<ReturnType<typeof loadVoice>>;
+type VoiceParts = { module: VoiceModule; voice: ReturnType<VoiceModule['createVoice']> };
+
+/** Chrome and Safari can listen (Web Speech API); elsewhere there is no mic. */
+export function canListen(scope: object = window): boolean {
+  return 'SpeechRecognition' in scope || 'webkitSpeechRecognition' in scope;
+}
+
 const isCatalogue = (hit: Hit): hit is Extract<Hit, { kind: 'song' | 'catalogueAlbum' }> =>
   hit.kind === 'song' || hit.kind === 'catalogueAlbum';
 
@@ -87,7 +97,7 @@ export function AskBar({
   /** Phone: no hint line until there is something to say. */
   compact?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [value, setValue] = useState('');
   const [open, setOpen] = useState(false);
@@ -119,6 +129,45 @@ export function AskBar({
       live = false;
     };
   }, [wantsAsk, ask]);
+
+  // Spoken words go where typed ones do: into the box, then to the hub as an Ask (F75 voice).
+  const [voice, setVoice] = useState<VoiceParts | null>(null);
+  const heard = useCallback((text: string): void => {
+    setValue(text);
+    setAsked(null);
+    setOpen(true);
+    setActive(-1);
+  }, []);
+  const listens = signedIn && canListen();
+  useEffect(() => {
+    if (!listens || voice) return;
+    let live = true;
+    loadVoice().then(
+      (module) =>
+        live &&
+        setVoice({
+          module,
+          voice: module.createVoice((text) => {
+            heard(text);
+            // Read at the moment the words arrive: the hub may have come or gone since.
+            if (!hubStore.get().client) return;
+            rememberRecent(text);
+            void loadAsk().then(
+              (ask) => {
+                setAsk((current) => current ?? ask);
+                setAsked(text);
+              },
+              () => undefined,
+            );
+          }, i18n.language),
+        }),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [listens, voice, i18n.language, heard]);
+  useEffect(() => () => voice?.voice.cancel(), [voice]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -352,6 +401,7 @@ export function AskBar({
           autoComplete="off"
           enterKeyHint="search"
         />
+        {voice && listens ? <voice.module.MicButton voice={voice.voice} onHeard={heard} /> : null}
         {value ? (
           <button
             type="button"
@@ -374,6 +424,7 @@ export function AskBar({
           </kbd>
         )}
       </div>
+      {voice && listens ? <voice.module.VoiceStatus voice={voice.voice} /> : null}
       {compact && !value && !showList ? null : (
         <p className="text-caption text-muted-foreground" aria-live="polite">
           {hint}

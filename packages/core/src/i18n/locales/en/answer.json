@@ -56,6 +56,29 @@
         "tooManyRules": "You have {{count, number}} rules saved, the most the hub keeps. This one was not saved",
         "failed": "That didn't go through. Try again"
       }
+    },
+    "voice": {
+      "speak": "Speak",
+      "stop": "Stop listening",
+      "cancel": "Cancel",
+      "asking": "Renaissance listens only while the mic is on. Your words become text, then go to your hub like typed words",
+      "listening": "Listening in {{language}}…",
+      "language": "Speech language",
+      "languages": {
+        "en-US": "English (US)",
+        "en-IN": "English (India)",
+        "gu-IN": "ગુજરાતી (Gujarati)",
+        "hi-IN": "हिन्दी (Hindi)"
+      },
+      "problem": {
+        "denied": "The microphone or speech recognition is off for Renaissance. Turn it on in Settings, or type instead",
+        "unavailable": "Speech recognition isn't available here. Type instead",
+        "language": "This device can't recognise {{language}}. Pick another language or type",
+        "network": "Speech recognition couldn't reach the network. Type instead",
+        "nothingHeard": "Didn't catch that. Tap the mic and speak again",
+        "failed": "Listening stopped. Try again or type"
+      },
+      "dismiss": "OK"
     }
   }
 }
