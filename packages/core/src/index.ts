@@ -38,3 +38,5 @@ export { DISCOVER_VIBES } from './discover-vibes';
 export { createHubClient, HubError as HubClientError, parseSseChunk } from './hub-client';
 export type { HubClient, HubClientOptions } from './hub-client';
 export * from './daily-mixes';
+export * from './time-mix';
+export * from './new-for-you';

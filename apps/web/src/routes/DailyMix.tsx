@@ -1,5 +1,6 @@
 import { formatDuration } from '@renaissance/core';
-import type { DailyMixLabel, FacetKind } from '@renaissance/core';
+import { NEW_FOR_YOU_ID, TIME_MIX_ID, nextPartChange, wordsForTimeMix } from '@renaissance/core';
+import type { DailyMixLabel, DailyMixWords, FacetKind, TimeMix } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
@@ -17,6 +18,8 @@ import { useTrackRowHeight } from '../components/TrackList';
 import { TrackRow } from '../components/TrackRow';
 import { VirtualList } from '../components/VirtualList';
 import type { DailyMix as Mix } from '@renaissance/core';
+import { useTimeOfDayMix } from '../lib/more-mixes';
+import { NewForYouPage } from './NewForYou';
 
 const FACETS: readonly FacetKind[] = ['language', 'mood', 'energy', 'decade', 'genre', 'artist'];
 
@@ -40,9 +43,24 @@ function dayLabel(day: string, language: string): string {
   }).format(new Date(`${day}T12:00:00`));
 }
 
-function MixPage({ mix, day }: { mix: Mix; day: string }) {
+/**
+ * A mix's page. `words` and `details` stand in for the daily mix's own (the time-of-day mix, F78,
+ * names itself and says when it changes).
+ */
+function MixPage({
+  mix,
+  day,
+  words: given,
+  details,
+}: {
+  mix: Mix;
+  day: string;
+  words?: DailyMixWords;
+  details?: string;
+}) {
   const { t, i18n } = useTranslation();
-  const words = useMixWords(mix);
+  const own = useMixWords(mix);
+  const words = given ?? own;
   usePageTitle(words.name);
   const advanced = useMode() === 'advanced';
   const player = usePlayer();
@@ -75,10 +93,11 @@ function MixPage({ mix, day }: { mix: Mix; day: string }) {
           </p>
           {advanced ? (
             <p className="text-caption text-muted-foreground">
-              {[
-                t('dailyMixes.today', { date: dayLabel(day, i18n.language) }),
-                t('dailyMixes.basedOn', { facets: facetsOf(mix.label, t) }),
-              ].join(' ')}
+              {details ??
+                [
+                  t('dailyMixes.today', { date: dayLabel(day, i18n.language) }),
+                  t('dailyMixes.basedOn', { facets: facetsOf(mix.label, t) }),
+                ].join(' ')}
             </p>
           ) : null}
           <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -119,18 +138,50 @@ function MixPage({ mix, day }: { mix: Mix; day: string }) {
   );
 }
 
-/**
- * A daily mix (F42) at `/mix/:id`: its name and description in words, Play, Shuffle and Add to
- * queue, and its songs. Advanced mode adds the day it was made, what it was built from, and which
- * songs are new to the listener. Mixes change daily, so yesterday's address says so and links Home.
- */
-export function DailyMix() {
-  const { t } = useTranslation();
-  const { id } = useParams();
-  const { status, mixes, day } = useDailyMixes();
-  const mix = mixes.find((m) => m.id === id);
-  if (mix) return <MixPage mix={mix} day={day} />;
+/** "7:00 am" in the language, Latin digits. */
+function timeLabel(at: Date, language: string): string {
+  return new Intl.DateTimeFormat(`${language === 'gu' ? 'gu' : 'en'}-u-nu-latn`, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(at);
+}
+
+/** Advanced mode's line for the time-of-day mix: how much is played then, and when it changes. */
+function timeDetails(mix: TimeMix, t: TFunction, language: string): string {
+  const when = t(`dailyMixes.time.when.${mix.time.part}`);
+  return [
+    mix.time.plays
+      ? t('dailyMixes.time.share', { share: Math.round(mix.time.share * 100), when })
+      : t('dailyMixes.time.noShare', { when }),
+    t('dailyMixes.time.changes', { time: timeLabel(nextPartChange(new Date()), language) }),
+  ].join(' ');
+}
+
+/** The time-of-day mix (F78) at `/mix/time`: the same page, and it changes with the day. */
+function TimeMixPage() {
+  const { t, i18n } = useTranslation();
+  const { status, mix } = useTimeOfDayMix();
+  const words = useTimeMixWordsOrNull(mix);
+  if (mix && words)
+    return (
+      <MixPage
+        mix={mix}
+        day={mix.time.day}
+        words={words}
+        details={timeDetails(mix, t, i18n.language)}
+      />
+    );
   if (status === 'loading') return null;
+  return <MixMissing />;
+}
+
+function useTimeMixWordsOrNull(mix: TimeMix | null): DailyMixWords | null {
+  const { t, i18n } = useTranslation();
+  return mix ? wordsForTimeMix(mix, t, i18n.language) : null;
+}
+
+function MixMissing() {
+  const { t } = useTranslation();
   return (
     <EmptyState
       title={t('dailyMixes.notFound')}
@@ -142,4 +193,25 @@ export function DailyMix() {
       }
     />
   );
+}
+
+/**
+ * A daily mix (F42) at `/mix/:id`: its name and description in words, Play, Shuffle and Add to
+ * queue, and its songs. Advanced mode adds the day it was made, what it was built from, and which
+ * songs are new to the listener. Mixes change daily, so yesterday's address says so and links Home.
+ */
+export function DailyMix() {
+  const { id } = useParams();
+  // F78's two mixes share the address and the page.
+  if (id === TIME_MIX_ID) return <TimeMixPage />;
+  if (id === NEW_FOR_YOU_ID) return <NewForYouPage />;
+  return <DayMix id={id} />;
+}
+
+function DayMix({ id }: { id: string | undefined }) {
+  const { status, mixes, day } = useDailyMixes();
+  const mix = mixes.find((m) => m.id === id);
+  if (mix) return <MixPage mix={mix} day={day} />;
+  if (status === 'loading') return null;
+  return <MixMissing />;
 }

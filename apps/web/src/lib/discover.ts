@@ -111,6 +111,10 @@ export function discoverSeeds(
 
 /** Songs turned down in this tab: an answer already on its way when one was hidden leaves it out. */
 const hiddenHere = new Set<string>();
+/** Songs turned down in this tab, for lists kept elsewhere (the week's New for you, F78). */
+export function hiddenDiscoverSongs(): ReadonlySet<string> {
+  return hiddenHere;
+}
 /** The newest ask for each vibe: an older one that settles later changes nothing. */
 const latest = new Map<string, Promise<void>>();
 

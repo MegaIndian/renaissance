@@ -85,6 +85,44 @@
     "description": {
       "artists": "{{artists}} and songs like them: mostly ones you know, with a few you have not played much.",
       "plain": "Songs you play, with a few you have not played much that sound like them."
+    },
+    "time": {
+      "name": {
+        "morning": "Morning mix",
+        "afternoon": "Afternoon mix",
+        "evening": "Evening mix",
+        "night": "Late-night mix"
+      },
+      "when": {
+        "morning": "in the morning",
+        "afternoon": "in the afternoon",
+        "evening": "in the evening",
+        "night": "late at night"
+      },
+      "description": {
+        "playedFeel": "{{feel}} songs you play {{when}}, with a few you have not played much.",
+        "played": "Songs you play {{when}}, with a few you have not played much.",
+        "suitedFeel": "{{feel}} songs of yours for listening {{when}}, with a few you have not played much.",
+        "suited": "Songs of yours for listening {{when}}, with a few you have not played much."
+      },
+      "share": "{{share, number}}% of your plays are {{when}}.",
+      "noShare": "Few plays {{when}} yet, so this mix leans on the time of day.",
+      "changes": "Changes at {{time}}."
+    },
+    "newForYou": {
+      "name": "New for you",
+      "description": {
+        "both": "Songs in your library you have not played yet, and songs like yours to add.",
+        "library": "Songs in your library you have not played yet.",
+        "catalogue": "Songs like yours to add to your library."
+      },
+      "week": "Week of {{date}}. A new list on Monday.",
+      "fromLibrary": "In your library, not played yet",
+      "toAdd": "Not in your library yet",
+      "notInLibrary_one": "{{count, number}} to add",
+      "notInLibrary_other": "{{count, number}} to add",
+      "empty": "Nothing new this week",
+      "emptyBody": "Every song in your library has been played, and Discover has nothing to add yet."
     }
   }
 }
