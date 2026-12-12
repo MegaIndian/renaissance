@@ -971,6 +971,8 @@ export function createPipeline(deps: PipelineDeps) {
         'SLSKD_URL and LIDARR_URL are needed to fetch songs',
       );
     const resolved = await resolveIds(req);
+    // What an earlier attempt's rules skipped no longer stands: this attempt says its own.
+    if (resolved.ruleSkips) stores.requests.setRuleSkips(resolved.id, []);
     if (resolved.sourceFile) {
       // A retry after a failed import: the file is already in the downloads folder.
       update(resolved.id, {
@@ -1006,8 +1008,10 @@ export function createPipeline(deps: PipelineDeps) {
     let ranked: Scored[] = [];
     let excludedCount = 0;
     let fileCount = 0;
-    // Files the household rules left out, by vocabulary key, over every wording read (F80).
+    // Files the household rules left out, by vocabulary key, over every wording read (F80); a
+    // file two wordings both found counts once.
     const ruleCounts = new Map<string, number>();
+    const ruleSkipped = new Set<string>();
     const tried: string[] = [];
     // Every wording is searched at once: the Soulseek server answers nothing for some artist names
     // (searches with "beyonce" time out empty, 2026-12-05), and one after another each dead wording
@@ -1058,8 +1062,11 @@ export function createPipeline(deps: PipelineDeps) {
       const summary = `"${query}": ${candidates.length} files, ${result.ranked.length} usable`;
       tried.push(summary);
       excludedCount += result.excluded.length;
-      for (const { reason } of result.excluded) {
+      for (const { username, filename, reason } of result.excluded) {
         if (!reason.startsWith(RULE_REASON)) continue;
+        const file = `${username}\n${filename}`;
+        if (ruleSkipped.has(file)) continue;
+        ruleSkipped.add(file);
         const key = reason.slice(RULE_REASON.length);
         ruleCounts.set(key, (ruleCounts.get(key) ?? 0) + 1);
       }

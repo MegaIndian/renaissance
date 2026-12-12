@@ -46,7 +46,7 @@ export interface RulesClientOptions {
   fetch?: typeof fetch;
 }
 
-/** `/rules`: the caller's own rules (list, add, edit, delete) and, for an admin, the house's. */
+/** `/rules`: the caller's own rules (list, add, edit, delete) and, for an admin, everyone else's. */
 export function createRulesClient(options: RulesClientOptions) {
   const base = trimTrailingSlashes(options.url);
   const doFetch = options.fetch ?? fetch;
@@ -79,7 +79,7 @@ export function createRulesClient(options: RulesClientOptions) {
   return {
     /** The caller's own rules, oldest first. */
     list: () => call(Rule.array(), 'GET', '/rules'),
-    /** Every member's rules, read-only; a member gets `HubError` 403 `forbidden`. */
+    /** Every other member's rules, read-only; a member gets `HubError` 403 `forbidden`. */
     house: () => call(HouseRule.array(), 'GET', '/rules/house'),
     add: (text: string) => call(Rule, 'POST', '/rules', { text }),
     edit: (id: number, text: string) => call(Rule, 'PATCH', `/rules/${id}`, { text }),

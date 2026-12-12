@@ -23,7 +23,10 @@ export const rulesClientSource = {
 
 export interface RulesData {
   mine: Rule[];
-  /** Everyone's rules for an admin; null for a member (the hub answers 403). */
+  /**
+   * Everyone else's rules for an admin; null for a member (the hub answers 403) and for a hub older
+   * than the house view (404).
+   */
   house: HouseRule[] | null;
 }
 
@@ -32,7 +35,7 @@ export async function loadRules(client: RulesClient): Promise<RulesData> {
   const [mine, house] = await Promise.all([
     client.list(),
     client.house().catch((error: unknown) => {
-      if (error instanceof HubError && error.status === 403) return null;
+      if (error instanceof HubError && (error.status === 403 || error.status === 404)) return null;
       throw error;
     }),
   ]);

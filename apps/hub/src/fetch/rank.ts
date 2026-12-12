@@ -243,7 +243,7 @@ export function score(c: Candidate, want: Want): { scored?: Scored; excluded?: s
 
 export interface Ranking {
   ranked: Scored[];
-  excluded: { filename: string; reason: string }[];
+  excluded: { username: string; filename: string; reason: string }[];
 }
 
 export function rank(candidates: readonly Candidate[], want: Want): Ranking {
@@ -252,7 +252,8 @@ export function rank(candidates: readonly Candidate[], want: Want): Ranking {
   for (const c of candidates) {
     const r = score(c, want);
     if (r.scored) ranked.push(r.scored);
-    else if (r.excluded) excluded.push({ filename: c.filename, reason: r.excluded });
+    else if (r.excluded)
+      excluded.push({ username: c.username, filename: c.filename, reason: r.excluded });
   }
   ranked.sort(
     (a, b) =>

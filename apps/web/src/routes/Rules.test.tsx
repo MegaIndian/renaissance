@@ -6,10 +6,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { setHubForTests } from '../lib/hub';
+import { sessionStore } from '../lib/session';
 import { setLanguage } from '../lib/i18n';
 import { rulesClientSource } from '../lib/rules';
 import { updateSettings } from '../lib/settings';
 import { toastStore } from '../lib/toast';
+import { signInFake } from '../test/fakes';
 import { renderWithI18n } from '../test/render';
 import { Rules } from './Rules';
 
@@ -19,6 +21,7 @@ afterEach(() => {
   setHubForTests(null);
   toastStore.set(null);
   updateSettings({ mode: 'simple' });
+  sessionStore.set({ ...sessionStore.get(), status: 'signedOut', session: null });
 });
 
 const uses = (text: string): Rule['applies'] =>
@@ -59,16 +62,33 @@ function fakeRules(options: { admin?: boolean; house?: HouseRule[] } = {}) {
       return mine.splice(index, 1)[0]!;
     },
   };
+  signInFake();
   setHubForTests({ url: 'http://hub.test' } as unknown as HubClient);
   rulesClientSource.make = () => client;
   return { client, mine };
 }
 
 describe('Rules screen (F80)', () => {
-  it('says so when there is no hub', () => {
+  it('says so when there is no hub, and asks to sign in when signed out', () => {
     setLanguage('en');
+    const { unmount } = renderWithI18n(<Rules />);
+    expect(screen.getByText(/Sign in to see and change your rules/)).toBeInTheDocument();
+    unmount();
+    signInFake();
     renderWithI18n(<Rules />);
     expect(screen.getByText(/Rules need the hub/)).toBeInTheDocument();
+  });
+
+  it('shows the house view as nothing, not an error, on a hub without one (404)', async () => {
+    setLanguage('en');
+    const { client } = fakeRules();
+    client.house = async () => {
+      throw new HubClientError(404, 'not_found');
+    };
+    await client.add('no live versions');
+    renderWithI18n(<Rules />);
+    expect(await screen.findByText('no live versions')).toBeInTheDocument();
+    expect(screen.queryByText(/couldn't load/)).toBeNull();
   });
 
   it('adds a rule as typed, says where it is used, and Undo deletes it', async () => {
@@ -133,7 +153,7 @@ describe('Rules screen (F80)', () => {
     fakeRules();
     const { unmount } = renderWithI18n(<Rules />);
     await screen.findByText(/No rules yet/);
-    expect(screen.queryByText("Everyone's rules")).not.toBeInTheDocument();
+    expect(screen.queryByText("Everyone else's rules")).not.toBeInTheDocument();
     unmount();
     const house: HouseRule[] = [
       {
@@ -147,7 +167,7 @@ describe('Rules screen (F80)', () => {
     ];
     fakeRules({ admin: true, house });
     renderWithI18n(<Rules />);
-    const section = await screen.findByRole('region', { name: "Everyone's rules" });
+    const section = await screen.findByRole('region', { name: "Everyone else's rules" });
     expect(within(section).getByText('Mom')).toBeInTheDocument();
     expect(within(section).getByText('Dad likes the 80s Bollywood ones')).toBeInTheDocument();
     expect(within(section).queryByRole('button')).toBeNull();

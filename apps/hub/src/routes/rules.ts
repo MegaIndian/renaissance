@@ -2,7 +2,7 @@
  * /rules (F80): a person's standing preferences in their own words. `GET /rules` lists the
  * caller's own, `POST` adds one, `PATCH /rules/:id` rewords one, `DELETE /rules/:id` removes one
  * (how a `set_rule` card and the rules screen undo). Only the caller's own rules are ever changed;
- * `GET /rules/house` lets an admin read everyone's, and nobody can change another's.
+ * `GET /rules/house` lets an admin read everyone else's, and nobody can change another's.
  */
 import { RULES_MAX, RuleInput } from '@renaissance/core/rules';
 import type { Rule } from '@renaissance/core/rules';
@@ -27,8 +27,8 @@ export async function ruleRoutes(
   app.get('/rules', { preHandler: guard }, async (request) =>
     rules.list(request.profile!.id).map(withUses),
   );
-  app.get('/rules/house', { preHandler: [guard, requireAdmin] }, async () =>
-    rules.house().map(withUses),
+  app.get('/rules/house', { preHandler: [guard, requireAdmin] }, async (request) =>
+    rules.house(request.profile!.id).map(withUses),
   );
   app.post('/rules', { preHandler: guard }, async (request, reply) => {
     const parsed = RuleInput.safeParse(request.body);

@@ -26,8 +26,8 @@ export function ruleStore(db: DatabaseSync) {
   );
   const byProfile = db.prepare('SELECT * FROM rules WHERE profile = ? ORDER BY id');
   const countFor = db.prepare('SELECT COUNT(*) AS n FROM rules WHERE profile = ?');
-  const all = db.prepare(
-    'SELECT r.*, p.name AS profile_name FROM rules r JOIN profiles p ON p.id = r.profile ORDER BY p.name, r.id',
+  const others = db.prepare(
+    'SELECT r.*, p.name AS profile_name FROM rules r JOIN profiles p ON p.id = r.profile WHERE r.profile <> ? ORDER BY p.name, r.id',
   );
   const edit = db.prepare('UPDATE rules SET text = ? WHERE id = ? AND profile = ? RETURNING *');
   const remove = db.prepare('DELETE FROM rules WHERE id = ? AND profile = ? RETURNING *');
@@ -41,9 +41,9 @@ export function ruleStore(db: DatabaseSync) {
     count(profile: string): number {
       return (countFor.get(profile) as unknown as { n: number }).n;
     },
-    /** Every member's rules, by name: the admin's read-only house view. */
-    house(): HouseRule[] {
-      return (all.all() as unknown as (Row & { profile_name: string })[]).map((r) => ({
+    /** Everyone else's rules, by name: the admin's read-only house view beside their own. */
+    house(except: string): HouseRule[] {
+      return (others.all(except) as unknown as (Row & { profile_name: string })[]).map((r) => ({
         ...toRule(r),
         profileName: r.profile_name,
       }));

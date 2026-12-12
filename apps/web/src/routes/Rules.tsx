@@ -12,6 +12,7 @@ import { useMode } from '../lib/mode';
 import { addRule, deleteRule, editRule, loadRules, rulesClientSource } from '../lib/rules';
 import type { RulesData } from '../lib/rules';
 import { swallow } from '../lib/log';
+import { sessionStore } from '../lib/session';
 import { useStoreValue } from '../lib/useStore';
 
 type State = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; data: RulesData };
@@ -21,16 +22,34 @@ const input = `min-h-6 w-full min-w-0 rounded-sm border border-input-border bg-b
 /**
  * Rules and memory (F80): the person's own rules in their own words, added as typed, edited and
  * deleted with an Undo. The hub keeps to a rule it recognises when it fetches and builds mixes,
- * and keeps every rule for the assistant. An admin also reads the whole house's rules, read-only.
+ * and keeps every rule for the assistant. An admin also reads everyone else's rules, read-only.
  * Simple mode says where each rule is used in one line; advanced mode names each use and the date.
  */
 export function Rules() {
   const { t } = useTranslation();
   const hub = useStoreValue(hubStore);
-  const client = useMemo(() => (hub.client ? rulesClientSource.make() : null), [hub.client]);
+  const { session } = useStoreValue(sessionStore);
+  const token = session?.token;
+  // A sign-in or a switch of person makes a new client: nothing goes out with the old token.
+  const client = useMemo(
+    () => (hub.client && token ? rulesClientSource.make() : null),
+    [hub.client, token],
+  );
+  if (!client) {
+    return (
+      <Page>
+        <EmptyState title={token ? t('rules.noHub') : t('rules.signedOut')} />
+      </Page>
+    );
+  }
+  // A sign-in or a switch of person starts from nothing, never from the last one's list.
+  return <RulesFor key={token} client={client} />;
+}
+
+function RulesFor({ client }: { client: RulesClient }) {
+  const { t } = useTranslation();
   const [state, setState] = useState<State>({ status: 'loading' });
   const reload = useCallback(() => {
-    if (!client) return;
     void loadRules(client).then(
       (data) => setState({ status: 'ready', data }),
       (error: unknown) => {
@@ -40,14 +59,6 @@ export function Rules() {
     );
   }, [client]);
   useEffect(reload, [reload]);
-
-  if (!client) {
-    return (
-      <Page>
-        <EmptyState title={t('rules.noHub')} />
-      </Page>
-    );
-  }
   return (
     <Page>
       <AddRule client={client} changed={reload} />

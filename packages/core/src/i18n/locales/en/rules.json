@@ -32,10 +32,11 @@
       "assistant": "Assistant"
     },
     "added": "Added {{date}}",
-    "house": "Everyone's rules",
-    "houseIntro": "You can see the whole house's rules. Only each person can change their own.",
+    "house": "Everyone else's rules",
+    "houseIntro": "You can see the rest of the house's rules. Only each person can change their own.",
     "houseEmpty": "Nobody else has a rule yet.",
     "houseCount_one": "{{count}} rule",
-    "houseCount_other": "{{count}} rules"
+    "houseCount_other": "{{count}} rules",
+    "signedOut": "Sign in to see and change your rules."
   }
 }

@@ -259,7 +259,11 @@ export function discoverService(deps: {
     return { picks: out, artists };
   }
 
-  async function releases(artists: DeezerArtist[], ruled: Ruled): Promise<DiscoverRelease[]> {
+  async function releases(
+    artists: DeezerArtist[],
+    ruled: Ruled,
+    policy: RulePolicy,
+  ): Promise<DiscoverRelease[]> {
     const since = new Date(now() - RELEASE_DAYS * 24 * 60 * 60_000).toISOString().slice(0, 10);
     const lists = await Promise.all(
       artists.map((a) => quiet(deps.deezer.albums(a.id, 10, PATIENT))),
@@ -278,12 +282,16 @@ export function discoverService(deps: {
     const out: DiscoverRelease[] = [];
     fresh.forEach(({ album, artist }, i) => {
       const list = tracks[i] ?? [];
-      // A live album under "no live versions" is left out whole: its best song is a live take.
+      // A live album under "no live versions" is left out whole; otherwise it is shown as its most
+      // played song the rules allow, and counts as left out only when they allow none.
       if (ruled(album.title)) return;
       const best = [...list]
         .sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0))
-        .find((t) => !ruled(t.title));
-      if (!best) return;
+        .find((t) => !excludedBy(t.title, policy));
+      if (!best) {
+        if (list.length > 0) ruled(list[0]!.title);
+        return;
+      }
       const track: DeezerTrack = {
         ...best,
         artist: best.artist ?? { id: artist.id, name: artist.name },
@@ -310,10 +318,13 @@ export function discoverService(deps: {
     const cached = deps.cache.get<DeezerTrack[]>('discover:chart');
     const tracks = cached ?? (await quiet(deps.deezer.chart(CHART_MAX + 10, PATIENT))) ?? [];
     if (!cached && tracks.length) deps.cache.set('discover:chart', tracks, DISCOVER_TTL_MS);
-    return tracks
-      .filter((t) => !ruled(t.title))
-      .slice(0, CHART_MAX)
-      .map(songFromDeezer);
+    // Only a song that would have been shown counts as left out.
+    const shown: DeezerTrack[] = [];
+    for (const t of tracks) {
+      if (shown.length >= CHART_MAX) break;
+      if (!ruled(t.title)) shown.push(t);
+    }
+    return shown.map(songFromDeezer);
   }
 
   return {
@@ -370,13 +381,13 @@ export function discoverService(deps: {
         const vibe = await vibePicks(input.vibe, seeds, have, hidden, ruled);
         songRows = vibe.picks;
         // New releases from the vibe's own artists, not the profile's usual ones.
-        releaseRows = await releases(vibe.artists.slice(0, 8), ruled);
+        releaseRows = await releases(vibe.artists.slice(0, 8), ruled, policy);
         chartRows = [];
       } else {
         const artists = seeds.map((s) => ({ id: s.track.artist.id, name: s.track.artist.name }));
         [songRows, releaseRows, chartRows] = await Promise.all([
           picks(seeds, have, hidden, ruled),
-          releases(artists, ruled),
+          releases(artists, ruled, policy),
           chart(ruled),
         ]);
       }

@@ -370,6 +370,25 @@ describe('pipeline: a single', () => {
     expect(momDone?.ruleSkips).toBeUndefined();
   });
 
+  it('counts a file two wordings found once, and a retry drops what an earlier attempt skipped', async () => {
+    const live = response('a', [{ filename: '@@x\\Lil Wayne\\Fireman (Live).flac' }]);
+    const t = setup({ slskdResults: { 'lil wayne fireman': [live], fireman: [live] } });
+    t.stores.rules.add(sahil.id, 'no live versions');
+    const req = t.stores.requests.create(
+      { kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
+      sahil.id,
+    );
+    expect(await t.pipeline.run(req.id)).toMatchObject({
+      status: 'failed',
+      ruleSkips: [{ rule: 'no live versions', count: 1 }],
+    });
+    // The rule goes and the retry finds the same file usable: nothing was skipped this time.
+    t.stores.rules.remove(t.stores.rules.list(sahil.id)[0]!.id, sahil.id);
+    t.stores.requests.update(req.id, { status: 'requested' });
+    const again = await t.pipeline.run(req.id);
+    expect(again?.ruleSkips).toBeUndefined();
+  });
+
   it('tries the next file when a download errors, and fails after the last', async () => {
     const results = {
       'lil wayne fireman': [

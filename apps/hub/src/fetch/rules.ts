@@ -50,10 +50,13 @@ export function parseRules(texts: readonly string[]): RulePolicy {
   for (const raw of texts) {
     const text = normalize(raw);
     let matched = false;
-    if (NEGATIONS.test(text)) {
+    // A negation excludes the words of its own clause only: "live versions are fine, no remixes"
+    // keeps live takes and leaves remixes out.
+    for (const clause of raw.split(/[,;.!?]|\bbut\b|\bthough\b/i).map(normalize)) {
+      if (!NEGATIONS.test(clause)) continue;
       for (const key of Object.keys(VERSION_TOKENS)) {
         const word = key.replace(/\s+/g, ' ');
-        if (new RegExp(`\\b${word}(s|es|d| version| versions| songs| tracks)?\\b`).test(text)) {
+        if (new RegExp(`\\b${word}(s|es|d| version| versions| songs| tracks)?\\b`).test(clause)) {
           if (!policy.exclude.includes(key)) {
             policy.exclude.push(key);
             policy.sources[key] = raw;
@@ -96,20 +99,30 @@ export function ruleUses(text: string): RuleUse[] {
 }
 
 /**
- * The version key a song's own title carries that the rules exclude ("Halo (Live)" under "no live
- * versions"), unless the words the song was asked for carry it too. For mixes, where only the
- * title is known.
+ * The words of a song title that mark a version: what sits in brackets and what follows the last
+ * " - " ("Halo (Live)", "Halo - Live at Wembley", "Fireman [Radio Edit]"). "Live Forever" has none.
+ */
+export function versionMarkers(title: string): string[] {
+  const markers = [...title.matchAll(/[([]([^)\]]{1,120})[)\]]/g)].map((m) => m[1]!);
+  const dash = title.lastIndexOf(' - ');
+  if (dash > 0) markers.push(title.slice(dash + 3));
+  return markers.map((m) => m.replace(/[_-]/g, ' '));
+}
+
+/**
+ * The version key a song title's version marker carries that the rules exclude ("Halo (Live)"
+ * under "no live versions"), unless the words the song was asked for carry it too. For mixes,
+ * where only the title is known; a word in the song's own name ("Live Forever", "Cover Me Up") is
+ * never a version.
  */
 export function excludedBy(title: string, policy: RulePolicy, asked = ''): string | undefined {
   if (policy.exclude.length === 0) return undefined;
-  const spaced = title.replace(/[_-]/g, ' ');
+  const markers = versionMarkers(title);
+  if (markers.length === 0) return undefined;
   for (const key of policy.exclude) {
     const re = VERSION_TOKENS[key];
-    if (!re || !re.test(spaced)) continue;
+    if (!re || !markers.some((m) => re.test(m))) continue;
     if (asked && re.test(asked)) continue;
-    // "Clean" and "explicit" are tags on a release, not words a title uses on its own.
-    if (key === 'clean' && !/[([].*\b(clean|censored|radio)\b.*[)\]]|- .*radio/i.test(title))
-      continue;
     return key;
   }
   return undefined;

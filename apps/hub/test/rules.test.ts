@@ -31,6 +31,11 @@ describe('parseRules', () => {
     expect(p.unknown).toEqual([]);
   });
 
+  it('a negation excludes the words of its own clause only', () => {
+    expect(parseRules(['live versions are fine, no remixes']).exclude).toEqual(['remix']);
+    expect(parseRules(['no karaoke but live is ok']).exclude).toEqual(['karaoke']);
+  });
+
   it('keeps rules it cannot read as unknown', () => {
     const p = parseRules(['Dad likes the 80s Bollywood ones', 'live']);
     expect(p.exclude).toEqual([]);
@@ -51,6 +56,11 @@ describe('where a rule is used', () => {
     expect(excludedBy('Halo - Live at Wembley', policy)).toBe('live');
     expect(excludedBy('Halo (Remix)', policy)).toBe('remix');
     expect(excludedBy('Halo', policy)).toBeUndefined();
+    // A word of the song's own name is never a version.
+    expect(excludedBy('Live Forever', policy)).toBeUndefined();
+    expect(excludedBy('Live Your Life (feat. Rihanna)', policy)).toBeUndefined();
+    expect(excludedBy('Cover Me Up', parseRules(['no covers']))).toBeUndefined();
+    expect(excludedBy('Cover Me Up (Tribute)', parseRules(['no covers']))).toBe('cover');
     expect(excludedBy('Halo (Live)', policy, 'halo live')).toBeUndefined();
     expect(excludedBy('Halo (Live)', parseRules(['Dad likes the 80s Bollywood ones']))).toBe(
       undefined,
@@ -151,14 +161,14 @@ describe('/rules: own rules, edits, and the house view', () => {
     expect(t.stores.rules.list(sahil.id).map((r) => r.text)).toEqual(['prefer flac']);
   });
 
-  it("shows an admin the whole house's rules by name; a member gets 403", async () => {
+  it("shows an admin everyone else's rules by name; a member gets 403", async () => {
     const t = await setup();
     await t.mom.add('no live versions');
     await t.sahil.add('Dad likes the 80s Bollywood ones');
+    // The admin's own rules are on their own list already: the house view is everyone else's.
     const house = await t.sahil.house();
     expect(house.map((r) => HouseRule.parse(r))).toEqual([
       expect.objectContaining({ profileName: 'Mom', text: 'no live versions' }),
-      expect.objectContaining({ profileName: 'Sahil', text: 'Dad likes the 80s Bollywood ones' }),
     ]);
     await expect(t.mom.house()).rejects.toMatchObject({ status: 403, code: 'forbidden' });
     expect((await t.app.inject({ url: '/rules/house' })).statusCode).toBe(401);
