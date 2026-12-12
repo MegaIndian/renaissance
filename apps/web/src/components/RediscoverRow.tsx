@@ -66,7 +66,7 @@ export function RediscoverCard({ pick, advanced }: { pick: RediscoverPick; advan
   return (
     <div className="flex flex-col gap-1">
       {pick.kind === 'track' ? (
-        <TrackCard track={pick.item} onPlay={() => playPick(pick)} />
+        <TrackCard track={pick.item} onPlay={() => playPick(pick, t)} />
       ) : pick.kind === 'album' ? (
         <AlbumCard album={pick.item} />
       ) : (
@@ -82,7 +82,7 @@ export function RediscoverCard({ pick, advanced }: { pick: RediscoverPick; advan
           <SmallAction
             icon="play"
             label={t('rediscover.play', { title })}
-            onClick={() => playPick(pick)}
+            onClick={() => playPick(pick, t)}
           />
         ) : null}
         <SmallAction

@@ -40,7 +40,8 @@ export function snoozeStorageKey(serverId: string, userId: string): string {
   return `${PREFIX}${serverId}:${userId}`;
 }
 
-function read(key: string): RediscoverSnoozes {
+/** The stored map, or `null` when storage is refused (a private window). */
+function read(key: string): RediscoverSnoozes | null {
   try {
     const raw = JSON.parse(localStorage.getItem(PREFIX + key) ?? '{}') as unknown;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -48,7 +49,7 @@ function read(key: string): RediscoverSnoozes {
     for (const [k, v] of Object.entries(raw)) if (typeof v === 'string') out[k] = v;
     return activeSnoozes(out);
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -61,10 +62,15 @@ function write(key: string, snoozes: RediscoverSnoozes): void {
   }
 }
 
-/** The map for this user: the store's when it holds this user's, else read from storage. */
+/**
+ * The map for this user. Storage is the truth, read again before every change so a choice made in
+ * another tab is kept; the store stands in only when storage is refused.
+ */
 function snoozesFor(key: string): RediscoverSnoozes {
+  const stored = read(key);
+  if (stored) return stored;
   const state = snoozeStore.get();
-  return state.key === key ? state.snoozes : read(key);
+  return state.key === key ? state.snoozes : {};
 }
 
 function setSnoozes(key: string, snoozes: RediscoverSnoozes): void {
@@ -93,19 +99,29 @@ export function useRediscover(): RediscoverState {
   const snoozeState = useStoreValue(snoozeStore);
   // Until the effect below loads this user's map into the store, it is read from storage here.
   const snoozes = useMemo(
-    () => (key && snoozeState.key === key ? snoozeState.snoozes : key ? read(key) : {}),
+    () => (key && snoozeState.key === key ? snoozeState.snoozes : key ? snoozesFor(key) : {}),
     [key, snoozeState],
   );
   useEffect(() => {
-    if (key && snoozeStore.get().key !== key) snoozeStore.set({ key, snoozes: read(key) });
+    if (!key) return;
+    if (snoozeStore.get().key !== key) snoozeStore.set({ key, snoozes: snoozesFor(key) });
+    // "Not now" in another tab shows here too.
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === PREFIX + key) snoozeStore.set({ key, snoozes: snoozesFor(key) });
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, [key]);
   const logOpen = history.ready && history.key !== null && history.key === key;
+  // The whole log is read, so not on every logged play: when the row or page opens, then at most
+  // every ten minutes while it stays open. A play elsewhere reaches the picks sooner through the
+  // server's last-played date in the library snapshot.
   const events = useQuery({
-    queryKey: ['rediscover', history.key, history.version],
+    queryKey: ['rediscover', history.key],
     queryFn: () => getListeningLog()?.events() ?? Promise.resolve([]),
     enabled: logOpen,
-    placeholderData: (previous, q) => (q?.queryKey[1] === history.key ? previous : undefined),
-    staleTime: Number.POSITIVE_INFINITY,
+    staleTime: 10 * 60_000,
+    refetchInterval: 10 * 60_000,
   });
   // The day, not the instant: the picks move once a day, not on every render.
   const day = new Date().toDateString();
@@ -129,13 +145,17 @@ export function tracksOf(pick: RediscoverPick): Track[] {
   return [...cachedArtistTracks(pick.item.id)].sort((a, b) => b.playCount - a.playCount);
 }
 
-export function playPick(pick: RediscoverPick): void {
+export function playPick(pick: RediscoverPick, t: TFunction): void {
   const tracks = tracksOf(pick);
+  // Core leaves out picks with no song in the library; a sync between the two can still empty one.
   if (tracks.length) playNow(tracks, 0, REDISCOVER_SOURCE);
+  else toast(t('error.failed'), { tone: 'danger' });
 }
 
 export function queuePick(pick: RediscoverPick, t: TFunction): void {
-  addToQueue(tracksOf(pick), t, REDISCOVER_SOURCE);
+  const tracks = tracksOf(pick);
+  if (tracks.length) addToQueue(tracks, t, REDISCOVER_SOURCE);
+  else toast(t('error.failed'), { tone: 'danger' });
 }
 
 function current(): string | null {
@@ -162,7 +182,7 @@ export function showHidden(t: TFunction): void {
   setSnoozes(key, {});
   toast(t('rediscover.shownAgain'), {
     undo: () => {
-      if (current() === key) setSnoozes(key, activeSnoozes(before));
+      if (current() === key) setSnoozes(key, { ...snoozesFor(key), ...activeSnoozes(before) });
     },
   });
 }

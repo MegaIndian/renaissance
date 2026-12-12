@@ -245,17 +245,46 @@ describe('rediscover: albums and artists', () => {
     expect(result.artists[0]?.plays).toBe(25);
   });
 
-  it("uses an album's own server count when its songs are gone", () => {
+  it("uses an album's own server count when it runs ahead of its songs'", () => {
     const result = rediscover(
       {
-        tracks: [],
+        tracks: [track('1', { albumId: 'al', playCount: 1, lastPlayed: daysAgo(500) })],
         albums: [album('al', { playCount: 40, lastPlayed: daysAgo(400) })],
         artists: [],
       },
       [],
       { now: NOW },
     );
-    expect(result.albums[0]?.plays).toBe(40);
+    expect(result.albums.map((p) => [p.item.id, p.plays, p.lastPlayed])).toEqual([
+      ['al', 40, daysAgo(400)],
+    ]);
+  });
+
+  it('leaves out an album or artist with no song in the library: there is nothing to play', () => {
+    const result = rediscover(
+      {
+        tracks: [],
+        albums: [album('al', { playCount: 40, lastPlayed: daysAgo(400) })],
+        artists: [artist('ar', { isFavorite: true, playCount: 40, lastPlayed: daysAgo(400) })],
+      },
+      [],
+      { now: NOW },
+    );
+    expect(result.albums).toEqual([]);
+    expect(result.artists).toEqual([]);
+  });
+
+  it('reads an album date with an offset as the same instant', () => {
+    const result = rediscover(
+      {
+        tracks: [track('1', { albumId: 'al', artistIds: ['x'], playCount: 1 })],
+        albums: [album('al', { isFavorite: true, lastPlayed: '2025-01-01T05:00:00+09:00' })],
+        artists: [],
+      },
+      [],
+      { now: NOW },
+    );
+    expect(result.albums[0]?.lastPlayed).toBe('2024-12-31T20:00:00.000Z');
   });
 });
 

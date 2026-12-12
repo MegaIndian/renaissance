@@ -133,15 +133,19 @@ function later(a: string | undefined, b: string | undefined): string | undefined
 interface Heard {
   plays: number;
   lastPlayed: string | undefined;
+  /** Songs in the library behind it: none means nothing to play, and it is left out. */
+  songs: number;
 }
 
-function heard(plays: number, lastPlayed: string | undefined): Heard {
-  return { plays, lastPlayed };
+function heard(plays: number, lastPlayed: string | undefined, songs = 0): Heard {
+  // Normalised to UTC so picks compare by time as strings.
+  return { plays, lastPlayed: later(lastPlayed, undefined), songs };
 }
 
 function add(into: Heard, from: Heard): void {
   into.plays += from.plays;
   into.lastPlayed = later(into.lastPlayed, from.lastPlayed);
+  into.songs += 1;
 }
 
 /** Highest score first, then the one that went quiet most recently (closest to a year ago), then id. */
@@ -157,8 +161,8 @@ function byScore(a: Ranked, b: Ranked): number {
 
 /**
  * Everything the user loved or played a lot and has not heard for `quietDays` (default about a
- * year), best first, per kind. Items in the log but no longer in the library are left out: there is
- * nothing to play. Items with no known play are left out too: there is no telling when they were
+ * year), best first, per kind. Items in the log but no longer in the library, and albums and artists
+ * with no song in the library, are left out: there is nothing to play. Items with no known play are left out too: there is no telling when they were
  * loved.
  */
 export function rediscover(
@@ -179,6 +183,7 @@ export function rediscover(
       heard(
         Math.max(track.playCount, logPlays.get(track.id) ?? 0),
         later(track.lastPlayed, logLast.get(track.id)),
+        1,
       ),
     );
   }
@@ -229,7 +234,7 @@ export function rediscover(
     const out: RediscoverPick<K>[] = [];
     for (const item of items) {
       const stat = stats.get(item.id);
-      if (!stat?.lastPlayed) continue;
+      if (!stat?.lastPlayed || !stat.songs) continue;
       if (Date.parse(stat.lastPlayed) > quietBefore) continue;
       // An album's or artist's own server count can run ahead of its songs' (songs since removed).
       const plays = kind === 'track' ? stat.plays : Math.max(stat.plays, item.playCount);

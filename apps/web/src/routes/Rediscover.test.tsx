@@ -91,6 +91,12 @@ describe('Rediscover', () => {
     renderApp('/rediscover');
     const songs = await screen.findByRole('region', { name: 'Songs' });
     await within(songs).findByRole('button', { name: 'Play Long Gone' });
+    // Another tab hid something meanwhile: its choice is kept.
+    const later = new Date(Date.now() + 86_400_000).toISOString();
+    localStorage.setItem(
+      snoozeStorageKey(session.server.id, session.userId),
+      JSON.stringify({ 'album:elsewhere': later }),
+    );
     await user.click(within(songs).getByRole('button', { name: 'More options for Long Gone' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Not now' }));
     await waitFor(() =>
@@ -101,13 +107,15 @@ describe('Rediscover', () => {
     const stored = JSON.parse(
       localStorage.getItem(snoozeStorageKey(session.server.id, session.userId)) ?? '{}',
     ) as Record<string, string>;
-    expect(Object.keys(stored)).toEqual(['track:old2']);
+    expect(Object.keys(stored).sort()).toEqual(['album:elsewhere', 'track:old2']);
 
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(
       await within(songs).findByRole('button', { name: 'Play Long Gone' }),
     ).toBeInTheDocument();
-    expect(localStorage.getItem(snoozeStorageKey(session.server.id, session.userId))).toBeNull();
+    expect(localStorage.getItem(snoozeStorageKey(session.server.id, session.userId))).toBe(
+      JSON.stringify({ 'album:elsewhere': later }),
+    );
   });
 
   it('shows the album and artist with play, queue and Not now, and says why in advanced mode', async () => {

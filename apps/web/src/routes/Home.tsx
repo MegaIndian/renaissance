@@ -17,14 +17,22 @@ import { SyncStatus } from '../components/SyncStatus';
 
 const HOME = { kind: 'home' } as const;
 
-/** Rediscover (F45): its own chunk with its strings, so the shell carries only this. */
-const RediscoverRow = lazy(() =>
-  withStrings(() => import('../components/RediscoverRow'), ['rediscover', 'library'])().then(
-    (m) => ({ default: m.RediscoverRow }),
-    // An optional row: if its chunk or strings cannot load (offline), Home shows what it had.
-    () => ({ default: ({ fallback }: { fallback?: ReactNode }) => fallback ?? null }),
-  ),
-);
+/**
+ * Rediscover (F45): its own chunk with its strings, so the shell carries only this. An optional row:
+ * if its chunk or strings cannot load (offline), Home shows what it had, and the next Home asks again.
+ */
+function lazyRediscoverRow() {
+  return lazy(() =>
+    withStrings(() => import('../components/RediscoverRow'), ['rediscover', 'library'])().then(
+      (m) => ({ default: m.RediscoverRow }),
+      () => {
+        RediscoverRow = lazyRediscoverRow();
+        return { default: ({ fallback }: { fallback?: ReactNode }) => fallback ?? null };
+      },
+    ),
+  );
+}
+let RediscoverRow = lazyRediscoverRow();
 
 /**
  * Home (F7, F84). Simple mode, the default: greeting and three rows (My songs, Recently played, Made
