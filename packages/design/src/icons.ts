@@ -51,6 +51,8 @@ export const iconPaths = {
   filter: 'M4 5h16l-6 7v6l-4 2v-8L4 5Z',
   /** Session mood: a sparkle. */
   mood: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8ZM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7Z',
+  /** A rating star (F18); the star control fills it whole or by halves. */
+  star: 'M12 2.5l2.94 6.06 6.56.95-4.75 4.63 1.12 6.53L12 17.6l-5.87 3.07 1.12-6.53L2.5 9.51l6.56-.95Z',
   wifi: 'M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01',
 } as const;
 

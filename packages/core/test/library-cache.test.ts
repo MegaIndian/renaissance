@@ -275,7 +275,36 @@ describe('syncLibrary', () => {
     expect(snapshot.syncedAt).toBeNull();
   });
 
+  it('a cache filled before ratings is read in full once, then deltas resume with the ratings in (F18)', async () => {
+    const data = {
+      tracks: [t('a', 1, { rating: 4.5 }), t('b', 2)],
+      albums: [],
+      artists: [],
+      playlists: [],
+    };
+    const { lib } = fakeLibrary(data);
+    const store = new MemoryLibraryStore();
+    // What an older build left: songs without ratings, a watermark, and no `ratings` mark.
+    await store.replace('track', [t('a', 1), t('b', 2)]);
+    await store.writeMeta({
+      syncedAt: '2026-01-10T00:00:00.000Z',
+      watermark: { added: '2026-01-02T00:00:00.000Z', saved: '2026-01-02T00:00:00.000Z' },
+      albumArtistIds: [],
+    });
+    expect((await loadSnapshot(store)).ratingsSynced).toBe(false);
+    const first = await syncLibrary(lib, store);
+    expect(first.mode).toBe('full');
+    expect(first.snapshot.ratingsSynced).toBe(true);
+    expect(first.snapshot.tracks.find((x) => x.id === 'a')?.rating).toBe(4.5);
+    expect((await store.readMeta())?.ratings).toBe(true);
+    const next = await syncLibrary(lib, store);
+    expect(next.mode).toBe('delta');
+    expect(next.snapshot.ratingsSynced).toBe(true);
+    expect((await loadSnapshot(store)).tracks.find((x) => x.id === 'a')?.rating).toBe(4.5);
+  });
+
   it('buildSnapshot and emptySnapshot shapes', () => {
+    expect(emptySnapshot.ratingsSynced).toBe(false);
     expect(emptySnapshot.tracks).toEqual([]);
     const snap = buildSnapshot([], [], [artist('a1')], [], {
       syncedAt: '2026-01-01T00:00:00.000Z',

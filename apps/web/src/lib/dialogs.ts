@@ -12,7 +12,9 @@ export type Dialog =
       entries?: PlaylistEntry[];
       onDeleted?: () => void;
     }
-  | { kind: 'newPlaylist'; tracks?: Track[] };
+  | { kind: 'newPlaylist'; tracks?: Track[] }
+  /** Stars for one song (F18), from its menu in advanced mode. */
+  | { kind: 'rate'; track: Track };
 
 export const dialogStore = createStore<Dialog | null>(null);
 

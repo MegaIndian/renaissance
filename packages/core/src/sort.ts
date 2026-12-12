@@ -29,6 +29,10 @@ function yearOf(item: Sortable): number {
   return 'year' in item && item.year !== undefined ? item.year : 0;
 }
 
+function ratingOf(item: Sortable): number | undefined {
+  return 'rating' in item ? item.rating : undefined;
+}
+
 function time(value: string | undefined): number {
   return value ? Date.parse(value) : 0;
 }
@@ -69,9 +73,16 @@ export function sortItems<T extends Sortable>(
     playCount: (a: T, b: T) => a.playCount - b.playCount,
     lastPlayed: (a: T, b: T) => time(a.lastPlayed) - time(b.lastPlayed),
     lastSaved: byName,
+    rating: (a: T, b: T) => (ratingOf(a) ?? 0) - (ratingOf(b) ?? 0),
   }[key];
+  // Unrated songs come after the rated ones whichever way a rating sort runs (F18).
+  const unratedLast = (a: T, b: T): number =>
+    key === 'rating' ? Number(ratingOf(a) === undefined) - Number(ratingOf(b) === undefined) : 0;
   // Ties always fall back to the name ascending, whichever way the main key runs.
-  out.sort((a, b) => (order === 'asc' ? primary(a, b) : primary(b, a)) || byName(a, b));
+  out.sort(
+    (a, b) =>
+      unratedLast(a, b) || (order === 'asc' ? primary(a, b) : primary(b, a)) || byName(a, b),
+  );
   return out;
 }
 
@@ -81,6 +92,8 @@ export interface TrackFilter {
   year?: number;
   artistId?: string;
   albumId?: string;
+  /** Only songs rated at least this many stars (F18); unrated songs never match. */
+  minRating?: number;
 }
 
 export function filterTracks(tracks: readonly Track[], filter: TrackFilter): Track[] {
@@ -90,7 +103,8 @@ export function filterTracks(tracks: readonly Track[], filter: TrackFilter): Tra
       (!filter.genre || t.genres.includes(filter.genre)) &&
       (filter.year === undefined || t.year === filter.year) &&
       (!filter.artistId || t.artistIds.includes(filter.artistId)) &&
-      (!filter.albumId || t.albumId === filter.albumId),
+      (!filter.albumId || t.albumId === filter.albumId) &&
+      (filter.minRating === undefined || (t.rating !== undefined && t.rating >= filter.minRating)),
   );
 }
 

@@ -81,7 +81,9 @@ export type SortKey =
   | 'lastPlayed'
   | 'random'
   /** Most recently edited on the server first; used by the delta refresh, not offered in menus. */
-  | 'lastSaved';
+  | 'lastSaved'
+  /** The user's own star rating (F18); sorted from the cache, unrated songs last. */
+  | 'rating';
 export type SortOrder = 'asc' | 'desc';
 
 export interface ItemQuery {
@@ -182,6 +184,12 @@ export interface Favorites {
   set(session: Session, itemId: string, favorite: boolean): Promise<void>;
 }
 
+/** Per-user star ratings (F18, ADR 0031). */
+export interface Ratings {
+  /** Half stars from 0.5 to 5, or `null` to clear the rating. */
+  set(session: Session, itemId: string, stars: number | null): Promise<void>;
+}
+
 export interface MoveResult {
   /** The playlist as the server has it after the move, read back. */
   entries: PlaylistEntry[];
@@ -214,6 +222,8 @@ export interface UserDataChange {
   isFavorite?: boolean | undefined;
   playCount?: number | undefined;
   lastPlayed?: string | undefined;
+  /** Half stars; `null` when the push says the item is unrated now. */
+  rating?: number | null | undefined;
 }
 
 /** What the server pushes while connected (Jellyfin: the `/socket` websocket). */
@@ -234,6 +244,8 @@ export interface ServerAdapter {
   readonly quickConnect: QuickConnect;
   library(session: Session): Library;
   readonly favorites: Favorites;
+  /** Absent on a server that keeps no per-user rating; the screens then show no stars. */
+  readonly ratings?: Ratings;
   readonly playlists: Playlists;
   /**
    * The URL a track plays from. `direct`: the policy chose direct play, so the file itself is

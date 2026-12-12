@@ -72,16 +72,18 @@ export function useAlbumTracks(albumId: string | undefined) {
   return { ...query, tracks, fromCache: !query.data };
 }
 
-/** The server row with the cache's favourite, the higher play count and the later last play. */
+/** The server row with the cache's favourite and rating, the higher play count and the later last play. */
 export function overlayUserData(server: Track, local: Track): Track {
   const playCount = Math.max(server.playCount, local.playCount);
   // A side without a last play counts as never played (0), so the other side's date wins.
   const when = (iso: string | undefined): number => (iso ? Date.parse(iso) || 0 : 0);
   const lastPlayed =
     when(local.lastPlayed) > when(server.lastPlayed) ? local.lastPlayed : server.lastPlayed;
+  const { rating: _server, ...rest } = server;
   return {
-    ...server,
+    ...rest,
     isFavorite: local.isFavorite,
+    ...(local.rating !== undefined ? { rating: local.rating } : {}),
     playCount,
     ...(lastPlayed !== undefined ? { lastPlayed } : {}),
   };

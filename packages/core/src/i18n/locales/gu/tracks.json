@@ -38,5 +38,16 @@
   },
   "error": {
     "unreachable": "સર્વર સુધી પહોંચી શકાયું નહીં. તે પાછું આવે ત્યારે ફરી અજમાવો."
+  },
+  "rating": {
+    "label": "{{title}} માટે રેટિંગ",
+    "title": "{{title}}ને રેટ કરો",
+    "rate": "રેટ કરો",
+    "stars_one": "{{count, number}} સ્ટાર",
+    "stars_other": "{{count, number}} સ્ટાર",
+    "unrated": "રેટિંગ નથી",
+    "clear": "રેટિંગ દૂર કરો",
+    "rated": "{{title}}ને {{stars}} આપ્યા",
+    "cleared": "{{title}}નું રેટિંગ દૂર કર્યું"
   }
 }

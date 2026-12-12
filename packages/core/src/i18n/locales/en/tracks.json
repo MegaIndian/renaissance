@@ -38,5 +38,16 @@
   },
   "error": {
     "unreachable": "The server could not be reached. Try again when it is back."
+  },
+  "rating": {
+    "label": "Rating for {{title}}",
+    "title": "Rate {{title}}",
+    "rate": "Rate",
+    "stars_one": "{{count, number}} star",
+    "stars_other": "{{count, number}} stars",
+    "unrated": "Not rated",
+    "clear": "Clear rating",
+    "rated": "Rated {{title}} {{stars}}",
+    "cleared": "Cleared the rating of {{title}}"
   }
 }

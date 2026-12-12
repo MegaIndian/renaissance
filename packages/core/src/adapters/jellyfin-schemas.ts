@@ -15,6 +15,8 @@ export const JfUserData = z.object({
   LastPlayedDate: nullable(z.string()),
   PlaybackPositionTicks: nullable(z.number()),
   Played: nullable(z.boolean()),
+  /** 0 to 10, this user's own rating (10.9 and later write it through `/UserItems/{id}/UserData`). */
+  Rating: nullable(z.number()),
 });
 
 export const JfMediaStream = z.object({
@@ -81,6 +83,9 @@ export const JfSocketMessage = z.object({
 /** One entry of a `UserDataChanged` push: the item and what changed for this user. */
 export const JfUserDataEntry = z.object({
   ItemId: z.string(),
+  /** Always present in a 10.10 push (the user data's key); marks the entry as the whole record. */
+  Key: nullable(z.string()),
+  Rating: nullable(z.number()),
   IsFavorite: nullable(z.boolean()),
   PlayCount: nullable(z.number()),
   LastPlayedDate: nullable(z.string()),

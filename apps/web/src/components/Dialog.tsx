@@ -22,9 +22,12 @@ export function Dialog({
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    const first = card.current?.querySelector<HTMLElement>(
-      'input, button:not([aria-label="' + t('actions.close') + '"]), [tabindex]',
-    );
+    // A control can ask for the first focus (the rating dialog's checked star).
+    const first =
+      card.current?.querySelector<HTMLElement>('[data-autofocus]') ??
+      card.current?.querySelector<HTMLElement>(
+        'input, button:not([aria-label="' + t('actions.close') + '"]), [tabindex]',
+      );
     (first ?? card.current)?.focus();
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') onClose();

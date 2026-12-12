@@ -17,6 +17,7 @@ const sortLabelKey: Record<SortKey, string> = {
   lastPlayed: 'library.sortLastPlayed',
   random: 'library.sortRandom',
   lastSaved: 'library.sortDateAdded',
+  rating: 'library.sortRating',
 };
 
 /** Sort, order, view and filters in one line (F15); advanced mode only, simple mode uses the defaults. */

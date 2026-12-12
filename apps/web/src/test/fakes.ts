@@ -133,19 +133,27 @@ export class FakeAudio implements AudioPort {
 
 export interface FakeAdapterCalls {
   favorites: { id: string; favorite: boolean }[];
+  ratings: { id: string; stars: number | null }[];
   reports: PlaybackReport[];
   playlists: string[];
 }
 
 export interface FakeAdapterOptions {
-  fail?: { favorites?: boolean };
+  fail?: { favorites?: boolean; ratings?: boolean };
   /** Awaited before a favourite call answers, so a test can hold the server's answer back. */
   favoritesGate?: () => Promise<void>;
+  /** Awaited before a rating call answers, with the stars asked for. */
+  ratingsGate?: (stars: number | null) => Promise<void>;
 }
 
 export function fakeAdapter(options: FakeAdapterOptions = {}) {
   const fail = options.fail ?? {};
-  const calls: FakeAdapterCalls = { favorites: [], reports: [], playlists: [] };
+  const calls: FakeAdapterCalls = {
+    favorites: [],
+    ratings: [],
+    reports: [],
+    playlists: [],
+  };
   const page = <T>(items: T[]): Promise<{ items: T[]; total: number }> =>
     Promise.resolve({ items, total: items.length });
   const adapter = {
@@ -162,6 +170,13 @@ export function fakeAdapter(options: FakeAdapterOptions = {}) {
         await options.favoritesGate?.();
         if (fail.favorites) throw new Error('down');
         calls.favorites.push({ id, favorite });
+      },
+    },
+    ratings: {
+      set: async (_s: Session, id: string, stars: number | null) => {
+        calls.ratings.push({ id, stars });
+        await options.ratingsGate?.(stars);
+        if (fail.ratings) throw new Error('down');
       },
     },
     playlists: {
@@ -230,6 +245,7 @@ export function signInFake(options: FakeAdapterOptions = {}) {
   const snapshot = buildSnapshot(tracks, albums, artists, playlists, {
     syncedAt: '2026-11-17T21:00:00.000Z',
     albumArtistIds: ['a1'],
+    ratings: true,
   });
   libraryStore.set({
     snapshot,

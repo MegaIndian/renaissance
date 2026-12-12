@@ -40,6 +40,9 @@ export function Dialogs() {
           onDeleted={dialog.onDeleted}
         />
       );
+    case 'rate':
+      // The shell's own lazy `RateTrack` shows it (F18): the star code stays out of this chunk.
+      return null;
   }
 }
 
