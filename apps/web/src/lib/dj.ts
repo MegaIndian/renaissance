@@ -35,6 +35,8 @@ export const PREFETCH_SECONDS = 30;
 export const START_WINDOW_SECONDS = 8;
 /** A song left with less than this to go ended by itself; more, and someone skipped it. */
 export const NATURAL_END_SECONDS = 1.5;
+/** The longest the DJ talks; the hub's intros stay near 12 seconds, a template can run longer. */
+export const MAX_SPOKEN_SECONDS = 20;
 /** Steps and milliseconds of a volume ramp, so the duck is a fade and not a jump. */
 const RAMP_STEPS = 6;
 const RAMP_MS = 50;
@@ -147,6 +149,14 @@ export function createDj(deps: DjDeps): () => void {
     if (duckedTo !== 1) rampTo(1);
   };
 
+  /**
+   * A finished plan is let go once its song is playing (or it was the opening's): before the
+   * hand-over a tail intro stays known, so it is neither asked for nor said twice.
+   */
+  const release = (target: Plan): void => {
+    if (plan === target && (target.atStart || target.key === currentKey)) plan = null;
+  };
+
   const drop = (): void => {
     if (!plan) return;
     silence(plan);
@@ -200,8 +210,7 @@ export function createDj(deps: DjDeps): () => void {
       if (target.state !== 'speaking') return;
       target.state = 'done';
       if (target.watchdog) clearTimeout(target.watchdog);
-      // A tail intro stays known until the hand-over, so it is neither asked for nor said twice.
-      if (target.atStart && plan === target) plan = null;
+      release(target);
       rampTo(1);
     });
   };
@@ -239,13 +248,19 @@ export function createDj(deps: DjDeps): () => void {
     lastQueue = s.queue;
     last = { position: s.position, duration: s.duration };
     if (s.status === 'paused' || s.status === 'idle' || s.status === 'error') {
-      // A pause or a stop silences the voice, and that intro is not said again.
-      if (plan?.state === 'speaking') silence(plan);
+      // A pause or a stop silences the voice, and that intro is not said again; cut off, it does
+      // not count as said.
+      if (plan?.state === 'speaking') {
+        plan.speak = false;
+        silence(plan);
+        release(plan);
+      }
       return;
     }
     if (s.status !== 'playing') return;
     const key = keyOf(s);
     if (plan?.atStart) {
+      if (plan.intro && spokenSeconds(plan.intro.text) > MAX_SPOKEN_SECONDS) plan.speak = false;
       if (!plan.speak || plan.state === 'done') plan = null;
       else if (plan.state === 'ready' && plan.key === key) {
         if (s.position <= START_WINDOW_SECONDS) say(plan);
@@ -254,6 +269,9 @@ export function createDj(deps: DjDeps): () => void {
       // Waiting for the words, or saying them: the song's end is planned once they are done.
       if (plan) return;
     }
+    // The next song is playing and its words never came in time: it goes without.
+    if (plan && plan.key === key && plan.state === 'waiting' && s.position > START_WINDOW_SECONDS)
+      drop();
     if (s.duration <= 0) return;
     const remaining = s.duration - s.position;
     if (!plan && remaining <= PREFETCH_SECONDS) {
@@ -271,6 +289,13 @@ export function createDj(deps: DjDeps): () => void {
       if (speak) fetchIntro(plan, coming.track);
       return;
     }
+    // Words far longer than an intro (a template for a very long title) are not said.
+    if (
+      plan?.state === 'ready' &&
+      plan.intro &&
+      spokenSeconds(plan.intro.text) > MAX_SPOKEN_SECONDS
+    )
+      plan.speak = false;
     if (plan?.state === 'ready' && plan.speak && plan.intro) {
       if (plan.key === key) {
         // The words came after the hand-over: said over this song's opening, if still early.

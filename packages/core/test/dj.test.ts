@@ -116,6 +116,14 @@ describe('introProblem', () => {
     );
   });
 
+  it('takes facts out as whole words only', () => {
+    const facts = { title: 'Adele Song', artist: 'Adele', album: '21', year: 2021, language: 'en' };
+    expect(introProblem('From 2021, the album 21: Adele Song.', facts)).toBeNull();
+    expect(introProblem('Adele Song, 2121 plays.', facts)).toBe('unknown_figure');
+    // The language code is not a quoted word: "en" inside "golden" stays.
+    expect(introProblem('A golden one from Adele.', facts)).toBeNull();
+  });
+
   it('refuses markup and empty words', () => {
     expect(introProblem('  ', facts)).toBe('empty');
     expect(introProblem('Carefree from {album}', facts)).toBe('markup');

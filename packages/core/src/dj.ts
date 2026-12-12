@@ -115,14 +115,19 @@ export function spokenSeconds(text: string): number {
   return words / WORDS_PER_SECOND + 0.5;
 }
 
-/** Every piece of text in the facts (titles, names, genres, moods, the reason), longest first. */
+/**
+ * Every piece of text in the facts a sentence may quote (titles, names, genres, moods, the
+ * reason), longest first; the language code and the part of the day are not quoted words.
+ */
 function factTexts(facts: unknown): string[] {
   const out: string[] = [];
-  const walk = (value: unknown): void => {
+  const walk = (value: unknown, key?: string): void => {
+    if (key === 'language' || key === 'partOfDay') return;
     if (typeof value === 'string') {
       if (value.trim().length > 1) out.push(value.trim());
-    } else if (Array.isArray(value)) value.forEach(walk);
-    else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+    } else if (Array.isArray(value)) value.forEach((v) => walk(v));
+    else if (value && typeof value === 'object')
+      Object.entries(value).forEach(([k, v]) => walk(v, k));
   };
   walk(facts);
   return out.sort((a, b) => b.length - a.length);
@@ -147,7 +152,11 @@ export function introProblem(
   if (trimmed.length > MAX_INTRO_CHARS || words > MAX_INTRO_WORDS) return 'too_long';
   let rest = trimmed;
   for (const known of factTexts(facts))
-    rest = rest.replace(new RegExp(escapeRegExp(known), 'giu'), 'X');
+    // Whole words only: an album "21" is not taken out of the year 2021.
+    rest = rest.replace(
+      new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(known)}(?![\\p{L}\\p{M}\\p{N}])`, 'giu'),
+      'X',
+    );
   // A tag, a placeholder left unfilled or a list is not something to read aloud.
   if (/[{}<>*#[\]]/.test(rest)) return 'markup';
   const sentences = rest.split(/[.!?।]+(?:\s|$)/).filter((s) => s.trim()).length;

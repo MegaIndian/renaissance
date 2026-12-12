@@ -18,6 +18,7 @@ import {
   introFacts,
   introKey,
   introMessage,
+  clipWords,
   templateIntro,
 } from '../src/dj/intro.js';
 import { fillFacts, loadDjFixtures, readFacts, recordedDjClient } from '../src/dj/recorded.js';
@@ -157,6 +158,18 @@ describe('the template', () => {
     expect(templateIntro(introFacts(song({ album: undefined, year: undefined }), undefined))).toBe(
       'Up next, Monkeys Spinning Monkeys by Kevin MacLeod.',
     );
+  });
+
+  it('cuts a very long title or name at a word', () => {
+    const title =
+      'Symphony No. 9 in D minor, Op. 125 Choral: IV. Presto – Allegro assai – Allegro molto';
+    const text = templateIntro(
+      introFacts(song({ title, album: undefined, year: undefined }), undefined),
+    );
+    expect(text).toBe(
+      'Up next, Symphony No. 9 in D minor, Op. 125 Choral: IV. Presto by Kevin MacLeod.',
+    );
+    expect(clipWords('short')).toBe('short');
   });
 
   it('speaks Gujarati for a Gujarati profile, names in Latin letters', () => {

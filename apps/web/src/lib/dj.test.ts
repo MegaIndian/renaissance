@@ -36,6 +36,10 @@ function harness(
     voices?: string[];
     failIntro?: boolean;
     canDuck?: boolean;
+    /** Songs whose words never come back. */
+    hang?: string[];
+    /** The words the hub answers with, by song. */
+    text?: (request: DjIntroRequest) => string;
   } = {},
 ) {
   const store = createStore<PlayerSnapshot>(initialPlayerSnapshot);
@@ -75,8 +79,9 @@ function harness(
     intro: vi.fn(async (request: DjIntroRequest): Promise<DjIntro> => {
       asked.push(request);
       if (options.failIntro) throw new Error('hub down');
+      if (options.hang?.includes(request.trackId)) return new Promise<DjIntro>(() => undefined);
       return {
-        text: `Up next, ${request.title}.`,
+        text: options.text?.(request) ?? `Up next, ${request.title}.`,
         language: request.language,
         source: 'template',
         cached: false,
@@ -395,6 +400,68 @@ describe('the talking DJ, from the review', () => {
     await settle();
     expect(h.client.intro).not.toHaveBeenCalled();
     expect(h.said).toHaveLength(0);
+  });
+});
+
+describe('the talking DJ, second review', () => {
+  it('plans the song after when the intro was still talking at the hand-over', async () => {
+    const h = harness();
+    h.playMix();
+    await settle();
+    h.said[0]!.end();
+    await settle();
+    h.at(200 - PREFETCH_SECONDS);
+    await settle();
+    h.at(197.5);
+    await settle();
+    h.endSong();
+    await settle();
+    h.said[1]!.end();
+    await settle();
+    h.at(200 - PREFETCH_SECONDS);
+    await settle();
+    expect(h.asked.map((r) => r.trackId)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('gives up on words that never come once the song is under way', async () => {
+    const h = harness({ hang: ['b'] });
+    h.playMix();
+    await settle();
+    h.said[0]!.end();
+    await settle();
+    h.at(200 - PREFETCH_SECONDS);
+    await settle();
+    h.endSong();
+    await settle();
+    h.at(10);
+    h.at(200 - PREFETCH_SECONDS);
+    await settle();
+    expect(h.asked.map((r) => r.trackId)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('does not count a pause-cut intro as said', async () => {
+    const h = harness({ dj: { every: 'few' } });
+    h.playMix();
+    await settle();
+    h.at(1);
+    await settle();
+    h.pause();
+    await settle();
+    // Song a's intro was cut: b, the next song, is the next to get one.
+    h.at(2);
+    h.at(200 - PREFETCH_SECONDS);
+    await settle();
+    expect(h.asked.map((r) => r.trackId)).toEqual(['a']);
+  });
+
+  it('does not read out words far longer than an intro', async () => {
+    const h = harness({ text: () => Array.from({ length: 80 }, () => 'word').join(' ') });
+    h.playMix();
+    await settle();
+    h.at(1);
+    await settle();
+    expect(h.said).toHaveLength(0);
+    expect(h.duck()).toBe(1);
   });
 });
 

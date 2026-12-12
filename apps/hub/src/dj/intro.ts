@@ -29,6 +29,8 @@ import type { CacheStore } from '../db/cache.js';
 import type { Logger } from '../log.js';
 
 export const INTRO_TTL_MS = 30 * 24 * 60 * 60_000;
+/** Characters of a title, artist or album the template says. */
+export const TEMPLATE_FIELD_CHARS = 60;
 /**
  * A refused or cut-off intro's template is kept a week, so a song whose words the model keeps
  * getting wrong is not paid for on every play; an outage or a spent budget is not kept.
@@ -96,6 +98,14 @@ function t(language: 'en' | 'gu', key: string, values: Record<string, unknown>):
   return instance.t(key, values);
 }
 
+/** A very long title or name (a classical work, an ensemble) cut at a word to keep the line short. */
+export function clipWords(text: string, max = TEMPLATE_FIELD_CHARS): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  return (space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:–-]+$/, '');
+}
+
 /** "Up next, <title> by <artist>, from <album>, <year>." with whatever of album and year is known. */
 export function templateIntro(facts: IntroFacts): string {
   const variant =
@@ -107,9 +117,9 @@ export function templateIntro(facts: IntroFacts): string {
           ? 'year'
           : 'plain';
   return t(facts.language, `dj.template.${variant}`, {
-    title: facts.title,
-    artist: facts.artist,
-    album: facts.album,
+    title: clipWords(facts.title),
+    artist: clipWords(facts.artist),
+    album: facts.album && clipWords(facts.album),
     year: facts.year,
   });
 }
