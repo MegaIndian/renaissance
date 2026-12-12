@@ -196,18 +196,24 @@ export function fold(text: string): string {
     .trim();
 }
 
-const FEATURE = /\s*[([]\s*(?:feat|ft|featuring|with)\.?\s[^)\]]*[)\]]/gi;
-const FEATURE_TAIL = /\s+(?:feat|ft|featuring)\.?\s.*$/i;
+const FEATURE = /[([] ?(?:feat|ft|featuring|with)\.? [^()[\]]*[)\]]/gi;
+const FEATURE_TAIL = / (?:feat|ft|featuring)\.? .*$/i;
 /** Edition tags that do not make another recording; live, acoustic, remix and demo do. */
 const EDITION =
-  /\s*[([][^)\]]*(?:remaster|remastered|deluxe|edition|explicit|clean|bonus|anniversary|mono|stereo|album version|single version|radio edit)[^)\]]*[)\]]/gi;
+  /[([][^()[\]]*(?:remaster|remastered|deluxe|edition|explicit|clean|bonus|anniversary|mono|stereo|album version|single version|radio edit)[^()[\]]*[)\]]/gi;
 const DASH_EDITION =
-  /\s+-\s+(?:\d{4}\s+)?(?:remaster|remastered|deluxe|explicit|album version|single version|radio edit)\b.*$/i;
+  / - (?:\d{4} )?(?:remaster|remastered|deluxe|explicit|album version|single version|radio edit)\b.*$/i;
+
+/** Runs of white space as one space, trimmed. */
+function spaced(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
 
 /** The key two song titles compare by: featured artists and edition tags left out. */
 export function titleKey(title: string): string {
+  // One space between words first, so the patterns below meet no runs of spaces.
   return fold(
-    title
+    spaced(title)
       .replace(FEATURE, ' ')
       .replace(FEATURE_TAIL, ' ')
       .replace(EDITION, ' ')
@@ -227,7 +233,7 @@ export function isUnknownArtist(name: string | undefined): boolean {
 /** The first credited artist: "A feat. B", "A & B" and "A, B" compare as A. */
 export function artistKey(name: string): string {
   const first =
-    name.split(/\s*(?:,|;|\/|\bfeat\.?\s|\bft\.?\s|\bfeaturing\s|\bvs\.?\s|\bx\s)\s*/i)[0] ?? name;
+    spaced(name).split(/ ?(?:[,;/]|\b(?:feat|ft|vs)\.? |\bfeaturing |\bx ) ?/i)[0] ?? name;
   return fold(first);
 }
 
@@ -237,14 +243,15 @@ function genericTitle(key: string): boolean {
 }
 
 const DISC_SUFFIX =
-  /\s*(?:[([]\s*(?:disc|disk|cd|part)\s*(\d+)\s*[)\]]|[-–:,]?\s+(?:disc|disk|cd)\s*(\d+))\s*$/i;
+  /(?:[([] ?(?:disc|disk|cd|part) ?(\d+) ?[)\]]|[-–:,]? (?:disc|disk|cd) ?(\d+))$/i;
 
 /** "Album (Disc 2)", "Album CD2", "Album - Disk 2": the album's own name and the disc. */
 export function splitDisc(title: string): { base: string; disc?: number } {
-  const m = DISC_SUFFIX.exec(title);
-  if (!m) return { base: title.trim() };
+  const text = spaced(title);
+  const m = DISC_SUFFIX.exec(text);
+  if (!m) return { base: text };
   const disc = Number(m[1] ?? m[2]);
-  return { base: title.slice(0, m.index).trim(), disc };
+  return { base: text.slice(0, m.index).trim(), disc };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -591,7 +598,7 @@ export function trackFromPath(
 export function artistFromPath(path: string | undefined, title: string): string | undefined {
   if (!path) return undefined;
   const name = (path.split(/[\\/]/).pop() ?? '').replace(/\.[a-z0-9]{2,5}$/i, '');
-  const parts = name.split(/\s+-\s+/);
+  const parts = spaced(name).split(' - ');
   if (parts.length < 2) return undefined;
   const last = parts[parts.length - 1]!;
   if (titleKey(last) !== titleKey(title)) return undefined;

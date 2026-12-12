@@ -102,7 +102,7 @@ export function careStandin(seed: {
     const url = new URL(
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url,
     );
-    if (!url.toString().startsWith(STANDIN_URL)) return json({ error: 'not here' }, 404);
+    if (url.origin !== STANDIN_URL) return json({ error: 'not here' }, 404);
     if (down) throw new TypeError('fetch failed');
     const auth = (init.headers as Record<string, string> | undefined)?.authorization ?? '';
     if (!auth.includes(`Token="${STANDIN_KEY}"`)) return json(undefined, 401);

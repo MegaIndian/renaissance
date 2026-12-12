@@ -81,6 +81,16 @@ describe('words', () => {
     expect(isUnknownArtist(name)).toBe(unknown);
   });
 
+  it('stays fast on long runs of spaces and repeated brackets', () => {
+    const start = performance.now();
+    titleKey(`${'(ft '.repeat(20_000)}x`);
+    titleKey(`a${' '.repeat(50_000)}b`);
+    artistKey(`a${' '.repeat(50_000)}b`);
+    splitDisc(`a${' '.repeat(50_000)}b`);
+    artistFromPath(`/m/a${' '.repeat(50_000)}b.mp3`, 'b');
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('compares artists by the first credited one', () => {
     expect(artistKey('Beyoncé feat. JAY-Z')).toBe('beyonce');
     expect(artistKey('Beyonce, Jay-Z')).toBe('beyonce');
