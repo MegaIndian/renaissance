@@ -34,7 +34,9 @@ import type {
   DownloadRecord,
   DownloadRequest,
   DownloadsSnapshot,
+  NetworkClass,
   Playlist,
+  Settings,
   StreamQuality,
   Track,
 } from '@renaissance/core';
@@ -49,13 +51,12 @@ import {
   noteDownloadsLoaded,
 } from './downloaded';
 import { reportError } from './errors';
-import { networkFor } from './network';
 import { isOffline, offlineStore } from './offline';
 import { libraryStore } from './library';
 import { getPlayer } from './player';
 import { forgetPlaylistSongs, refreshPlaylistSongs } from './playlist-songs';
 import { sessionStore } from './session';
-import { settingsStore } from './settings';
+import { settingsStore, updateSettings } from './settings';
 
 noteDownloadsLoaded();
 
@@ -91,6 +92,8 @@ type Message =
 
 /** How long a tab waits for the downloading tab to answer. */
 const REPLY_MS = 10_000;
+/** Clear all and download again write a row per song in the downloading tab. */
+const BULK_REPLY_MS = 120_000;
 
 function newId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -132,24 +135,53 @@ function keptByAll(): Set<string> {
 function source(track: Track, quality: StreamQuality, account: string): string | null {
   const { session, adapter } = sessionStore.get();
   if (!session || !adapter || accountOf() !== account) return null;
-  if (isOffline() || !allowedNow()) return null;
+  if (isOffline() || !wifiOnlyState().allowed) return null;
   return quality === 'original'
     ? adapter.downloadUrl(session, track)
     : adapter.streamUrl(session, track, quality);
 }
 
-/**
- * True when Wi-Fi only (F35) lets a download run on this network. The network is the one playback
- * uses (`networkFor`): what the browser reports, else a computer as Wi-Fi and a phone as unknown,
- * which waits; the Network setting overrides either.
- */
-function allowedNow(): boolean {
-  const settings = settingsStore.get();
-  return downloadsAllowed(settings, networkFor(settings));
+export interface WifiOnlyState {
+  /** Downloads may run on this network now. */
+  allowed: boolean;
+  network: NetworkClass;
+  /**
+   * Where `network` comes from: the Network setting, the browser's `navigator.connection.type`, or,
+   * where the browser cannot tell Wi-Fi from mobile data, the kind of device (a computer counts as
+   * Wi-Fi, a phone or tablet as unknown).
+   */
+  from: 'setting' | 'browser' | 'device';
 }
 
-/** Whether downloads may run on this network now; follows the settings and the connection. */
-export const allowedStore = createStore<boolean>(true);
+/**
+ * The network as Wi-Fi only (F35) reads it. Unlike playback (`networkFor`) it ignores the
+ * connection's `effectiveType`: a slow Wi-Fi is still Wi-Fi.
+ */
+export function wifiOnlyState(settings: Settings = settingsStore.get()): WifiOnlyState {
+  const state = (network: NetworkClass, from: WifiOnlyState['from']): WifiOnlyState => ({
+    allowed: downloadsAllowed(settings, network),
+    network,
+    from,
+  });
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return state('offline', 'browser');
+  }
+  if (settings.network !== 'auto') return state(settings.network, 'setting');
+  const type = (navigator as Navigator & { connection?: { type?: string } }).connection?.type;
+  if (type === 'wifi' || type === 'ethernet') return state('wifi', 'browser');
+  if (type === 'cellular') return state('cellular', 'browser');
+  if (type === 'none') return state('offline', 'browser');
+  const coarse =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return state(coarse ? 'unknown' : 'wifi', 'device');
+}
+
+/** `wifiOnlyState()`, kept up to date with the settings and the connection. */
+export const wifiOnlyStore = createStore<WifiOnlyState>({
+  allowed: true,
+  network: 'wifi',
+  from: 'device',
+});
 
 function qualityOf(track: Track): StreamQuality {
   const settings = settingsStore.get();
@@ -329,7 +361,7 @@ async function run(command: Command): Promise<number | void> {
  * Here when this tab downloads (or no other tab can be told); otherwise sent to the one that does,
  * resolving when it answers.
  */
-async function act(command: Command): Promise<number | void> {
+async function act(command: Command, timeoutMs = REPLY_MS): Promise<number | void> {
   const out = channel;
   if (holder || !out) return run(command);
   const id = newId();
@@ -337,7 +369,7 @@ async function act(command: Command): Promise<number | void> {
     const timer = setTimeout(() => {
       waiting.delete(id);
       reject(new Error('The downloading tab did not answer'));
-    }, REPLY_MS);
+    }, timeoutMs);
     waiting.set(id, {
       resolve: (value) => {
         clearTimeout(timer);
@@ -687,9 +719,16 @@ function followConnection(): void {
 }
 
 function recheckNetwork(): void {
-  const allowed = allowedNow();
-  allowedStore.set(allowed);
-  if (allowed) current?.manager.kick();
+  const next = wifiOnlyState();
+  const before = wifiOnlyStore.get();
+  if (
+    next.allowed !== before.allowed ||
+    next.network !== before.network ||
+    next.from !== before.from
+  ) {
+    wifiOnlyStore.set(next);
+  }
+  if (next.allowed) current?.manager.kick();
   else if (holder) {
     void current?.manager
       .interrupt()
@@ -699,7 +738,7 @@ function recheckNetwork(): void {
 
 function followNetwork(): void {
   const recheck = recheckNetwork;
-  allowedStore.set(allowedNow());
+  wifiOnlyStore.set(wifiOnlyState());
   followConnection();
   settingsStore.subscribe(recheck);
   window.addEventListener('online', recheck);
@@ -707,7 +746,11 @@ function followNetwork(): void {
   window.addEventListener('storage', (event) => {
     if (event.key !== SETTINGS_KEY || !event.newValue) return;
     try {
-      settingsStore.set(parseSettings(JSON.parse(event.newValue)));
+      // Only what the queue reads: the language, theme and mode stay this tab's.
+      const { downloadQuality, downloadWifiOnly, network, wifiQuality } = parseSettings(
+        JSON.parse(event.newValue),
+      );
+      updateSettings({ downloadQuality, downloadWifiOnly, network, wifiQuality });
     } catch {
       /* the other tab's value is unreadable: keep this one's */
     }
@@ -716,8 +759,8 @@ function followNetwork(): void {
 
 if (typeof window !== 'undefined') followNetwork();
 
-export function useDownloadsAllowed(): boolean {
-  return useSyncExternalStore(allowedStore.subscribe, allowedStore.get);
+export function useWifiOnly(): WifiOnlyState {
+  return useSyncExternalStore(wifiOnlyStore.subscribe, wifiOnlyStore.get);
 }
 
 /** Finished songs of the signed-in account kept at another quality than a new download would be. */
@@ -738,7 +781,10 @@ export function browserDownloadBytes(): number {
 export async function redownloadOutdated(): Promise<number> {
   const account = accountOf();
   if (!account || !(await ensureDownloads())) return 0;
-  const queued = await act({ op: 'redownload', account, tab: TAB, keep: [...inUse()] });
+  const queued = await act(
+    { op: 'redownload', account, tab: TAB, keep: [...inUse()] },
+    BULK_REPLY_MS,
+  );
   return queued ?? 0;
 }
 
@@ -764,7 +810,7 @@ export async function clearDownloads(): Promise<{ target: DownloadTarget; tracks
       return record ? [record.track] : [];
     }),
   }));
-  await act({ op: 'clear', account, tab: TAB, keep: [...inUse()] });
+  await act({ op: 'clear', account, tab: TAB, keep: [...inUse()] }, BULK_REPLY_MS);
   return undo.filter((item) => item.tracks.length > 0);
 }
 

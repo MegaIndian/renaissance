@@ -3,7 +3,7 @@ import type { DownloadQualitySetting } from '@renaissance/core';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { hasDownloads } from '../lib/downloaded';
+import { DOWNLOADS_HINT } from '../lib/downloaded';
 import {
   browserDownloadBytes,
   clearDownloads,
@@ -12,9 +12,11 @@ import {
   restoreDownloads,
   startDownloads,
   useDownloads,
-  useDownloadsAllowed,
+  useWifiOnly,
 } from '../lib/downloads';
+import type { WifiOnlyState } from '../lib/downloads';
 import { useSettings } from '../lib/mode';
+import { useOffline } from '../lib/offline';
 import { updateSettings } from '../lib/settings';
 import { useStorageEstimate } from '../lib/storage-estimate';
 import { toast } from '../lib/toast';
@@ -22,16 +24,23 @@ import { Button } from './Button';
 import { Dialog } from './Dialog';
 import { focusRing } from './focus';
 
-/**
- * What the browser says the connection is, when it says (`navigator.connection.type`, Chrome on
- * Android and ChromeOS); `null` where it cannot tell Wi-Fi from mobile data (desktop browsers,
- * Safari, Firefox).
- */
-export function reportedConnection(): 'wifi' | 'cellular' | null {
-  const type = (navigator as Navigator & { connection?: { type?: string } }).connection?.type;
-  if (type === 'wifi' || type === 'ethernet') return 'wifi';
-  if (type === 'cellular') return 'cellular';
-  return null;
+const wifiOnlyCaption: Record<WifiOnlyState['from'], Partial<Record<string, string>>> = {
+  setting: { wifi: 'settings.wifiOnlySetWifi', cellular: 'settings.wifiOnlySetCellular' },
+  browser: {
+    wifi: 'settings.wifiOnlyReportsWifi',
+    cellular: 'settings.wifiOnlyReportsCellular',
+    offline: 'settings.wifiOnlyNoNetwork',
+  },
+  device: {},
+};
+
+/** True when this browser holds downloads (the hint the shell keeps), before any manager runs. */
+function hinted(): boolean {
+  try {
+    return localStorage.getItem(DOWNLOADS_HINT) === '1';
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -43,12 +52,13 @@ export function DownloadSettings() {
   const { t } = useTranslation();
   const settings = useSettings();
   const snapshot = useDownloads();
-  const allowed = useDownloadsAllowed();
+  const wifi = useWifiOnly();
+  const offline = useOffline();
   const { estimate, refresh } = useStorageEstimate();
   const [confirm, setConfirm] = useState<'clear' | 'redownload' | null>(null);
   // The manager reads the manifest; only where this browser holds downloads.
   useEffect(() => {
-    if (hasDownloads()) void startDownloads();
+    if (hinted()) void startDownloads();
   }, []);
   useEffect(refresh, [snapshot.bytes]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -57,7 +67,9 @@ export function DownloadSettings() {
   const songs = snapshot.done.size;
   const others = Math.max(0, browserDownloadBytes() - snapshot.bytes);
   const summary = quotaSummary(estimate, snapshot.bytes);
-  const reported = reportedConnection();
+  // Every song of the account's downloads, finished, partly downloaded or waiting.
+  const held = new Set(snapshot.groups.flatMap((view) => view.group.trackIds)).size;
+  const caption = wifiOnlyCaption[wifi.from][wifi.network] ?? 'settings.wifiOnlyCannotTell';
 
   const qualityOptions: { value: DownloadQualitySetting; label: string }[] = [
     { value: 'streaming', label: t('settings.downloadQualityStreaming') },
@@ -136,16 +148,10 @@ export function DownloadSettings() {
         </span>
         <span className="flex flex-col">
           <span className="font-medium">{t('settings.wifiOnly')}</span>
-          <span className="text-caption text-muted-foreground">
-            {reported === 'wifi'
-              ? t('settings.wifiOnlyReportsWifi')
-              : reported === 'cellular'
-                ? t('settings.wifiOnlyReportsCellular')
-                : t('settings.wifiOnlyCannotTell')}
-          </span>
+          <span className="text-caption text-muted-foreground">{t(caption)}</span>
         </span>
       </label>
-      {settings.downloadWifiOnly && !allowed ? (
+      {!wifi.allowed && wifi.network !== 'offline' && !offline ? (
         <p role="status" className="text-caption text-muted-foreground">
           {t('settings.wifiOnlyWaiting')}
         </p>
@@ -181,7 +187,7 @@ export function DownloadSettings() {
         <Dialog
           title={t('settings.clearTitle')}
           description={t('settings.clearBody', {
-            count: songs,
+            count: held,
             size: formatBytes(snapshot.bytes),
           })}
           onClose={() => setConfirm(null)}

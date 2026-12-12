@@ -6,19 +6,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MANIFEST_DB } from '../lib/download-storage';
 import { downloadedStore } from '../lib/downloaded';
 import {
-  allowedStore,
   download,
   downloadsStore,
   resetDownloads,
   startDownloads,
+  wifiOnlyState,
+  wifiOnlyStore,
 } from '../lib/downloads';
 import { setLanguage } from '../lib/i18n';
+import { offlineStore } from '../lib/offline';
 import { sessionStore } from '../lib/session';
 import { settingsStore, updateSettings } from '../lib/settings';
 import { signInFake, tracks } from '../test/fakes';
 import { fakeDownloadServer, installOpfs } from '../test/opfs';
 import { renderApp } from '../test/render';
-import { reportedConnection } from './DownloadSettings';
 
 let opfs: ReturnType<typeof installOpfs>;
 let server: ReturnType<typeof fakeDownloadServer>;
@@ -65,6 +66,7 @@ afterEach(async () => {
   opfs.uninstall();
   Reflect.deleteProperty(navigator, 'connection');
   connection = null;
+  offlineStore.set({ manual: false, unreachable: false });
 });
 
 const albumTracks = tracks.filter((t) => t.albumId === 'al1');
@@ -116,7 +118,9 @@ describe('download quality', () => {
     expect(await screen.findByText('2 downloaded songs are at another quality.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Download again' }));
     const dialog = screen.getByRole('dialog', { name: 'Download 2 songs again?' });
-    expect(dialog).toHaveAccessibleDescription(/the song needs the server/);
+    expect(dialog).toHaveAccessibleDescription(
+      /keeps its current file until its new download starts/,
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Download again' }));
     expect(await screen.findByText('2 songs will download again')).toBeInTheDocument();
     await waitFor(() => expect(downloadsStore.get().done.size).toBe(2));
@@ -156,7 +160,7 @@ describe('Wi-Fi only', () => {
     await waitFor(() => expect(server.requests).toHaveLength(2));
     expect(screen.queryByText(/waiting for Wi-Fi/)).not.toBeInTheDocument();
     conn.set('cellular');
-    expect(allowedStore.get()).toBe(false);
+    expect(wifiOnlyStore.get().allowed).toBe(false);
     server.release();
     await waitFor(() => expect(downloadsStore.get().groups[0]?.status).toBe('queued'));
     expect(downloadsStore.get().done.size).toBe(0);
@@ -190,7 +194,7 @@ describe('Wi-Fi only', () => {
       await screen.findByText(/This browser can't tell Wi-Fi from mobile data\./),
     ).toBeInTheDocument();
     // jsdom has a fine pointer: a computer.
-    expect(allowedStore.get()).toBe(true);
+    expect(wifiOnlyStore.get().allowed).toBe(true);
     expect(screen.queryByText('Downloads are waiting for Wi-Fi.')).not.toBeInTheDocument();
     // A phone without a connection type: the network is unknown, so a download waits ...
     const matchMedia = window.matchMedia;
@@ -198,33 +202,69 @@ describe('Wi-Fi only', () => {
       ({ ...matchMedia(query), matches: query.includes('coarse') }) as MediaQueryList;
     try {
       window.dispatchEvent(new Event('online'));
-      expect(allowedStore.get()).toBe(false);
+      expect(wifiOnlyStore.get().allowed).toBe(false);
       expect(await screen.findByText('Downloads are waiting for Wi-Fi.')).toBeInTheDocument();
       // ... unless the person set the network to be treated as Wi-Fi.
       updateSettings({ network: 'wifi' });
-      expect(allowedStore.get()).toBe(true);
+      expect(wifiOnlyStore.get().allowed).toBe(true);
     } finally {
       window.matchMedia = matchMedia;
     }
   });
 
-  it('reads the connection the browser reports', () => {
-    expect(reportedConnection()).toBeNull();
+  it('reads the connection the browser reports, and a slow Wi-Fi is still Wi-Fi', () => {
+    const on = { ...settingsStore.get(), downloadWifiOnly: true };
+    expect(wifiOnlyState(on)).toEqual({ allowed: true, network: 'wifi', from: 'device' });
     installConnection('ethernet');
-    expect(reportedConnection()).toBe('wifi');
+    expect(wifiOnlyState(on)).toEqual({ allowed: true, network: 'wifi', from: 'browser' });
     installConnection('cellular');
-    expect(reportedConnection()).toBe('cellular');
-    installConnection('unknown');
-    expect(reportedConnection()).toBeNull();
+    expect(wifiOnlyState(on)).toEqual({ allowed: false, network: 'cellular', from: 'browser' });
+    expect(wifiOnlyState({ ...on, network: 'wifi' })).toMatchObject({
+      allowed: true,
+      from: 'setting',
+    });
+    installConnection('none');
+    expect(wifiOnlyState(on)).toMatchObject({ allowed: false, network: 'offline' });
+    // Desktop Chrome: no type, and a congested Wi-Fi reports a slow effective type.
+    const conn = installConnection(undefined);
+    Object.assign(conn, { effectiveType: '3g' });
+    expect(wifiOnlyState(on)).toEqual({ allowed: true, network: 'wifi', from: 'device' });
+    expect(wifiOnlyState({ ...on, downloadWifiOnly: false, network: 'cellular' }).allowed).toBe(
+      true,
+    );
+  });
+
+  it('says what the Network setting decides, and says nothing of Wi-Fi when there is no network', async () => {
+    signInFake();
+    updateSettings({ downloadWifiOnly: true, network: 'cellular' });
+    renderApp('/settings');
+    expect(
+      await screen.findByText('Network is set to Treat as mobile data above, so downloads wait.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Downloads are waiting for Wi-Fi.')).toBeInTheDocument();
+    updateSettings({ network: 'auto' });
+    installConnection('none');
+    window.dispatchEvent(new Event('offline'));
+    expect(await screen.findByText('This browser has no network right now.')).toBeInTheDocument();
+    expect(screen.queryByText('Downloads are waiting for Wi-Fi.')).not.toBeInTheDocument();
   });
 
   it("follows another tab's change to the settings", async () => {
     await startDownloads();
-    const value = JSON.stringify({ ...settingsStore.get(), downloadWifiOnly: true });
+    const value = JSON.stringify({
+      ...settingsStore.get(),
+      downloadWifiOnly: true,
+      downloadQuality: 'low',
+      theme: 'dark',
+    });
     window.dispatchEvent(
       new StorageEvent('storage', { key: 'renaissance.settings', newValue: value }),
     );
-    expect(settingsStore.get().downloadWifiOnly).toBe(true);
+    expect(settingsStore.get()).toMatchObject({
+      downloadWifiOnly: true,
+      downloadQuality: 'low',
+      theme: 'system',
+    });
     window.dispatchEvent(
       new StorageEvent('storage', { key: 'renaissance.settings', newValue: '{' }),
     );
@@ -264,7 +304,7 @@ describe('storage and Clear all', () => {
     await user.click(await screen.findByRole('button', { name: 'Clear all downloads' }));
     const dialog = screen.getByRole('dialog', { name: 'Clear all your downloads?' });
     expect(dialog).toHaveAccessibleDescription(
-      "2 songs (128 B) are deleted from this browser now. Other people's downloads stay. Undo puts your downloads back in the queue to download again from the server.",
+      "2 songs, downloaded or waiting to download (128 B on this browser), are deleted now. Other people's downloads stay. Undo puts your downloads back in the queue to download again from the server.",
     );
     await user.click(within(dialog).getByRole('button', { name: 'Clear all' }));
     expect(await screen.findByText('Your downloads were cleared')).toBeInTheDocument();

@@ -73,7 +73,7 @@
     "redownload": "Download again",
     "redownloadTitle_one": "Download {{count}} song again?",
     "redownloadTitle_other": "Download {{count}} songs again?",
-    "redownloadBody": "Each song's file is replaced when its new download starts, so until it arrives the song needs the server. The song playing and the next one keep their files.",
+    "redownloadBody": "Each song keeps its current file until its new download starts, then needs the server until the new file arrives. The song playing waits until the player moves on.",
     "redownloadStarted_one": "{{count}} song will download again",
     "redownloadStarted_other": "{{count}} songs will download again",
     "redownloadFailed": "The songs could not be queued again",
@@ -87,12 +87,15 @@
     "downloadsOthers": "Other people's downloads on this browser: {{size}}",
     "clearDownloads": "Clear all downloads",
     "clearTitle": "Clear all your downloads?",
-    "clearBody_one": "{{count}} song ({{size}}) is deleted from this browser now. Other people's downloads stay. Undo puts your downloads back in the queue to download again from the server.",
-    "clearBody_other": "{{count}} songs ({{size}}) are deleted from this browser now. Other people's downloads stay. Undo puts your downloads back in the queue to download again from the server.",
+    "clearBody_one": "{{count}} song, downloaded or waiting to download ({{size}} on this browser), is deleted now. Other people's downloads stay. Undo puts your downloads back in the queue to download again from the server.",
+    "clearBody_other": "{{count}} songs, downloaded or waiting to download ({{size}} on this browser), are deleted now. Other people's downloads stay. Undo puts your downloads back in the queue to download again from the server.",
     "clearConfirm": "Clear all",
     "cancel": "Cancel",
     "cleared": "Your downloads were cleared",
     "clearFailed": "The downloads could not be cleared",
-    "clearUndoFailed": "Some downloads could not be queued again"
+    "clearUndoFailed": "Some downloads could not be queued again",
+    "wifiOnlySetWifi": "Network is set to Treat as Wi-Fi above.",
+    "wifiOnlySetCellular": "Network is set to Treat as mobile data above, so downloads wait.",
+    "wifiOnlyNoNetwork": "This browser has no network right now."
   }
 }

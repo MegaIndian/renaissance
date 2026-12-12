@@ -826,10 +826,10 @@ describe('download manager', () => {
     expect(manager.snapshot.done.size).toBe(0);
   });
 
-  it('lists the songs kept at another quality and downloads them again, all but those kept', async () => {
+  it('lists the songs kept at another quality and downloads them again, each kept until it starts', async () => {
     const env = setup();
     for (const id of ['t1', 't2', 't3']) env.server.add(id);
-    const manager = env.make();
+    const manager = env.make({ concurrency: 1 });
     await manager.init();
     await manager.add(
       albumRequest(),
@@ -841,21 +841,73 @@ describe('download manager', () => {
     env.setQuality({ maxBitrate: 128_000 });
     expect(manager.outdated(SERVER).map((r) => r.trackId)).toEqual(['t1', 't2', 't3']);
     expect(manager.outdated('someone-else')).toHaveLength(1);
-    const playing = new Set([downloadKey(SERVER, 't2')]);
     const before = env.server.requests.length;
-    expect(await manager.redownload(SERVER, playing)).toBe(2);
-    await until(() => manager.snapshot.done.size === 4, 'again');
+    env.server.held = true;
+    const playing = new Set([downloadKey(SERVER, 't2')]);
+    expect(await manager.redownload(SERVER, playing)).toBe(3);
+    // Asked for once: no longer offered.
+    expect(manager.outdated(SERVER)).toEqual([]);
+    await until(() => env.server.active === 1, 't1 started');
+    // The song downloading lost its old file; the ones waiting still have theirs and play.
+    expect(manager.downloaded(SERVER, 't1')).toBeUndefined();
+    expect(env.storage.files.has(downloadKey(SERVER, 't1'))).toBe(false);
+    expect(manager.downloaded(SERVER, 't3')?.file?.bitrate).toBe(0);
+    expect(manager.snapshot.done.size).toBe(3);
+    env.server.open();
+    await until(() => manager.downloaded(SERVER, 't3')?.file?.bitrate === 128_000, 't3 again');
+    // The song playing waits for the player to move on.
+    expect(manager.downloaded(SERVER, 't2')?.file?.bitrate).toBe(0);
+    expect(env.server.requests.slice(before).map((r) => r.id)).toEqual(['t1', 't3']);
+    await manager.prune(new Set());
+    await until(() => manager.downloaded(SERVER, 't2')?.file?.bitrate === 128_000, 't2 again');
     const again = env.server.requests.slice(before);
-    expect(again.map((r) => r.id)).toEqual(['t1', 't3']);
+    expect(again.map((r) => r.id)).toEqual(['t1', 't3', 't2']);
     // Whole files: the old encoding is not resumed from.
     expect(again.every((r) => r.range === undefined)).toBe(true);
-    expect(manager.downloaded(SERVER, 't1')?.file?.bitrate).toBe(128_000);
-    expect(manager.downloaded(SERVER, 't2')?.file?.bitrate).toBe(0);
+    expect(manager.downloaded(SERVER, 't1')?.redownload).toBeUndefined();
     expect(manager.downloaded('someone-else', 't1')?.file?.bitrate).toBe(0);
-    expect(manager.outdated(SERVER).map((r) => r.trackId)).toEqual(['t2']);
-    expect(await manager.redownload(SERVER)).toBe(1);
-    await until(() => manager.outdated(SERVER).length === 0, 'none left');
     expect(await manager.redownload(SERVER)).toBe(0);
+  });
+
+  it('a download again that waits keeps its file, and one back at its quality is left as it is', async () => {
+    const env = setup();
+    env.server.add('t1');
+    env.server.add('t2');
+    const manager = env.make();
+    await manager.init();
+    const group = await manager.add(albumRequest(), [track('t1'), track('t2')]);
+    await until(() => manager.snapshot.done.size === 2, 'done');
+    env.setQuality({ maxBitrate: 192_000 });
+    // Offline (or Wi-Fi only on mobile data): no source, the songs stay done.
+    env.setSource(false);
+    expect(await manager.redownload(SERVER)).toBe(2);
+    await flush();
+    expect(manager.snapshot.done.size).toBe(2);
+    expect(env.storage.files.size).toBe(2);
+    // A paused group's songs wait too.
+    await manager.pause(group.key);
+    env.setSource(true);
+    manager.kick();
+    await flush();
+    expect(env.server.requests).toHaveLength(2);
+    // The quality goes back before they start: nothing is downloaded again.
+    env.setQuality('original');
+    await manager.resume(group.key);
+    await until(() => !manager.downloaded(SERVER, 't2')?.redownload, 'cleared');
+    expect(env.server.requests).toHaveLength(2);
+    expect(manager.downloaded(SERVER, 't1')?.file?.bitrate).toBe(0);
+  });
+
+  it('a song a removed group left for the player is not outdated', async () => {
+    const env = setup();
+    env.server.add('t1');
+    const manager = env.make();
+    await manager.init();
+    const group = await manager.add(albumRequest(), [track('t1')]);
+    await until(() => manager.snapshot.done.size === 1, 'done');
+    await manager.remove(group.key, new Set([downloadKey(SERVER, 't1')]));
+    env.setQuality({ maxBitrate: 128_000 });
+    expect(manager.outdated(SERVER)).toEqual([]);
   });
 
   it('interrupt stops the songs downloading, keeps what arrived and resumes with Range', async () => {

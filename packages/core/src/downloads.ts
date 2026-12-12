@@ -71,6 +71,11 @@ export interface DownloadRecord {
    * resume at another quality starts the file over rather than append one encoding to another.
    */
   partialBitrate?: number | undefined;
+  /**
+   * Asked to download again at the quality set now (F35). The song stays done with its file, and
+   * playable, until its new download starts.
+   */
+  redownload?: true | undefined;
 }
 
 /** Where the manifest lives (IndexedDB on web). Every write is one row. */
@@ -294,6 +299,8 @@ export class DownloadManager {
   private doneCache: Map<string, DownloadRecord> | null = null;
   /** Finished songs no group holds that `remove` kept for the player. */
   private kept = new Set<string>();
+  /** Songs the players use now (the last `keep` given); a download again waits for them. */
+  private inUse: ReadonlySet<string> = new Set();
 
   constructor(deps: DownloadManagerDeps) {
     this.deps = {
@@ -466,6 +473,7 @@ export class DownloadManager {
    * playing) stays until `prune` lets it go.
    */
   async remove(key: string, keep: ReadonlySet<string> = new Set()): Promise<void> {
+    this.inUse = keep;
     const group = this.groups.get(key);
     if (!group) return;
     this.groups.delete(key);
@@ -489,6 +497,9 @@ export class DownloadManager {
    * `init` sweeps any that are left.
    */
   async prune(keep: ReadonlySet<string> = new Set()): Promise<void> {
+    this.inUse = keep;
+    // A song waiting to download again while it played may start now.
+    this.pump();
     if (!this.kept.size) return;
     const owned = this.ownedKeys();
     let dropped = false;
@@ -530,44 +541,38 @@ export class DownloadManager {
   }
 
   /**
-   * This account's finished songs kept at another quality than a download starting now would ask
-   * for (F35: the download quality changed).
+   * This account's finished songs, held by a group, kept at another quality than a download starting
+   * now would ask for and not yet asked to download again (F35: the download quality changed).
    */
   outdated(account: string): DownloadRecord[] {
+    const owned = this.ownedKeys();
     return [...this.records.values()].filter(
       (record) =>
         record.account === account &&
         record.state === 'done' &&
+        !record.redownload &&
+        owned.has(record.key) &&
         record.file !== undefined &&
         record.file.bitrate !== bitrateOf(this.deps.quality(record.track)),
     );
   }
 
   /**
-   * Downloads this account's `outdated` songs again at the quality asked for now; each file is
-   * replaced when its song starts again. A song in `keep` (web: the one playing and the next) keeps
-   * its file and is left for a later call. Resolves with how many songs were queued.
+   * Downloads this account's `outdated` songs again at the quality asked for now. Each stays done
+   * with its file until its new download starts, in the queue's order; a song in `keep` (web: the
+   * one playing and the next) waits until a later `prune` or `remove` no longer keeps it. Resolves
+   * with how many songs were asked for.
    */
   async redownload(account: string, keep: ReadonlySet<string> = new Set()): Promise<number> {
-    let queued = 0;
-    for (const record of this.outdated(account)) {
-      if (keep.has(record.key)) continue;
-      await this.write({
-        ...record,
-        state: 'queued',
-        attempts: 0,
-        failure: undefined,
-        file: undefined,
-        partialBitrate: undefined,
-      });
-      queued += 1;
-    }
-    if (queued) {
+    this.inUse = keep;
+    const records = this.outdated(account);
+    for (const record of records) await this.write({ ...record, redownload: true });
+    if (records.length) {
       this.halted = null;
       this.emit();
       this.pump();
     }
-    return queued;
+    return records.length;
   }
 
   /**
@@ -664,9 +669,9 @@ export class DownloadManager {
       for (const id of group.trackIds) {
         const key = downloadKey(group.account, id);
         const record = this.records.get(key);
-        if (record?.state === 'queued' && !this.running.has(key) && !this.blocked.has(key)) {
-          return record;
-        }
+        if (!record || this.running.has(key) || this.blocked.has(key)) continue;
+        if (record.state === 'queued') return record;
+        if (record.state === 'done' && record.redownload && !this.inUse.has(key)) return record;
       }
     }
     return undefined;
@@ -710,6 +715,26 @@ export class DownloadManager {
       if (!url) {
         this.blocked.add(key);
         return;
+      }
+      if (record.state === 'done') {
+        // A download again starting: the old file goes, unless it already has this quality.
+        if (record.file?.bitrate === bitrateOf(quality)) {
+          await this.write({ ...record, redownload: undefined }, true);
+          return;
+        }
+        await this.write(
+          {
+            ...record,
+            state: 'queued',
+            attempts: 0,
+            failure: undefined,
+            file: undefined,
+            partialBitrate: undefined,
+            redownload: undefined,
+          },
+          true,
+        );
+        continue;
       }
       let outcome: Outcome;
       try {

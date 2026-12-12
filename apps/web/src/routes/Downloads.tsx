@@ -12,9 +12,10 @@ import {
   retryDownload,
   startDownloads,
   useDownloads,
-  useDownloadsAllowed,
+  useWifiOnly,
 } from '../lib/downloads';
 import { useStorageEstimate } from '../lib/storage-estimate';
+import { useOffline } from '../lib/offline';
 import { toast } from '../lib/toast';
 import { Artwork, colorIndex } from '../components/Artwork';
 import { Button } from '../components/Button';
@@ -53,7 +54,8 @@ export function Downloads() {
   const supported = downloadsSupported();
   const snapshot = useDownloads();
   const { estimate, persisted, refresh } = useStorageEstimate();
-  const allowed = useDownloadsAllowed();
+  const wifi = useWifiOnly();
+  const offline = useOffline();
   useEffect(() => {
     if (supported) void startDownloads();
   }, [supported]);
@@ -136,7 +138,10 @@ export function Downloads() {
         )}
       </section>
 
-      {!allowed && snapshot.groups.some((view) => view.status === 'queued') ? (
+      {!wifi.allowed &&
+      wifi.network !== 'offline' &&
+      !offline &&
+      snapshot.groups.some((view) => view.status === 'queued') ? (
         <p role="status" className="rounded-md border border-border p-3 text-body">
           {t('downloads.waitingForWifi')}
         </p>
