@@ -10,7 +10,8 @@
  *   nothing in the background). With no hub it holds library songs only.
  *
  * Both read the log, and the time-of-day mix the tags, through the same queries as the daily mixes,
- * so a Home that shows all three reads each once.
+ * so one Home shows all three from one read of each. Like the daily mixes, a part of the day with no
+ * mix yet (too few plays) or whose tags failed is not kept, so the next open tries again.
  */
 import {
   buildNewForYou,
@@ -47,15 +48,24 @@ export function newForYouStorageKey(serverId: string, userId: string): string {
   return `${WEEK_PREFIX}${serverId}:${userId}`;
 }
 
-/** The clock, moved on when the next part of the day starts and when the tab is shown again. */
+/** What the clock is read for: the part of the day and the day (a new week starts at midnight). */
+const clockKey = (at: Date): string => `${partKey(at)}|${localDay(at.toISOString())}`;
+
+/**
+ * The clock, moved on when the next part of the day starts, at midnight (Monday's starts a new
+ * week), and when the tab is shown again.
+ */
 export function usePartClock(initial?: Date): Date {
   const [now, setNow] = useState(() => initial ?? new Date());
   useEffect(() => {
     if (initial) return;
-    const wait = Math.max(1_000, nextPartChange(now).getTime() - Date.now() + 1_000);
+    const midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    const next = Math.min(nextPartChange(now).getTime(), midnight.getTime());
+    const wait = Math.max(1_000, next - Date.now() + 1_000);
     const timer = setTimeout(() => setNow(new Date()), wait);
     const onShow = () => {
-      if (document.visibilityState === 'visible' && partKey(new Date()) !== partKey(now))
+      if (document.visibilityState === 'visible' && clockKey(new Date()) !== clockKey(now))
         setNow(new Date());
     };
     document.addEventListener('visibilitychange', onShow);

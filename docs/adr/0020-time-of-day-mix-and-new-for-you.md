@@ -34,3 +34,7 @@ added.
 
 The time-of-day mix can share songs with the day's mixes. A song hidden on the Discover tab of
 another device stays in this week's list on this one until the next week.
+
+Like the daily mixes (ADR 0019), both are web only for now: the mobile app has no listening log
+yet to build them from. A part of the day with too few plays for a mix is not kept, so each open in
+it reads the log and the tags again until it has one.

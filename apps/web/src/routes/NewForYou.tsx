@@ -34,10 +34,11 @@ function Page({ mix, drop }: { mix: NewForYou; drop: (songId: string) => void })
   const currentId = player.queue.items[player.queue.index]?.id;
   const paused = player.status !== 'playing' && player.status !== 'loading';
   const samples: CatalogueSong[] = mix.catalogue.map((p) => p.song);
-  const hide = (pick: DiscoverPick) => {
-    drop(pick.song.id);
-    void hideDiscoverSong(pick, t);
-  };
+  // Out of the week's list once the hub has kept the hide; a refused hide leaves it in.
+  const hide = (pick: DiscoverPick) =>
+    void hideDiscoverSong(pick, t).then((kept) => {
+      if (kept) drop(pick.song.id);
+    });
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end">

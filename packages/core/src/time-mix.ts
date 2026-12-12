@@ -200,7 +200,13 @@ export function buildTimeOfDayMix(input: TimeMixInput): TimeMix | null {
     partPlays += 1;
     inPart.set(e.trackId, (inPart.get(e.trackId) ?? 0) + (e.completed ? 1 : 0.6));
   }
-  const share = partShares(hourHistogram(input.events, now))[part];
+  // The share of plays in this part, from the same plays (songs still in the library).
+  const share = partShares(
+    hourHistogram(
+      input.events.filter((e) => byId.has(e.trackId)),
+      now,
+    ),
+  )[part];
 
   // This part's leaning: the tags of what is played in it, blended with the default leaning
   // until the part has enough plays of its own.
@@ -323,6 +329,14 @@ export function buildTimeOfDayMix(input: TimeMixInput): TimeMix | null {
 // Words.
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * True when the part has enough plays of its own to speak of what the user plays then; under that
+ * the mix leans on the time of day.
+ */
+export function playedInPart(info: TimeMixInfo): boolean {
+  return info.plays >= OWN_LEANING_PLAYS / 2;
+}
+
 /** Recorded answers for the model's wording: language, then signature, then the words. */
 export type MixWordAnswers = Readonly<Record<string, Readonly<Record<string, DailyMixWords>>>>;
 
@@ -340,7 +354,7 @@ export function nameTimeMix(info: TimeMixInfo, t: MixTranslate): DailyMixWords {
       ? t(`dailyMixes.mood.${info.mood}`)
       : '';
   const when = t(`dailyMixes.time.when.${info.part}`);
-  const own = info.plays >= OWN_LEANING_PLAYS / 2;
+  const own = playedInPart(info);
   const description = t(
     `dailyMixes.time.description.${own ? 'played' : 'suited'}${feel ? 'Feel' : ''}`,
     { feel, when },

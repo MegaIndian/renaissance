@@ -184,10 +184,13 @@ export function surpriseVibe(random = Math.random): Promise<void> {
   return setDiscoverVibe(pick);
 }
 
-/** A thumbs-down: the song leaves the screen at once and the hub keeps it out for good. */
-export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promise<void> {
+/**
+ * A thumbs-down: the song leaves the screen at once and the hub keeps it out for good. True once the
+ * hub has kept it.
+ */
+export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promise<boolean> {
   const { client } = hubStore.get();
-  if (!client) return;
+  if (!client) return false;
   const { song } = pick;
   hiddenHere.add(song.id);
   discoverStore.set((s) =>
@@ -201,11 +204,13 @@ export async function hideDiscoverSong(pick: DiscoverPick, t: TFunction): Promis
   try {
     await client.hideSong({ id: song.id, name: `${song.title} · ${song.artist}` });
     toast(t('discover.hidden', { name: song.title }));
+    return true;
   } catch (error) {
     const offline = !(error instanceof HubClientError);
     toast(t(offline ? 'catalogue.hubAway' : 'discover.hideFailed', { name: song.title }), {
       tone: 'danger',
     });
+    return false;
   }
 }
 

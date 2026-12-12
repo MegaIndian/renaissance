@@ -213,6 +213,16 @@ describe('keeping the week', () => {
     expect(less.catalogue.some((p) => p.song.id === hiddenId)).toBe(false);
   });
 
+  it('moves a song added since into the library part', () => {
+    const raw = storeNewForYou(mix);
+    const added = mix.catalogue[0]!.song;
+    const now = [...tracks, track('new1', { title: added.title, artistName: added.artist })];
+    const back = restoreNewForYou(raw, '2026-12-07', now)!;
+    expect(back.catalogue.some((p) => p.song.id === added.id)).toBe(false);
+    expect(back.library.at(-1)!.id).toBe('new1');
+    expect(back.catalogue).toHaveLength(mix.catalogue.length - 1);
+  });
+
   it('is null for another week or a value not ours', () => {
     const raw = storeNewForYou(mix);
     expect(restoreNewForYou(raw, '2026-12-14', tracks)).toBeNull();

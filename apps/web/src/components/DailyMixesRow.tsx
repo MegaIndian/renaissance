@@ -79,12 +79,16 @@ export function DailyMixesRow({ mode }: DailyMixesRowProps) {
   const { t } = useTranslation();
   const { status, mixes } = useDailyMixes();
   // F78: the time-of-day mix first, then this week's New for you, then the day's mixes.
-  const time = useTimeOfDayMix().mix;
-  const week = useNewForYou().mix;
+  const timeMix = useTimeOfDayMix();
+  const newForYou = useNewForYou();
+  const time = timeMix.mix;
+  const week = newForYou.mix;
   const weekCard = week && (week.library.length || week.catalogue.length) ? week : null;
   const extra = (time ? 1 : 0) + (weekCard ? 1 : 0);
   const advanced = mode === 'advanced';
-  if (!mixes.length && !extra && (!advanced || status === 'loading')) return null;
+  const loading =
+    status === 'loading' || timeMix.status === 'loading' || newForYou.status === 'loading';
+  if (!mixes.length && !extra && (!advanced || loading)) return null;
   return (
     <Row
       title={t('dailyMixes.title')}

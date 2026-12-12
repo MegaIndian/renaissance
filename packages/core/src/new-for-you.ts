@@ -11,7 +11,7 @@
  * Every draw is seeded by user and week, so the list is the same all week.
  */
 import type { DiscoverPick, SongTags } from './hub';
-import { DiscoverPick as DiscoverPickSchema } from './hub';
+import { DiscoverPick as DiscoverPickSchema, songKey } from './hub';
 import {
   DAILY_MIX_WINDOW_DAYS,
   affinities,
@@ -208,7 +208,7 @@ export function storeNewForYou(mix: NewForYou): StoredNewForYou {
 
 /**
  * A kept week read back: library songs gone from the library are left out, and so are songs hidden
- * since it was built. Songs played during the week stay: the list is the same all week. Null when
+ * since it was built. A song added since moves from the songs to add to the library part. Songs played during the week stay: the list is the same all week. Null when
  * it is another week or not ours.
  */
 export function restoreNewForYou(
@@ -223,11 +223,26 @@ export function restoreNewForYou(
     return null;
   const byId = new Map(tracks.map((t) => [t.id, t]));
   const library = stored.libraryIds.map((id) => byId.get(id)).filter((t): t is Track => !!t);
+  const inLibrary = new Set(library.map((t) => t.id));
+  const byKey = new Map<string, Track>();
+  for (const t of tracks) {
+    const artist = t.artistName || t.albumArtistName;
+    if (artist) byKey.set(songKey(t.title, artist), t);
+  }
   const catalogue: DiscoverPick[] = [];
   for (const p of stored.catalogue) {
     const parsed = DiscoverPickSchema.safeParse(p);
     if (!parsed.success) return null;
-    if (!hidden.has(parsed.data.song.id)) catalogue.push(parsed.data);
+    const { song } = parsed.data;
+    if (hidden.has(song.id)) continue;
+    // Added since (or there all along): it moves to the library part, still a song not played yet.
+    const here =
+      (song.libraryId ? byId.get(song.libraryId) : undefined) ??
+      byKey.get(songKey(song.title, song.artist));
+    if (here) {
+      if (!inLibrary.has(here.id)) library.push(here);
+      inLibrary.add(here.id);
+    } else catalogue.push(parsed.data);
   }
   return { week, library, catalogue };
 }

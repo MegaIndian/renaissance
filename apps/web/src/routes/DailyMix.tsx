@@ -1,5 +1,11 @@
 import { formatDuration } from '@renaissance/core';
-import { NEW_FOR_YOU_ID, TIME_MIX_ID, nextPartChange, wordsForTimeMix } from '@renaissance/core';
+import {
+  NEW_FOR_YOU_ID,
+  TIME_MIX_ID,
+  nextPartChange,
+  playedInPart,
+  wordsForTimeMix,
+} from '@renaissance/core';
 import type { DailyMixLabel, DailyMixWords, FacetKind, TimeMix } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -150,7 +156,7 @@ function timeLabel(at: Date, language: string): string {
 function timeDetails(mix: TimeMix, t: TFunction, language: string): string {
   const when = t(`dailyMixes.time.when.${mix.time.part}`);
   return [
-    mix.time.plays
+    playedInPart(mix.time)
       ? t('dailyMixes.time.share', { share: Math.round(mix.time.share * 100), when })
       : t('dailyMixes.time.noShare', { when }),
     t('dailyMixes.time.changes', { time: timeLabel(nextPartChange(new Date()), language) }),
