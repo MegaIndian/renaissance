@@ -127,10 +127,10 @@ async function overflow(page: Page): Promise<string[]> {
  * whose text is wider than its box, so the end is clipped or an ellipsis. A box squeezed to 0 px
  * counts too.
  */
-async function clipped(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
+async function clipped(page: Page, within = 'body'): Promise<string[]> {
+  return page.evaluate((scope) => {
     const out: string[] = [];
-    for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+    for (const el of document.querySelectorAll<HTMLElement>(`${scope} *`)) {
       if (el.closest('.sr-only, [aria-hidden="true"]')) continue;
       const own = [...el.childNodes]
         .filter((n) => n.nodeType === Node.TEXT_NODE)
@@ -147,7 +147,7 @@ async function clipped(page: Page): Promise<string[]> {
         out.push(`"${own.slice(0, 30)}" shows ${el.clientWidth} of ${el.scrollWidth} px`);
     }
     return out.slice(0, 12);
-  });
+  }, within);
 }
 
 for (const theme of ['dark', 'light'] as const) {
@@ -623,4 +623,317 @@ test.describe('on a touch phone with the text at 200 %', () => {
     await page.waitForTimeout(500);
     await expect(bar).toContainText('Fluffing a Duck');
   });
+});
+
+/**
+ * Words broken inside themselves within `scope`: a word whose letters sit on two lines. A word
+ * wider than the whole scope on its own may break (the last resort); any other break is a finding.
+ */
+async function brokenWords(scope: Locator): Promise<string[]> {
+  return scope.evaluate((root) => {
+    const out: string[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest('.sr-only, [aria-hidden="true"]')) continue;
+      for (const match of (node.textContent ?? '').matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        const parts = [...range.getClientRects()].filter((r) => r.width > 0);
+        if (new Set(parts.map((r) => Math.round(r.top))).size < 2) continue;
+        // The room a word may claim is the whole dialog or list, not a column squeezed beside art.
+        const style = getComputedStyle(root);
+        const room =
+          root.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const needs = parts.reduce((sum, r) => sum + r.width, 0);
+        if (needs > room + 1) continue;
+        out.push(`"${match[0]}" breaks across lines (needs ${Math.round(needs)} of ${room} px)`);
+      }
+    }
+    return out.slice(0, 8);
+  });
+}
+
+/**
+ * A dialog or sheet fits the screen and every control in it can be reached: scrolled to, it sits
+ * inside the screen and takes a click there. Its words are whole, and none breaks inside itself.
+ */
+async function dialogFits(page: Page, dialog: Locator, where: string): Promise<string[]> {
+  await expect(dialog).toBeVisible();
+  const out: string[] = [];
+  const view = page.viewportSize() ?? { width: 0, height: 0 };
+  const box = await dialog.boundingBox();
+  if (
+    !box ||
+    box.x < -1 ||
+    box.y < -1 ||
+    box.x + box.width > view.width + 1 ||
+    box.y + box.height > view.height + 1
+  )
+    out.push(
+      `${where}: the dialog spans ${Math.round(box?.x ?? 0)}–${Math.round((box?.x ?? 0) + (box?.width ?? 0))} × ${Math.round(box?.y ?? 0)}–${Math.round((box?.y ?? 0) + (box?.height ?? 0))} in ${view.width} × ${view.height}`,
+    );
+  for (const control of await dialog
+    .locator('button, a[href], input, textarea, select, [role="radio"]')
+    .all()) {
+    await control.scrollIntoViewIfNeeded();
+    const reached = await control.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
+      const top = document.elementFromPoint(x, y);
+      return (
+        !!top && (el.contains(top) || (el as HTMLElement & { labels?: NodeList }).labels?.length)
+      );
+    });
+    if (!reached) {
+      const name = (await control.getAttribute('aria-label')) ?? (await control.innerText());
+      out.push(`${where}: "${name.trim().slice(0, 30)}" cannot be reached`);
+    }
+  }
+  out.push(
+    ...(await overflow(page)).map((o) => `${where}: ${o}`),
+    ...(await clipped(page, '[role="dialog"]')).map((o) => `${where}: ${o}`),
+    ...(await brokenWords(dialog)).map((o) => `${where}: ${o}`),
+  );
+  return out;
+}
+
+const SIZES = [
+  { width: 1280, height: 800 },
+  { width: 390, height: 844 },
+  { width: 320, height: 640 },
+] as const;
+
+for (const size of SIZES) {
+  for (const mode of ['simple', 'advanced'] as const) {
+    test(`${mode}, ${size.width} × ${size.height}, text at 200 %: every dialog and sheet fits the screen, and every control in it can be reached`, async ({
+      page,
+    }) => {
+      await textSize(page, 200);
+      await page.setViewportSize(size);
+      await signInPlaying(page, `mode=${mode}`);
+      const found: string[] = [];
+      const close = async (dialog: Locator): Promise<void> => {
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+      };
+
+      await visit(page, inMode('/settings', mode));
+      await page.locator('main h1').focus();
+      await page.keyboard.press('?');
+      const shortcuts = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+      found.push(...(await dialogFits(page, shortcuts, 'shortcuts')));
+      await close(shortcuts);
+
+      await visit(page, inMode('/now-playing', mode));
+      await page.getByRole('main').getByRole('button', { name: /^Mood/ }).click();
+      const mood = page.getByRole('dialog', { name: 'Your mood right now' });
+      found.push(...(await dialogFits(page, mood, 'mood')));
+      await close(mood);
+
+      await visit(page, inMode('/album/al1', mode));
+      await page.getByRole('button', { name: 'More options for Sneaky Snitch' }).click();
+      await page.getByRole('menuitem', { name: 'Add to playlist' }).click();
+      const addTo = page.getByRole('dialog', { name: 'Add to playlist' });
+      found.push(...(await dialogFits(page, addTo, 'add to playlist')));
+      await addTo.getByRole('button', { name: 'New playlist' }).click();
+      const create = page.getByRole('dialog', { name: 'Create playlist' });
+      found.push(...(await dialogFits(page, create, 'new playlist')));
+      await close(create);
+
+      await visit(page, inMode('/playlist/pl1', mode));
+      for (const [item, name] of [
+        ['Rename', 'Rename'],
+        ['Delete playlist', 'Delete playlist'],
+      ] as const) {
+        await page.getByRole('main').getByRole('button', { name: 'More', exact: true }).click();
+        await page.getByRole('menuitem', { name: item }).click();
+        const dialog = page.getByRole('dialog', { name });
+        found.push(...(await dialogFits(page, dialog, item)));
+        await close(dialog);
+      }
+
+      const more = page
+        .getByRole('navigation', { name: 'Navigation' })
+        .getByRole('button', { name: 'More places' });
+      if (await more.isVisible()) {
+        await more.click();
+        const places = page.getByRole('dialog', { name: 'Go to' });
+        found.push(...(await dialogFits(page, places, 'places')));
+        await close(places);
+      }
+      expect(found).toEqual([]);
+    });
+
+    test(`${mode}, ${size.width} × ${size.height}, text at 200 %: the Ask results open inside the visible screen, clear of the player bar, in whole words`, async ({
+      page,
+    }) => {
+      await textSize(page, 200);
+      await page.setViewportSize(size);
+      await signInPlaying(page, `mode=${mode}`);
+      await visit(page, inMode('/library', mode));
+      const box = page.getByRole('combobox');
+      await box.click();
+      await box.fill('Monkeys');
+      const list = page.getByRole('listbox');
+      await expect(list.getByRole('option').first()).toBeVisible();
+      const found: string[] = [];
+      const view = page.viewportSize() ?? { width: 0, height: 0 };
+      const shape = await list.boundingBox();
+      if (!shape) throw new Error('no list');
+      if (shape.y < 0) found.push(`the list starts ${Math.round(-shape.y)} px above the top`);
+      if (shape.y + shape.height > view.height + 1)
+        found.push(
+          `the list runs ${Math.round(shape.y + shape.height - view.height)} px past the bottom`,
+        );
+      if (shape.x < 0 || shape.x + shape.width > view.width)
+        found.push(`the list spans ${Math.round(shape.x)} to ${Math.round(shape.x + shape.width)}`);
+      // Every option, scrolled to, is on the screen and on top: not under the player bar or the tabs.
+      for (const option of await list.getByRole('option').all()) {
+        await option.scrollIntoViewIfNeeded();
+        const reached = await option.evaluate((el) => {
+          const b = el.getBoundingClientRect();
+          const x = b.left + b.width / 2;
+          const y = b.top + Math.min(b.height / 2, 12);
+          if (y < 0 || y > innerHeight) return false;
+          const top = document.elementFromPoint(x, y);
+          return !!top && el.contains(top);
+        });
+        if (!reached)
+          found.push(`option "${(await option.innerText()).slice(0, 30)}" cannot be reached`);
+      }
+      found.push(...(await brokenWords(list)), ...(await clipped(page, '[role="listbox"]')));
+      expect(found).toEqual([]);
+    });
+  }
+}
+
+test('a radio group is one Tab stop; the arrows, Home and End move and choose', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signInFake(page);
+  for (const [path, name] of [
+    ['/settings', 'Language'],
+    ['/library', 'Library section'],
+  ] as const) {
+    await visit(page, path);
+    // Held by a mark, not its name: the language group renames itself as it switches.
+    await page
+      .getByRole('radiogroup', { name })
+      .first()
+      .evaluate((el) => el.setAttribute('data-e2e', 'group'));
+    const group = page.locator('[data-e2e="group"]');
+    const radios = group.getByRole('radio');
+    const count = await radios.count();
+    expect(count).toBeGreaterThan(1);
+    // One Tab stop per group, the chosen option.
+    expect(await radios.evaluateAll((els) => els.filter((el) => el.tabIndex === 0).length)).toBe(1);
+    const checked = group.getByRole('radio', { checked: true });
+    await checked.focus();
+    const start = await radios.evaluateAll((els) =>
+      els.findIndex((el) => el.getAttribute('aria-checked') === 'true'),
+    );
+    await page.keyboard.press('ArrowRight');
+    const next = radios.nth((start + 1) % count);
+    await expect(next).toBeFocused();
+    await expect(next).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('ArrowLeft');
+    await expect(radios.nth(start)).toBeFocused();
+    await expect(radios.nth(start)).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('End');
+    await expect(radios.last()).toBeFocused();
+    await expect(radios.last()).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('ArrowRight');
+    await expect(radios.first()).toBeFocused();
+    await expect(radios.first()).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Home');
+    await expect(radios.first()).toBeFocused();
+    await expect(radios.first()).toHaveAttribute('aria-checked', 'true');
+    // Tab leaves the group: the next stop is not another option of it.
+    await page.keyboard.press('Tab');
+    expect(await group.evaluate((el) => el.contains(document.activeElement))).toBe(false);
+  }
+});
+
+test('arrow keys move through the album song list, one Tab stop for the whole list', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signInFake(page);
+  await visit(page, '/album/al1');
+  const songs = page
+    .getByRole('main')
+    .getByRole('listitem')
+    .getByRole('button', { name: /^Play / });
+  await expect(songs).toHaveCount(3);
+  expect(await songs.evaluateAll((els) => els.filter((el) => el.tabIndex === 0).length)).toBe(1);
+  await songs.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(songs.nth(1)).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(songs.last()).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(songs.nth(1)).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(songs.first()).toBeFocused();
+  // The row's other controls go along: from a menu button, ↓ lands on the next row's menu button.
+  const menus = page.getByRole('main').getByRole('button', { name: /^More options for / });
+  await menus.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(menus.nth(1)).toBeFocused();
+  // The last row used is the list's Tab stop.
+  expect(await songs.evaluateAll((els) => els.map((el) => el.tabIndex))).toEqual([-1, 0, -1]);
+});
+
+test('Show error log moves focus to the log, not the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signInFake(page);
+  await visit(page, '/settings');
+  const show = page.getByRole('button', { name: 'Show error log' });
+  await show.focus();
+  await page.keyboard.press('Enter');
+  const heading = page.getByRole('heading', { level: 3, name: /problem|No problems/ });
+  await expect(heading).toBeFocused();
+  // Refresh lands there too.
+  await page
+    .getByRole('region', { name: 'Error log' })
+    .getByRole('button', { name: 'Refresh' })
+    .click();
+  await expect(heading).toBeFocused();
+});
+
+test('focus goes back to what opened a dialog however it closes: Escape, the close button or a click outside', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signInPlaying(page);
+  await visit(page, '/settings');
+  const opener = page.getByRole('main').getByRole('button', { name: 'Keyboard shortcuts' });
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  for (const how of ['escape', 'button', 'outside'] as const) {
+    await opener.click();
+    await expect(dialog).toBeVisible();
+    if (how === 'escape') await page.keyboard.press('Escape');
+    if (how === 'button') await dialog.getByRole('button', { name: 'Close' }).click();
+    if (how === 'outside') await page.mouse.click(4, 4);
+    await expect(dialog).toHaveCount(0);
+    await expect(opener, how).toBeFocused();
+  }
+  // A dialog over a playing screen keeps its focus while the song ticks, and gives it back.
+  await visit(page, '/now-playing');
+  const mood = page.getByRole('main').getByRole('button', { name: /^Mood/ });
+  await mood.click();
+  const panel = page.getByRole('dialog', { name: 'Your mood right now' });
+  const first = panel.getByRole('checkbox');
+  await expect(first).toBeFocused();
+  await page.waitForTimeout(1500);
+  await expect(first).toBeFocused();
+  await page.mouse.click(4, 4);
+  await expect(panel).toHaveCount(0);
+  await expect(mood).toBeFocused();
 });

@@ -54,6 +54,8 @@
     "errorLogCopy": "કૉપિ",
     "errorLogCopied": "ભૂલોની નોંધ કૉપિ થઈ",
     "errorLogEmpty": "કોઈ તકલીફ નોંધાઈ નથી.",
+    "errorLogCount_one": "{{count, number}} તકલીફ નોંધાઈ, નવી પહેલાં",
+    "errorLogCount_other": "{{count, number}} તકલીફો નોંધાઈ, નવી પહેલાં",
     "errorLogFailed": "વિનંતી સેવા સુધી પહોંચાયું નહીં; આ બ્રાઉઝરની પોતાની બતાવી છે.",
     "errorLogFromHub": "સેવા",
     "errorLogFromWeb": "પ્લેયર",

@@ -59,6 +59,7 @@ export function TabBar() {
 
   return (
     <nav
+      data-dock
       ref={nav}
       aria-label={t('nav.primary')}
       data-compact={compact || undefined}

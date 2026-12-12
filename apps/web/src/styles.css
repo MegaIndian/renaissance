@@ -130,6 +130,31 @@ body {
 }
 
 /*
+ * Dialogs and sheets (Dialog.tsx) fit the screen, whatever the text size: at most 24 rem wide or
+ * the viewport less the margins, at most the visible height less the margins and the safe areas
+ * (a notch, the home indicator). The card's body scrolls when there is more.
+ */
+.dialog-overlay {
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+.dialog-card {
+  max-width: min(24rem, 100%);
+  max-height: 100%;
+  overflow-wrap: break-word;
+  container-type: inline-size;
+}
+/* In a card under 20 rem (large text on a phone) a row's picture goes, so its name keeps whole words. */
+@container (max-width: 20rem) {
+  .dialog-art {
+    display: none;
+  }
+}
+.dialog-x {
+  padding-inline: 1rem;
+}
+
+/*
  * Large text on a phone (F68): a screen under 22 em wide, so the browser's text at 125 % or more on
  * a 390 px phone, or any 320 px one. No title, name or label is cut to an ellipsis there: every
  * `truncate` wraps onto more lines instead, breaking inside a word only when the word alone is
@@ -141,11 +166,18 @@ body {
     overflow: visible;
     white-space: normal;
     text-overflow: clip;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
-  /* A dialog takes the whole width: its margins would leave a word less room than it needs. */
+  /*
+   * A dialog takes the whole width, with narrower inner margins: its margins would leave a word
+   * less room than it needs.
+   */
   .dialog-overlay {
-    padding: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
+  .dialog-x {
+    padding-inline: 0.75rem;
   }
 }
 
@@ -158,6 +190,19 @@ body {
 }
 .menu-sheet {
   max-height: 70vh;
+}
+
+/*
+ * The Ask results (AskBar.tsx): in a list under 20 rem wide (large text on a phone) the art goes,
+ * so a title keeps the room for whole words.
+ */
+.ask-list {
+  container-type: inline-size;
+}
+@container (max-width: 20rem) {
+  .ask-art {
+    display: none;
+  }
 }
 
 /* A placeholder's label is a picture of the title beside it (PlaceholderArt): generated content. */

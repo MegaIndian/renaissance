@@ -1,6 +1,6 @@
 import { HubClientError } from '@renaissance/core';
 import type { ErrorLogRow } from '@renaissance/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { localErrorsStore } from '../lib/errors';
@@ -20,6 +20,9 @@ export function ErrorLog() {
   const [rows, setRows] = useState<ErrorLogRow[] | null>(null);
   const [failed, setFailed] = useState<false | 'away' | 'admins'>(false);
   const [busy, setBusy] = useState(false);
+  // The log's heading takes focus once it is read: the button goes quiet meanwhile, so focus would
+  // otherwise fall to the page.
+  const heading = useRef<HTMLHeadingElement>(null);
 
   async function load(): Promise<void> {
     setBusy(true);
@@ -43,6 +46,7 @@ export function ErrorLog() {
       );
     } finally {
       setBusy(false);
+      requestAnimationFrame(() => heading.current?.focus());
     }
   }
 
@@ -89,8 +93,12 @@ export function ErrorLog() {
           {t(failed === 'admins' ? 'settings.errorLogOwn' : 'settings.errorLogFailed')}
         </p>
       ) : null}
-      {rows && !rows.length ? (
-        <p className="text-caption text-muted-foreground">{t('settings.errorLogEmpty')}</p>
+      {rows ? (
+        <h3 ref={heading} tabIndex={-1} className="text-body font-medium outline-none">
+          {rows.length
+            ? t('settings.errorLogCount', { count: rows.length })
+            : t('settings.errorLogEmpty')}
+        </h3>
       ) : null}
       {rows?.length ? (
         <ul className="flex max-h-96 flex-col divide-y divide-border overflow-y-auto rounded-md border border-border">

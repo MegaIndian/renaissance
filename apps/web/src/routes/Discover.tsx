@@ -25,6 +25,7 @@ import { libraryStore } from '../lib/library';
 import { unlockAudio } from '../lib/player';
 import { playSample } from '../lib/preview';
 import { useStoreValue } from '../lib/useStore';
+import { useRovingRows } from '../components/useRovingRows';
 
 /**
  * Discover (F88): songs not in the library, one list, never grouped by artist. Songs like the ones
@@ -256,8 +257,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function List({ children }: { children: React.ReactNode }) {
+  const roving = useRovingRows<HTMLUListElement>();
   return (
-    <ul className="flex flex-col divide-y divide-border rounded-md border border-border bg-card">
+    <ul
+      className="flex flex-col divide-y divide-border rounded-md border border-border bg-card"
+      {...roving}
+    >
       {children}
     </ul>
   );

@@ -34,7 +34,7 @@ export function ShortcutsDialog() {
             key={what}
             className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2"
           >
-            <dt className="flex shrink-0 flex-wrap gap-1">
+            <dt className="flex min-w-0 flex-wrap gap-1">
               {keys.map((key) => (
                 <kbd
                   key={key}

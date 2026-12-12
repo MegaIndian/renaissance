@@ -5,6 +5,7 @@ import type { CatalogueRow } from '../lib/hub';
 import { useCatalogue } from '../lib/useCatalogue';
 import { useStoreValue } from '../lib/useStore';
 import { CatalogueListItem } from './CatalogueListItem';
+import { useRovingRows } from './useRovingRows';
 
 /**
  * The catalogue under the library results on the search page (F61): the full search, MusicBrainz
@@ -17,6 +18,7 @@ export function CatalogueResults({ term }: { term: string }) {
   const hub = useStoreValue(hubStore);
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
+  const roving = useRovingRows<HTMLUListElement>();
   const { result, loading, failed } = useCatalogue(hub.client ? term : '', { full: true });
   if (!hub.client || term.trim().length < 2) return null;
 
@@ -60,7 +62,10 @@ export function CatalogueResults({ term }: { term: string }) {
         <p className="text-body text-muted-foreground">{t('catalogue.noMatch')}</p>
       ) : null}
       {rows.length ? (
-        <ul className="flex flex-col divide-y divide-border rounded-md border border-border bg-card">
+        <ul
+          className="flex flex-col divide-y divide-border rounded-md border border-border bg-card"
+          {...roving}
+        >
           {rows.map((row, i) => (
             <CatalogueListItem
               key={row.item.id}

@@ -121,7 +121,7 @@ export function MoodPanel({ onClose }: { onClose: () => void }) {
         </Button>
       ) : null}
 
-      <div className="flex max-h-64 flex-col gap-3 overflow-y-auto">
+      <div className="flex flex-col gap-3">
         {moodWords.length ? (
           <ChipGroup label={t('mood.moods')}>
             {moodWords.map((m) => (

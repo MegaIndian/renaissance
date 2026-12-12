@@ -16,6 +16,7 @@ import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
 import { Menu } from '../components/Menu';
 import { TrackRow } from '../components/TrackRow';
+import { useRovingRows } from '../components/useRovingRows';
 import { focusRing } from '../components/focus';
 
 /** Album page (F9): art, title, artist, year, genre, duration; play and shuffle; tracks split by disc. */
@@ -27,6 +28,7 @@ export function AlbumPage() {
   usePageTitle(album ? titleOf(album, t) : undefined);
   const { tracks } = useAlbumTracks(id);
   const player = usePlayer();
+  const roving = useRovingRows();
   const currentId = player.queue.items[player.queue.index]?.id;
   const paused = player.status !== 'playing' && player.status !== 'loading';
 
@@ -140,41 +142,44 @@ export function AlbumPage() {
       {tracks.length === 0 ? (
         <EmptyState title={t('library.nothingHere')} quiet />
       ) : (
-        discs.map((disc) => (
-          <section
-            key={disc.disc}
-            className="flex flex-col"
-            aria-label={
-              discs.length > 1 ? t('album.disc', { number: disc.disc }) : t('library.tracks')
-            }
-          >
-            {discs.length > 1 ? (
-              <h2 className="px-2 pb-1 text-label font-medium text-muted-foreground">
-                {t('album.disc', { number: disc.disc })}
-              </h2>
-            ) : null}
-            <ol>
-              {disc.tracks.map((track) => {
-                const index = tracks.indexOf(track);
-                return (
-                  <li key={track.id}>
-                    <TrackRow
-                      track={track}
-                      index={index}
-                      showNumber
-                      showArt={false}
-                      hideAlbumLink
-                      subtitle={track.artistName !== album.artistName ? track.artistName : ''}
-                      playing={track.id === currentId}
-                      paused={paused}
-                      onPlay={() => playNow(tracks, index)}
-                    />
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-        ))
+        // One list for the keyboard across every disc.
+        <div className="flex flex-col" {...roving}>
+          {discs.map((disc) => (
+            <section
+              key={disc.disc}
+              className="flex flex-col"
+              aria-label={
+                discs.length > 1 ? t('album.disc', { number: disc.disc }) : t('library.tracks')
+              }
+            >
+              {discs.length > 1 ? (
+                <h2 className="px-2 pb-1 text-label font-medium text-muted-foreground">
+                  {t('album.disc', { number: disc.disc })}
+                </h2>
+              ) : null}
+              <ol>
+                {disc.tracks.map((track) => {
+                  const index = tracks.indexOf(track);
+                  return (
+                    <li key={track.id} data-row-item>
+                      <TrackRow
+                        track={track}
+                        index={index}
+                        showNumber
+                        showArt={false}
+                        hideAlbumLink
+                        subtitle={track.artistName !== album.artistName ? track.artistName : ''}
+                        playing={track.id === currentId}
+                        paused={paused}
+                        onPlay={() => playNow(tracks, index)}
+                      />
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          ))}
+        </div>
       )}
     </div>
   );

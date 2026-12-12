@@ -59,6 +59,7 @@ export function NowPlayingBar() {
   if (!track) {
     return (
       <footer
+        data-dock
         aria-label={t('player.bar')}
         className="flex items-center gap-3 border-t border-border bg-card px-4 py-3 text-body"
       >
@@ -78,6 +79,7 @@ export function NowPlayingBar() {
 
   return (
     <footer
+      data-dock
       aria-label={t('player.bar')}
       className="flex flex-col border-t border-border bg-card text-body"
     >
@@ -185,6 +187,7 @@ function SampleBar({ sample, song }: { sample: SampleState; song: CatalogueSong 
   const control = `grid size-9 place-items-center rounded-pill text-foreground disabled:text-muted-foreground ${focusRing}`;
   return (
     <footer
+      data-dock
       aria-label={t('sample.bar', { title: song.title })}
       className="flex flex-col border-t border-border bg-card text-body"
     >
