@@ -27,9 +27,13 @@ export const RequestSource = z.object({
 });
 export type RequestSource = z.infer<typeof RequestSource>;
 
+/** One song of a batch: an import asks for songs, never albums. */
+export const BatchItem = NewRequest.extend({ kind: z.literal('track') });
+export type BatchItem = z.infer<typeof BatchItem>;
+
 export const RequestBatch = z.object({
   source: RequestSource,
-  items: z.array(NewRequest).min(1).max(MAX_REQUEST_BATCH),
+  items: z.array(BatchItem).min(1).max(MAX_REQUEST_BATCH),
 });
 export type RequestBatch = z.infer<typeof RequestBatch>;
 
@@ -50,37 +54,44 @@ export type RequestBatchAnswer = z.infer<typeof RequestBatchAnswer>;
 /** A missing row as the request it becomes, with its place in the CSV. */
 export interface MissingRequest {
   index: number;
-  request: NewRequest;
+  request: BatchItem;
+  /** Later rows naming the same song (CSV indexes): they follow this row's request. */
+  also?: number[];
 }
 
 const clip = (value: string): string => value.trim().slice(0, HUB_MAX_TEXT).trim();
 
 /**
  * The missing rows as requests, in CSV order, without the ones the person unticked (by CSV index).
- * A row with no artist cannot be looked for and is left out; so is a second row naming the same
- * song (same ISRC, or same title and artist), which the hub would only attach to the first.
+ * A row with no artist cannot be looked for and is left out. A later row naming the same song (same
+ * ISRC, or same title and artist) is not sent again: its index goes in the first row's `also`.
  */
 export function missingRequests(
   missing: readonly MissingTrack[],
   optedOut: ReadonlySet<number> = new Set(),
 ): MissingRequest[] {
   const out: MissingRequest[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, MissingRequest>();
   for (const track of missing) {
     if (optedOut.has(track.index)) continue;
     const title = clip(track.title);
     const artist = clip(track.artist);
     if (!title || !artist) continue;
     const key = track.isrc ?? `${title.toLowerCase()}\n${artist.toLowerCase()}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const request: NewRequest = { kind: 'track', title, artist };
+    const first = seen.get(key);
+    if (first) {
+      (first.also ??= []).push(track.index);
+      continue;
+    }
+    const request: BatchItem = { kind: 'track', title, artist };
     const album = track.album ? clip(track.album) : '';
     if (album) request.album = album;
     if (track.durationMs !== undefined && track.durationMs > 0)
       request.duration = track.durationMs / 1000;
     if (track.isrc) request.isrc = track.isrc;
-    out.push({ index: track.index, request });
+    const row: MissingRequest = { index: track.index, request };
+    seen.set(key, row);
+    out.push(row);
   }
   return out;
 }

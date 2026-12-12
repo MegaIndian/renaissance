@@ -60,7 +60,7 @@ describe('missingRequests', () => {
     expect(missingRequests(list, new Set([1, 2]))).toEqual([]);
   });
 
-  it('leaves out a row with no artist and a second row for the same song', () => {
+  it('leaves out a row with no artist, and points a second row for the same song at the first', () => {
     const list = [
       missing({ index: 0, title: 'Halo', artist: 'Beyoncé' }),
       missing({ index: 1, title: 'halo ', artist: 'BEYONCÉ' }),
@@ -68,7 +68,9 @@ describe('missingRequests', () => {
       missing({ index: 3, title: 'One', isrc: 'USAT21300001' }),
       missing({ index: 4, title: 'One (Live)', isrc: 'USAT21300001' }),
     ];
-    expect(missingRequests(list).map((r) => r.index)).toEqual([0, 3]);
+    const out = missingRequests(list);
+    expect(out.map((r) => r.index)).toEqual([0, 3]);
+    expect(out.map((r) => r.also)).toEqual([[1], [4]]);
   });
 
   it('clips words the hub would refuse, so one long title never sinks the batch', () => {
@@ -108,6 +110,14 @@ describe('RequestBatch', () => {
     expect(RequestBatch.safeParse({ source: { ...source, name: ' ' }, items: one }).success).toBe(
       false,
     );
+  });
+
+  it('takes songs only, never an album', () => {
+    const source = { kind: 'import', name: 'Mix' };
+    expect(
+      RequestBatch.safeParse({ source, items: [{ kind: 'album', title: 'A', artist: 'B' }] })
+        .success,
+    ).toBe(false);
   });
 
   it('refuses an ISRC that is not one', () => {
