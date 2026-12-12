@@ -444,6 +444,34 @@ one per tool plus a refusal, malformed input, an invented id, a tool outside the
 `remainingUsd`, `dailyCalls`, `off` and per-day `calls`, tokens and cost. `GET /rules` lists the
 caller's rules; `DELETE /rules/:id` removes one of the caller's own (`404` for anyone else's).
 
+## Import from anything (F79)
+
+`POST /import/extract` reads one source into a list of songs or albums (shapes in
+`packages/core/src/import-anything.ts`; the app's client is `createImportClient` from
+`@renaissance/core/import-anything`; ADR 0038). The body is one of:
+
+- `{ "kind": "text", "text": "..." }`: line patterns first (`Artist - Title`, `Title by Artist`, tab);
+  the model only when they cannot read it, and every entry must be words of the text.
+- `{ "kind": "image", "mediaType": "image/png" | "image/jpeg" | "image/webp" | "image/gif", "data": "<base64>" }`:
+  the model's vision input, at most 3.75 MB; the bytes must be the type named.
+- `{ "kind": "link", "url": "..." }`: a public Spotify or Apple Music playlist or album, read from
+  its public page with no account (`open.spotify.com/embed/...`, `music.apple.com/<store>/...`).
+
+The answer: `model` (`claude-opus-5-5`, `recorded`, or `off`), `extraction` (`origin`, `via`:
+`parse`, `model`, `recorded` or `page`, `service`, `name`, `entries[]` of `{ kind, title, artist,
+album?, confidence, seen?, durationMs?, swappable? }`, `unclear`, `dropped`), `error` when nothing
+usable came back (`off`, `budget`, `daily_limit`, `not_recorded`, `model_failed`, `refused`,
+`nothing`, `link_unsupported`, `link_not_found`, `link_failed`, `bad_image`) and `usage` when the
+model ran. The list is not matched here: the app matches it against its library cache. Its own rate
+limit is `RENAISSANCE_IMPORT_RATE_LIMIT` a minute per person (default 10); the body limit is 6 MB on
+this route only. Model calls share the Ask budget. `RENAISSANCE_IMPORT_RECORDED=<dir>` replays
+recorded readings (`apps/hub/fixtures/import`, format in its README).
+
+```sh
+curl -s http://localhost:8787/import/extract -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"kind":"link","url":"https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc"}'
+```
+
 ## `GET /events` (Server-Sent Events)
 
 Request status changes and "Ready" for the caller only. Events are
@@ -563,6 +591,8 @@ the TrueNAS layout). Nothing is read from a file except `.env` through Node's ow
 | `RENAISSANCE_ASK_BUDGET_USD_MONTH`      | `10`                         | The household's model spend a month in US dollars; 0 turns the model off                              |
 | `RENAISSANCE_ASK_DAILY_CALLS`           | `200`                        | Model calls one person may make a day (UTC); 0 no limit                                               |
 | `RENAISSANCE_ASK_RATE_LIMIT`            | `20`                         | Asks a minute per person; 0 off                                                                       |
+| `RENAISSANCE_IMPORT_RECORDED`           |                              | A folder of recorded import readings (`apps/hub/fixtures/import`) replayed instead of the model       |
+| `RENAISSANCE_IMPORT_RATE_LIMIT`         | `10`                         | Imports a minute per person (pictures, lists, links); 0 off                                           |
 | `ANTHROPIC_ENRICHMENT_MODEL`            | `claude-haiku-5-5`           | Phase 4 enrichment batches                                                                            |
 | `LIDARR_URL`, `LIDARR_API_KEY`          |                              | Artists, albums, `ManualImport`, `RefreshArtist`                                                      |
 | `LIDARR_ROOT_FOLDER`                    | Lidarr's first               | Root folder for new artists                                                                           |
