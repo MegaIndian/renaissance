@@ -86,6 +86,19 @@ describe('discoverSeeds', () => {
 });
 
 describe('Discover tab (F88)', () => {
+  it("says which of the person's rules left songs out, with a way to the rules (F80)", async () => {
+    setLanguage('en');
+    const discover = vi
+      .fn()
+      .mockResolvedValue({ ...answer, ruleSkips: [{ rule: 'no live versions', count: 3 }] });
+    setHubForTests({ discover } as unknown as HubClient);
+    renderWithI18n(<Discover />);
+    expect(
+      await screen.findByText(/Left out 3 songs because of your rule “no live versions”/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Your rules' })).toHaveAttribute('href', '/rules');
+  });
+
   it('lists songs, not artists, each saying which of yours it is like; Not for me hides a song', async () => {
     setLanguage('en');
     const discover = vi.fn().mockResolvedValue(answer);

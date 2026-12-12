@@ -99,6 +99,13 @@ export const routes: RouteObject[] = [
         ),
       },
       {
+        path: 'rules',
+        lazy: lazyRoute(
+          withStrings(() => import('./routes/Rules'), ['rules']),
+          (m) => m.Rules,
+        ),
+      },
+      {
         path: 'sign-in',
         lazy: lazyRoute(
           withStrings(() => import('./routes/SignIn'), ['signIn']),

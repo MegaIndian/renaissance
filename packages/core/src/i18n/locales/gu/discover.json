@@ -49,6 +49,9 @@
       "jazz": "Jazz",
       "reggae": "Reggae",
       "metal": "Metal"
-    }
+    },
+    "ruleSkipped_one": "તમારા નિયમ “{{rule}}”ને કારણે {{count}} ગીત બાકાત રાખ્યું",
+    "ruleSkipped_other": "તમારા નિયમ “{{rule}}”ને કારણે {{count}} ગીતો બાકાત રાખ્યાં",
+    "rulesLink": "તમારા નિયમો"
   }
 }

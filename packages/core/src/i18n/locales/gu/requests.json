@@ -8,6 +8,8 @@
     "notListed": "હજી લાઇબ્રેરીમાં ઉમેરાય છે",
     "hubAway": "હબ જવાબ નથી આપતું, એટલે વિનંતીઓ હમણાં બતાવી શકાતી નથી.",
     "count_one": "{{count}} વિનંતી",
-    "count_other": "{{count}} વિનંતીઓ"
+    "count_other": "{{count}} વિનંતીઓ",
+    "ruleSkipped_one": "તમારા નિયમ “{{rule}}”ને કારણે {{count}} ફાઇલ છોડી",
+    "ruleSkipped_other": "તમારા નિયમ “{{rule}}”ને કારણે {{count}} ફાઇલો છોડી"
   }
 }

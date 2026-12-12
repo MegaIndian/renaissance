@@ -3,11 +3,13 @@ import type { CatalogueSong, DiscoverPick, DiscoverRelease, Track } from '@renai
 import type { TFunction } from 'i18next';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { CatalogueListItem } from '../components/CatalogueListItem';
 import { EmptyState } from '../components/EmptyState';
+import { focusRing } from '../components/focus';
 import { Icon } from '../components/Icon';
 import {
   discoverStore,
@@ -142,6 +144,16 @@ export function Discover() {
             ? t('discover.basedOn', { names: listOf(seeds.slice(0, 4), i18n.language) })
             : t('discover.intro')}
       </p>
+      {data?.ruleSkips?.length ? (
+        <p className="text-caption text-muted-foreground">
+          {data.ruleSkips
+            .map((skip) => t('discover.ruleSkipped', { count: skip.count, rule: skip.rule }))
+            .join(' · ')}{' '}
+          <Link to="/rules" className={`underline ${focusRing}`}>
+            {t('discover.rulesLink')}
+          </Link>
+        </p>
+      ) : null}
       {data && all.length ? (
         <div className="flex flex-wrap items-center gap-3">
           <Button tone="primary" onClick={playDiscover}>
