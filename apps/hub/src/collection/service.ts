@@ -4,7 +4,7 @@
  * What is not on the server yet goes through `POST /requests`, whose Ready files it in the asker's
  * collection and in every watcher's (pipeline.ts `finish`).
  */
-import type { CollectionItem, CollectionKind, Profile } from '@renaissance/core';
+import type { AddedBy, CollectionItem, CollectionKind, Profile } from '@renaissance/core';
 
 import type { Stores } from '../db/index.js';
 import { PLACEHOLDER_PREFIX } from '../db/index.js';
@@ -114,6 +114,14 @@ export function createCollectionService(deps: {
         source: 'add',
       });
       return { kind: 'added', item };
+    },
+
+    /**
+     * Who else brought each item onto the server (F87): names only, for every profile, since the
+     * library itself is the whole house's; what is still on its way stays on the asker's list.
+     */
+    addedBy(profile: Profile): AddedBy[] {
+      return stores.collection.addedBy(profile.id);
     },
 
     /** Takes the item out of the caller's collection; the file and everyone else's rows stay. */

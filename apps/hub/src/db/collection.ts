@@ -6,7 +6,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 
-import type { CollectionItem, CollectionKind, CollectionSource } from '@renaissance/core';
+import type { AddedBy, CollectionItem, CollectionKind, CollectionSource } from '@renaissance/core';
 
 import type { NewCollectionItem } from '../contracts.js';
 
@@ -54,6 +54,15 @@ export function collectionStore(db: DatabaseSync, now: () => Date = () => new Da
   const placeholders = db.prepare(
     `SELECT * FROM collection WHERE item LIKE '${PLACEHOLDER_PREFIX}%' AND (? IS NULL OR profile = ?) AND id > ? ORDER BY id LIMIT ?`,
   );
+  // The first Ready row per item is the asker's (watchers are filed after them); only items filed
+  // under a Jellyfin id, and the name the profile has now.
+  const arrivals = db.prepare(`
+    SELECT c.item AS item, p.name AS name FROM collection c JOIN profiles p ON p.id = c.added_by
+    WHERE c.source = 'request' AND c.item NOT LIKE '${PLACEHOLDER_PREFIX}%'
+      AND c.id = (SELECT MIN(f.id) FROM collection f WHERE f.item = c.item AND f.source = 'request')
+      AND c.added_by <> ?
+    ORDER BY c.id DESC
+  `);
   const swap = db.prepare('UPDATE OR IGNORE collection SET item = ? WHERE id = ?');
   const drop = db.prepare('DELETE FROM collection WHERE id = ?');
 
@@ -94,7 +103,13 @@ export function collectionStore(db: DatabaseSync, now: () => Date = () => new Da
       const row = remove.get(id, profile) as unknown as Row | undefined;
       return row ? toItem(row) : undefined;
     },
-    /** Rows still filed under a catalogue id, oldest first (one profile's, or all with `null`). */
+    /**
+     * Who brought each item onto the server with a request (F87): the first profile its Ready was
+     * filed for, by name, leaving out the items `viewer` brought in.
+     */
+    addedBy(viewer: string): AddedBy[] {
+      return arrivals.all(viewer) as unknown as AddedBy[];
+    },
     /** Placeholder rows after row `after` (0 for the first), oldest first. */
     placeholders(profile: string | null, limit: number, after = 0): CollectionItem[] {
       return (placeholders.all(profile, profile, after, limit) as unknown as Row[]).map(toItem);

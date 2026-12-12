@@ -7,13 +7,19 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { NewRequest } from '@renaissance/core';
+import type { MusicRequest, Profile } from '@renaissance/core';
 
 import type { Authenticator } from '../auth/authenticator.js';
 import { requireProfile } from '../auth/plugin.js';
 import type { RequestService } from '../requests/service.js';
+import { viewedBy } from '../requests/view.js';
 
 /** `?scope=`: the caller's own (default) or every profile's. Other query keys are ignored. */
 export const ScopeQuery = z.object({ scope: z.enum(['mine', 'house']).default('mine') });
+
+/** An admin may act on anyone's request and sees it whole; a member sees their own view (F87). */
+const shown = (profile: Profile, request: MusicRequest): MusicRequest =>
+  profile.role === 'admin' ? request : viewedBy(profile.id, request);
 
 export async function requestRoutes(
   app: FastifyInstance,
@@ -29,7 +35,9 @@ export async function requestRoutes(
       return reply
         .code(403)
         .send({ error: 'forbidden', message: 'Only an admin sees the whole house.' });
-    return deps.requests.list(request.profile!, query.data.scope);
+    const list = deps.requests.list(request.profile!, query.data.scope);
+    // The caller's own list is their view whatever the role; the whole house is shown whole.
+    return query.data.scope === 'house' ? list : list.map((r) => viewedBy(request.profile!.id, r));
   });
 
   app.get<{ Params: { id: string } }>(
@@ -38,7 +46,7 @@ export async function requestRoutes(
     async (request, reply) => {
       const item = deps.requests.get(request.profile!, request.params.id);
       if (!item) return reply.code(404).send({ error: 'not_found' });
-      return item;
+      return shown(request.profile!, item);
     },
   );
 
@@ -50,8 +58,11 @@ export async function requestRoutes(
     if (result.kind === 'already') return reply.code(200).send(result.already);
     // The same song is already on its way (for anyone in the house): the caller now watches it.
     if (result.kind === 'duplicate')
-      return reply.code(200).send({ alreadyRequested: true, request: result.request });
-    return reply.code(201).send(result.request);
+      return reply.code(200).send({
+        alreadyRequested: true,
+        request: viewedBy(request.profile!.id, result.request),
+      });
+    return reply.code(201).send(viewedBy(request.profile!.id, result.request));
   });
 
   app.post<{ Params: { id: string } }>(
@@ -72,7 +83,7 @@ export async function requestRoutes(
           message: 'Only a failed or cancelled request can be retried.',
         });
       }
-      return reply.code(202).send(result);
+      return reply.code(202).send(shown(request.profile!, result));
     },
   );
 
@@ -94,7 +105,7 @@ export async function requestRoutes(
           message: 'The request has already finished; there is nothing to cancel.',
         });
       }
-      return result;
+      return shown(request.profile!, result);
     },
   );
 }
