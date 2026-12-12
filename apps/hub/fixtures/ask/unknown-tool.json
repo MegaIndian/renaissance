@@ -1,0 +1,19 @@
+{
+  "utterance": "delete my library",
+  "note": "a tool outside the fixed set; the hub refuses it (unknown_tool).",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "tool_use",
+        "name": "delete_library",
+        "input": {}
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}

@@ -17,6 +17,7 @@ import { useNavigate } from 'react-router';
 import type { NavigateFunction } from 'react-router';
 
 import { artistNameOf, playlistNameOf, titleOf } from '../lib/names';
+import { withStrings } from '../lib/i18n';
 import { playNow } from '../lib/actions';
 import { addRow, addsStore, hubStore, requestsStore, rowStatus } from '../lib/hub';
 import type { CatalogueRow, RowStatus } from '../lib/hub';
@@ -42,7 +43,12 @@ type Hit =
   | { kind: 'song'; item: CatalogueSong }
   | { kind: 'catalogueAlbum'; item: CatalogueAlbum }
   | { kind: 'recent'; term: string }
+  | { kind: 'ask'; term: string }
   | { kind: 'all'; term: string };
+
+/** The answer's code and strings (F75), fetched once the hub is on and something is typed. */
+const loadAsk = withStrings(() => import('./AskAnswer'), ['answer', 'playlist', 'tracks']);
+type AskModule = Awaited<ReturnType<typeof loadAsk>>;
 
 const isCatalogue = (hit: Hit): hit is Extract<Hit, { kind: 'song' | 'catalogueAlbum' }> =>
   hit.kind === 'song' || hit.kind === 'catalogueAlbum';
@@ -98,6 +104,21 @@ export function AskBar({
   const signedIn = session.status === 'signedIn';
   const hubOn = signedIn && hub.client !== null;
   const { result: catalogue, failed: catalogueFailed } = useCatalogue(hubOn ? value : '');
+  const [ask, setAsk] = useState<AskModule | null>(null);
+  /** The words the hub was asked; its answer shows under the hits until the words change. */
+  const [asked, setAsked] = useState<string | null>(null);
+  const wantsAsk = hubOn && open && !!value.trim();
+  useEffect(() => {
+    if (!wantsAsk || ask) return;
+    let live = true;
+    loadAsk().then(
+      (module) => live && setAsk(module),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [wantsAsk, ask]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -182,9 +203,11 @@ export function AskBar({
             ? group.items.map((item) => ({ kind: 'artist', item }) as const)
             : group.items.map((item) => ({ kind: 'playlist', item }) as const),
     );
-    if (!library.length && !catalogueHits.length) return [];
-    return [...library, ...catalogueHits, { kind: 'all', term: value.trim() }];
-  }, [recent, groups, catalogueHits, signedIn, value]);
+    // Asking the hub (F75) is offered once its code is in, whether or not anything matched.
+    const askRow: Hit[] = hubOn && ask ? [{ kind: 'ask', term: value.trim() }] : [];
+    if (!library.length && !catalogueHits.length) return askRow;
+    return [...library, ...catalogueHits, ...askRow, { kind: 'all', term: value.trim() }];
+  }, [recent, groups, catalogueHits, signedIn, value, hubOn, ask]);
 
   const firstCatalogue = hits.findIndex(isCatalogue);
 
@@ -203,7 +226,7 @@ export function AskBar({
       });
       return;
     }
-    setOpen(false);
+    if (hit.kind !== 'ask') setOpen(false);
     setActive(-1);
     switch (hit.kind) {
       case 'track':
@@ -225,6 +248,11 @@ export function AskBar({
         rememberRecent(value);
         setValue('');
         void navigate(`/playlist/${encodeURIComponent(hit.item.id)}`);
+        break;
+      case 'ask':
+        rememberRecent(hit.term);
+        setAsked(hit.term);
+        setOpen(true);
         break;
       case 'recent':
         setValue(hit.term);
@@ -258,6 +286,9 @@ export function AskBar({
             : t('ask.hintSearchOnly');
 
   const showList = open && hits.length > 0;
+  // The answer stays mounted while the panel is closed, so reopening it shows the same answer
+  // instead of asking again (and running its actions twice).
+  const showAnswer = hubOn && !!ask && asked !== null;
 
   return (
     <form
@@ -295,6 +326,7 @@ export function AskBar({
           value={value}
           onChange={(e) => {
             setValue(e.target.value);
+            setAsked(null);
             setOpen(true);
             setActive(-1);
           }}
@@ -311,7 +343,10 @@ export function AskBar({
               setOpen(false);
               setActive(-1);
               if (!value) input.current?.blur();
-              else setValue('');
+              else {
+                setValue('');
+                setAsked(null);
+              }
             }
           }}
           autoComplete="off"
@@ -323,6 +358,7 @@ export function AskBar({
             aria-label={t('actions.close')}
             onClick={() => {
               setValue('');
+              setAsked(null);
               input.current?.focus();
             }}
             className={`grid size-6 place-items-center rounded-pill text-muted-foreground hover:text-foreground ${focusRing}`}
@@ -343,57 +379,78 @@ export function AskBar({
           {hint}
         </p>
       )}
-      {showList ? (
+      {showList || showAnswer ? (
+        // On a phone the box sits at the bottom of the screen: the panel opens upward.
         <div
-          id={listId}
-          role="listbox"
-          aria-label={value.trim() ? t('ask.results') : t('ask.recent')}
-          // On a phone the box sits at the bottom of the screen: the list opens upward.
-          className={`absolute left-0 right-0 z-20 flex max-h-96 flex-col overflow-y-auto rounded-md border border-border bg-card p-1 shadow-low ${compact ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+          className={`absolute left-0 right-0 z-20 flex max-h-96 flex-col overflow-y-auto rounded-md border border-border bg-card shadow-low ${compact ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+          hidden={!open}
         >
-          {!value.trim() ? (
-            <div className="flex items-center justify-between px-2 py-1 text-caption text-muted-foreground">
-              <span>{t('ask.recent')}</span>
-              <button
-                type="button"
-                onClick={() => clearRecent()}
-                className={`rounded-sm hover:text-foreground ${focusRing}`}
-              >
-                {t('ask.clearRecent')}
-              </button>
+          {showList ? (
+            <div
+              id={listId}
+              role="listbox"
+              aria-label={value.trim() ? t('ask.results') : t('ask.recent')}
+              className="flex flex-col p-1"
+            >
+              {!value.trim() ? (
+                <div className="flex items-center justify-between px-2 py-1 text-caption text-muted-foreground">
+                  <span>{t('ask.recent')}</span>
+                  <button
+                    type="button"
+                    onClick={() => clearRecent()}
+                    className={`rounded-sm hover:text-foreground ${focusRing}`}
+                  >
+                    {t('ask.clearRecent')}
+                  </button>
+                </div>
+              ) : null}
+              {hits.map((hit, i) => (
+                <CatalogueBoundary
+                  key={'term' in hit ? `${hit.kind}-${hit.term}` : `${hit.kind}-${hit.item.id}`}
+                  heading={i === firstCatalogue}
+                  busy={!!catalogue?.busy}
+                >
+                  {hit.kind === 'ask' && ask ? (
+                    <ask.AskOption
+                      id={`${listId}-${i}`}
+                      text={hit.term}
+                      active={i === active}
+                      onChoose={() => choose(hit)}
+                      onHover={() => setActive(i)}
+                    />
+                  ) : isCatalogue(hit) ? (
+                    <CatalogueOption
+                      id={`${listId}-${i}`}
+                      row={toRow(hit)}
+                      status={rowStatus(toRow(hit), adds, requests)}
+                      index={i}
+                      active={i === active}
+                      onChoose={() => choose(hit)}
+                      onHover={() => setActive(i)}
+                    />
+                  ) : (
+                    <ResultRow
+                      id={`${listId}-${i}`}
+                      hit={hit as Exclude<Hit, { kind: 'song' | 'catalogueAlbum' | 'ask' }>}
+                      active={i === active}
+                      onChoose={() => choose(hit)}
+                      onHover={() => setActive(i)}
+                    />
+                  )}
+                </CatalogueBoundary>
+              ))}
             </div>
           ) : null}
-          {hits.map((hit, i) => (
-            <CatalogueBoundary
-              key={
-                hit.kind === 'recent' || hit.kind === 'all'
-                  ? `${hit.kind}-${hit.term}`
-                  : `${hit.kind}-${hit.item.id}`
-              }
-              heading={i === firstCatalogue}
-              busy={!!catalogue?.busy}
-            >
-              {isCatalogue(hit) ? (
-                <CatalogueOption
-                  id={`${listId}-${i}`}
-                  row={toRow(hit)}
-                  status={rowStatus(toRow(hit), adds, requests)}
-                  index={i}
-                  active={i === active}
-                  onChoose={() => choose(hit)}
-                  onHover={() => setActive(i)}
-                />
-              ) : (
-                <ResultRow
-                  id={`${listId}-${i}`}
-                  hit={hit}
-                  active={i === active}
-                  onChoose={() => choose(hit)}
-                  onHover={() => setActive(i)}
-                />
-              )}
-            </CatalogueBoundary>
-          ))}
+          {showAnswer ? (
+            <ask.AskAnswer
+              key={asked}
+              text={asked}
+              onShow={() => {
+                setOpen(false);
+                setAsked(null);
+              }}
+            />
+          ) : null}
         </div>
       ) : null}
     </form>
@@ -500,7 +557,7 @@ function ResultRow({
   onHover,
 }: {
   id: string;
-  hit: Exclude<Hit, { kind: 'song' | 'catalogueAlbum' }>;
+  hit: Exclude<Hit, { kind: 'song' | 'catalogueAlbum' | 'ask' }>;
   active: boolean;
   onChoose: () => void;
   onHover: () => void;

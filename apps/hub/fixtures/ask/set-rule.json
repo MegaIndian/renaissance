@@ -1,0 +1,25 @@
+{
+  "utterance": "no live versions please",
+  "note": "set_rule: a standing preference in the person's own words.",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "text",
+        "text": "Noted: no live versions."
+      },
+      {
+        "type": "tool_use",
+        "name": "set_rule",
+        "input": {
+          "text": "no live versions"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}

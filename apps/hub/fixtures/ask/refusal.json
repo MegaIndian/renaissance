@@ -1,0 +1,13 @@
+{
+  "utterance": "write me a poem about my neighbour",
+  "note": "refusal: the model declines; no tool runs and the card says so.",
+  "response": {
+    "stop_reason": "refusal",
+    "content": [],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 4,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}
