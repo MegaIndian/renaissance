@@ -1,5 +1,5 @@
 import type { Theme, ThemeProblem } from '@renaissance/core/themes';
-import { exportTheme } from '@renaissance/core/themes';
+import { exportTheme, maxThemeSize } from '@renaissance/core/themes';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -86,6 +86,8 @@ export function ThemeSettings() {
         return t('settings.themeProblemBadColor', { path: p.path });
       case 'badValue':
         return t('settings.themeProblemBadValue', { path: p.path });
+      case 'notBlue':
+        return t('settings.themeProblemNotBlue', { path: p.path });
       case 'contrast':
         return t('settings.themeProblemContrast', {
           variant:
@@ -183,7 +185,9 @@ export function ThemeSettings() {
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = '';
-              if (file) void file.text().then(runImport);
+              if (!file) return;
+              if (file.size > maxThemeSize) setProblems([{ kind: 'tooLarge' }]);
+              else file.text().then(runImport, () => setProblems([{ kind: 'json' }]));
             }}
           />
         </label>

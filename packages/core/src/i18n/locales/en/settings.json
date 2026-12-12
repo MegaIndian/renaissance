@@ -53,6 +53,7 @@
     "themeProblemUnknownKey": "\"{{path}}\" is not part of the theme format.",
     "themeProblemBadColor": "\"{{path}}\" must be a colour written as # and six hex digits, such as #2f6fe0.",
     "themeProblemBadValue": "\"{{path}}\" is missing or has a value the format does not allow.",
+    "themeProblemNotBlue": "\"{{path}}\" must stay a clear blue: the app has one blue primary.",
     "themeProblemContrast": "In {{variant}}, {{foreground}} on {{background}} is {{ratio}}:1; it needs {{minimum}}:1 to be readable (WCAG AA).",
     "themeVariantDark": "dark",
     "themeVariantLight": "light",

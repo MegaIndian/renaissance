@@ -56,18 +56,23 @@ chart swatches are not themeable (art has no theme; DESIGN.md rule 3).
   and control edges at 3:1 (primary on background and card, the focus ring on every surface it is
   drawn next to, input borders). The import names each failing pair, the variant and the measured
   ratio.
+- A `primary` or `info` that is not a clear blue (hue 195 to 255 degrees, HSL saturation 35% or
+  more): the app has one blue primary.
 - Files over 20 kB, and text that is not JSON.
 
 An `id` in a file is ignored; the app gives every imported theme its own.
 
 ## How it is applied
 
-`@renaissance/core/themes` validates (zod) and resolves a theme into custom properties. Applying a
-theme stores the resolved properties; on the next start a small applier in the shell
+`@renaissance/core/themes` validates (zod) and resolves a theme into the custom properties it sets,
+and only those: a token the theme leaves out stays with `tokens.css`, so a later change to a default
+reaches every theme. Applying a theme stores those properties (opening Settings stores them again,
+so a built-in theme changed by a release catches up); on the next start a small applier in the shell
 (`apps/web/src/lib/theme-boot.ts`) rebuilds one `<style>` element from them before the first paint,
-and re-checks every name (`--token-name`) and value (hex, px, quoted family names; no `url`, `;`,
-braces or backslashes) on the way, so a stored value changed by hand is dropped rather than applied.
-Selectors are `:root:root:root`, which outranks `tokens.css` whichever loads first.
+and re-checks every name (`--token-name`) and value (hex, px, family names in paired quotes; no
+parentheses, `;`, braces or backslashes) on the way, so a stored value changed by hand is dropped rather than applied.
+Selectors are `:root:root:root`, which outranks `tokens.css` whichever loads first, and the dark and
+light rules match exactly when `tokens.css` shows that variant.
 
 ## Built-in themes
 
@@ -78,5 +83,6 @@ Selectors are `:root:root:root`, which outranks `tokens.css` whichever loads fir
 | Warm                     | Warm neutrals in both variants, round corners                                    |
 | Larger type for Gujarati | Gujarati-first font stack (Noto Sans Gujarati, Gujarati Sangam MN, Shruti), 125% |
 
-The primary stays blue in every built-in (DESIGN.md rule 1). Imported themes may change it, within
-the contrast rules.
+The primary stays blue in every theme (DESIGN.md rule 1). An imported theme may make `primary` and
+`info` lighter, darker or shift them a little (hue 195 to 255 degrees, saturation 35% or more);
+anything else is refused.

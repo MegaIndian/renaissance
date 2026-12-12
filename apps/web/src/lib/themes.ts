@@ -61,12 +61,13 @@ export function findTheme(id: string, state: ThemesState = themesStore.get()): T
 function persist(state: ThemesState): void {
   const theme = findTheme(state.active, state);
   try {
+    // The page's copy first: if the list then fails to save, the next start re-syncs from it.
+    if (!theme || theme.id === defaultThemeId) localStorage.removeItem(appliedThemeKey);
+    else localStorage.setItem(appliedThemeKey, JSON.stringify(resolveTheme(theme)));
     localStorage.setItem(
       storageKey,
       JSON.stringify({ active: state.active, custom: state.custom }),
     );
-    if (!theme || theme.id === defaultThemeId) localStorage.removeItem(appliedThemeKey);
-    else localStorage.setItem(appliedThemeKey, JSON.stringify(resolveTheme(theme)));
   } catch {
     /* private window: the theme lasts the visit */
   }
@@ -152,9 +153,32 @@ export function deleteTheme(id: string): () => void {
     if (now.custom.some((t) => t.id === id)) return;
     const custom = [...now.custom];
     custom.splice(Math.min(index, custom.length), 0, theme);
-    const restored = { ...now, custom, active: wasActive ? id : now.active };
+    // Back in use only if nothing was chosen since the delete put the default in.
+    const back = wasActive && now.active === defaultThemeId;
+    const restored = { ...now, custom, active: back ? id : now.active };
     themesStore.set(restored);
     persist(restored);
     show(restored.previewing ?? restored.active);
   };
 }
+
+/**
+ * Brings the page's stored copy in line with the list: it is resolved again from the current
+ * defaults and built-ins (a release may change either), and dropped when the theme in use no longer
+ * reads back. Runs when this module loads, which `theme-boot.ts` starts shortly after a themed start.
+ */
+export function resyncTheme(): void {
+  const state = themesStore.get();
+  persist(state);
+  show(state.previewing ?? state.active);
+}
+
+resyncTheme();
+
+// Another tab changed the list or the choice: follow it, so a write here cannot drop its imports.
+if (typeof window !== 'undefined')
+  window.addEventListener('storage', (event) => {
+    if (event.key !== storageKey) return;
+    themesStore.set(read());
+    show(themesStore.get().active);
+  });

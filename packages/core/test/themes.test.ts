@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   builtInThemes,
+  checkThemeBlue,
   checkThemeContrast,
   exportTheme,
   newThemeId,
@@ -109,6 +110,8 @@ describe('CSS injection', () => {
     expect(tamper({ base: { '--font-sans': "u\\72l('x')" } })).toBeNull();
     expect(tamper({ dark: { 'body{color': 'red' } })).toBeNull();
     expect(tamper({ light: { '--x': '</style><script>' } })).toBeNull();
+    expect(tamper({ base: { '--font-sans': '"Noto' } })).toBeNull();
+    expect(tamper({ base: { '--font-sans': '"Noto Sans", serif' } })).toContain('"Noto Sans"');
     expect(tamper({ scale: 40 })).toBeNull();
     expect(themeCss({ ...good, scale: '1' })).toBeNull();
     expect(themeCss(null)).toBeNull();
@@ -139,6 +142,22 @@ describe('contrast', () => {
     expect(result.problems).toContainEqual(
       expect.objectContaining({ foreground: 'inputBorder', background: 'background', minimum: 3 }),
     );
+  });
+});
+
+describe('one blue primary', () => {
+  it('accepts a lighter, darker or slightly shifted blue', () => {
+    for (const primary of ['#1d4ed8', '#2f6fe0', '#0b5cad', '#4f46e5'])
+      expect(checkThemeBlue({ ...ok, light: { primary }, dark: { info: primary } })).toEqual([]);
+  });
+
+  it('refuses an orange, green or grey primary or info', () => {
+    expect(validateTheme({ ...ok, light: { primary: '#b45309' } })).toEqual({
+      ok: false,
+      problems: [{ kind: 'notBlue', path: 'light.primary' }],
+    });
+    expect(validateTheme({ ...ok, light: { info: '#15803d' } }).ok).toBe(false);
+    expect(validateTheme({ ...ok, dark: { primary: '#3d4250' } }).ok).toBe(false);
   });
 });
 
@@ -173,14 +192,9 @@ describe('import and export', () => {
 });
 
 describe('resolved variables and the stylesheet', () => {
-  it('fills every colour, with the defaults where the theme is silent', () => {
+  it('carries only what the theme sets, so defaults stay with tokens.css', () => {
     const vars = resolveTheme({ ...ok, dark: { primary: '#1d4ed8' } });
-    expect(vars.dark['--primary']).toBe('#1d4ed8');
-    expect(vars.dark['--background']).toBe('#0f0f14');
-    expect(vars.light['--primary']).toBe('#2563eb');
-    expect(vars.dark['--input-border']).toBe('#6a6a80');
-    expect(vars.base['--radius']).toBe('10px');
-    expect(vars.scale).toBe(1);
+    expect(vars).toEqual({ base: {}, dark: { '--primary': '#1d4ed8' }, light: {}, scale: 1 });
   });
 
   it('maps the font, corners and density names onto values', () => {
@@ -190,15 +204,24 @@ describe('resolved variables and the stylesheet', () => {
     expect(vars.scale).toBe(1.25);
   });
 
-  it('outranks tokens.css and scales simple mode on top of the density', () => {
-    const css = themeStylesheet({ ...ok, density: 'comfortable' });
-    expect(css).toContain(":root:root:root[data-theme='light']{");
+  it('outranks tokens.css, keeps dark and light rules apart, and scales simple mode on top', () => {
+    const css = themeStylesheet({
+      ...ok,
+      density: 'comfortable',
+      dark: { card: '#101010' },
+      light: { card: '#fafafa' },
+    });
+    expect(css).toContain(":root:root:root[data-theme='dark']{--card:#101010;}");
     expect(css).toContain(
-      "@media (prefers-color-scheme: light){:root:root:root:not([data-theme='dark'])",
+      "@media not (prefers-color-scheme: light){:root:root:root:not([data-theme='light']){--card:#101010;}}",
+    );
+    expect(css).toContain(":root:root:root[data-theme='light']{--card:#fafafa;}");
+    expect(css).toContain(
+      "@media (prefers-color-scheme: light){:root:root:root:not([data-theme='dark']){--card:#fafafa;}}",
     );
     expect(css).toContain(':root:root:root{font-size:112.5%}');
-    expect(css).toContain(":root:root:root[data-mode='simple']{font-size:140.63%}");
-    expect(themeStylesheet(ok)).not.toContain('font-size');
+    expect(css).toContain(":root:root:root[data-mode='simple']{font-size:140.625%}");
+    expect(themeStylesheet(ok)).toBe('');
   });
 });
 

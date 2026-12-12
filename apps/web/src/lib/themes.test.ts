@@ -8,6 +8,7 @@ import {
   deleteTheme,
   importTheme,
   previewTheme,
+  resyncTheme,
   themesStore,
 } from './themes';
 
@@ -94,5 +95,41 @@ describe('themes on this device', () => {
     expect(style()?.textContent).toContain('#101010');
     expect(deleteTheme('warm')).toBeTypeOf('function');
     expect(themesStore.get().custom).toHaveLength(1);
+  });
+
+  it('undo of a delete does not replace a theme chosen after it', () => {
+    importTheme(mine);
+    applyTheme('custom-mine');
+    const undo = deleteTheme('custom-mine');
+    applyTheme('high-contrast');
+    undo();
+    expect(themesStore.get().active).toBe('high-contrast');
+    expect(themesStore.get().custom.map((t) => t.id)).toEqual(['custom-mine']);
+  });
+
+  it('resync drops a stored copy the list no longer backs, and re-resolves one it does', () => {
+    localStorage.setItem(appliedThemeKey, JSON.stringify(resolveTheme(builtInThemes[1]!)));
+    applyStoredTheme();
+    expect(style()).not.toBeNull();
+    resyncTheme();
+    expect(localStorage.getItem(appliedThemeKey)).toBeNull();
+    expect(style()).toBeNull();
+
+    themesStore.set({ active: 'warm', custom: [], previewing: null });
+    const stale = { ...resolveTheme(builtInThemes[2]!), base: { '--radius': '1px' } };
+    localStorage.setItem(appliedThemeKey, JSON.stringify(stale));
+    resyncTheme();
+    expect(localStorage.getItem(appliedThemeKey)).toContain('"--radius":"16px"');
+  });
+
+  it('follows a change another tab made to the list', () => {
+    localStorage.setItem(
+      'renaissance.themes',
+      JSON.stringify({ active: 'warm', custom: [{ id: 'custom-mine', ...JSON.parse(mine) }] }),
+    );
+    window.dispatchEvent(new StorageEvent('storage', { key: 'renaissance.themes' }));
+    expect(themesStore.get().active).toBe('warm');
+    expect(themesStore.get().custom.map((t) => t.id)).toEqual(['custom-mine']);
+    expect(style()?.textContent).toContain('--radius:16px;');
   });
 });

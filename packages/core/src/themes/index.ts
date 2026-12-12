@@ -6,7 +6,6 @@ import {
   colors,
   contrastRatio,
   controlPairs,
-  radius,
   simpleModeScale,
   textPairs,
 } from '@renaissance/design';
@@ -29,6 +28,7 @@ export type ThemeProblem =
   | { kind: 'unknownKey'; path: string }
   | { kind: 'badColor'; path: string }
   | { kind: 'badValue'; path: string }
+  | { kind: 'notBlue'; path: string }
   | {
       kind: 'contrast';
       variant: Variant;
@@ -73,7 +73,45 @@ export function checkThemeContrast(theme: ThemeFile): ThemeProblem[] {
   return problems;
 }
 
-/** Schema then contrast; a theme is accepted only when both pass. */
+/** HSL hue (0 to 360) and saturation (0 to 1) of a `#rrggbb` colour. */
+function hueAndSaturation(hex: string): { hue: number; saturation: number } {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [
+    number,
+    number,
+    number,
+  ];
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  const l = (max + min) / 2;
+  const saturation = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let hue = 0;
+  if (d !== 0) {
+    if (max === r) hue = 60 * (((g - b) / d) % 6);
+    else if (max === g) hue = 60 * ((b - r) / d + 2);
+    else hue = 60 * ((r - g) / d + 4);
+  }
+  return { hue: (hue + 360) % 360, saturation };
+}
+
+/**
+ * One blue primary (DESIGN.md rule 1): a theme may move `primary` and `info` (the same blue in the
+ * tokens) lighter, darker or a little toward teal or violet, but they stay a clear blue.
+ */
+export function checkThemeBlue(theme: ThemeFile): ThemeProblem[] {
+  const problems: ThemeProblem[] = [];
+  for (const variant of ['dark', 'light'] as const)
+    for (const token of ['primary', 'info'] as const) {
+      const value = theme[variant]?.[token];
+      if (!value) continue;
+      const { hue, saturation } = hueAndSaturation(value);
+      if (hue < 195 || hue > 255 || saturation < 0.35)
+        problems.push({ kind: 'notBlue', path: `${variant}.${token}` });
+    }
+  return problems;
+}
+
+/** Schema, the blue primary, then contrast; a theme is accepted only when all pass. */
 export function validateTheme(raw: unknown): ThemeResult {
   const parsed = ThemeFile.safeParse(raw);
   if (!parsed.success) {
@@ -89,8 +127,8 @@ export function validateTheme(raw: unknown): ThemeResult {
     }
     return { ok: false, problems };
   }
-  const contrast = checkThemeContrast(parsed.data);
-  return contrast.length ? { ok: false, problems: contrast } : { ok: true, theme: parsed.data };
+  const problems = [...checkThemeBlue(parsed.data), ...checkThemeContrast(parsed.data)];
+  return problems.length ? { ok: false, problems } : { ok: true, theme: parsed.data };
 }
 
 /** Pasted or file text to a validated theme; ids and the built-in flag are dropped on the way in. */
@@ -115,23 +153,24 @@ export function exportTheme(theme: ThemeFile): string {
   return `${JSON.stringify(file, null, 2)}\n`;
 }
 
-/** The custom properties a theme sets, every variable filled (defaults where the theme is silent). */
+/** The custom properties a theme sets, and only those (the rest stay with tokens.css). */
 export function resolveTheme(theme: ThemeFile): ThemeVars {
-  const corners = themeCorners[theme.corners ?? 'standard'];
+  const base: Record<string, string> = {};
+  if (theme.corners) {
+    const corners = themeCorners[theme.corners];
+    base['--radius'] = `${corners.md}px`;
+    base['--radius-sm'] = `${corners.sm}px`;
+    base['--radius-lg'] = `${corners.lg}px`;
+  }
+  if (theme.font) base['--font-sans'] = themeFonts[theme.font];
   const variables = (variant: Variant) => {
     const out: Record<string, string> = {};
-    for (const [name, value] of Object.entries(themePalette(theme, variant)))
-      out[`--${kebab(name)}`] = value;
+    for (const [name, value] of Object.entries(theme[variant] ?? {}))
+      if (value) out[`--${kebab(name)}`] = value;
     return out;
   };
   return {
-    base: {
-      '--radius': `${corners.md}px`,
-      '--radius-sm': `${corners.sm}px`,
-      '--radius-lg': `${corners.lg}px`,
-      '--radius-pill': `${radius.pill}px`,
-      '--font-sans': themeFonts[theme.font ?? 'system'],
-    },
+    base,
     dark: variables('dark'),
     light: variables('light'),
     scale: themeDensities[theme.density ?? 'standard'],

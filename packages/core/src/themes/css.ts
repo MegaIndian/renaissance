@@ -5,13 +5,16 @@
  * storage, and nothing that is not a token name and a plain value reaches the stylesheet.
  */
 
-/** What a theme becomes once validated and merged with the defaults (see `resolveTheme`). */
+/**
+ * What a theme becomes once validated (see `resolveTheme`): only the properties it sets. Anything it
+ * leaves out stays with tokens.css, so a release that changes a default changes it under every theme.
+ */
 export interface ThemeVars {
   /** Theme-independent properties: radii and the font stack. */
   base: Record<string, string>;
-  /** The dark variant's colours (the reference theme, also the `:root` default). */
+  /** Colours for the dark variant (the reference theme, shown unless light is chosen or preferred). */
   dark: Record<string, string>;
-  /** The light variant's colours. */
+  /** Colours for the light variant. */
   light: Record<string, string>;
   /** Root font-size multiplier from the density; 1 leaves the size alone. */
   scale: number;
@@ -20,22 +23,26 @@ export interface ThemeVars {
 const NAME = /^--[a-z][a-z0-9-]*$/;
 // Hex colours, px lengths and quoted font family names. No `;{}()<>\/`, so a stored value cannot
 // close the declaration, open a rule, call `url()` or any other function, or escape the style element.
-const VALUE = /^[#a-z0-9 .,%'"-]{1,200}$/i;
+// Quotes must pair, so a value cannot open a string that swallows the rest of the sheet.
+const VALUE = /^(?:[#a-z0-9 .,%-]|"[a-z0-9 .-]*"|'[a-z0-9 .-]*')+$/i;
 
 function block(vars: unknown): string | null {
   if (!vars || typeof vars !== 'object') return null;
   let out = '';
   for (const [name, value] of Object.entries(vars)) {
-    if (!NAME.test(name) || typeof value !== 'string' || !VALUE.test(value)) return null;
+    if (!NAME.test(name) || typeof value !== 'string' || value.length > 200 || !VALUE.test(value))
+      return null;
     out += `${name}:${value};`;
   }
   return out;
 }
 
 /**
- * The stylesheet for a theme, or `null` when anything in it is not a plain token value. Selectors
- * repeat `:root` so they outrank tokens.css whatever order the two sheets load in; `simpleScale` is
- * the simple-mode multiplier on top of the density (tokens.css: 125%).
+ * The stylesheet for a theme, or `null` when anything in it is not a plain token value. The dark and
+ * light rules match exactly when tokens.css shows that variant, so a variable one of them leaves out
+ * falls through to the default for the variant on screen. Selectors repeat `:root` to outrank
+ * tokens.css whatever order the two sheets load in; `simpleScale` is the simple-mode multiplier on
+ * top of the density (tokens.css: 125%).
  */
 export function themeCss(vars: unknown, simpleScale = 1.25): string | null {
   if (!vars || typeof vars !== 'object') return null;
@@ -47,10 +54,16 @@ export function themeCss(vars: unknown, simpleScale = 1.25): string | null {
   if (base === null || dark === null || light === null) return null;
   if (typeof scale !== 'number' || !(scale >= 0.75 && scale <= 1.5)) return null;
   const r = ':root:root:root';
-  const pct = (n: number) => `${Math.round(n * 10000) / 100}%`;
-  let css = `${r}{${base}${dark}}${r}[data-theme='light']{${light}}`;
-  css += `@media (prefers-color-scheme: light){${r}:not([data-theme='dark']){${light}}}`;
+  // A variant's rule: chosen in Settings, or no choice the other way and the system prefers it.
+  const variant = (decls: string, mine: string, other: string, media: string) =>
+    decls
+      ? `${r}[data-theme='${mine}']{${decls}}@media ${media}(prefers-color-scheme: light){${r}:not([data-theme='${other}']){${decls}}}`
+      : '';
+  let css =
+    (base ? `${r}{${base}}` : '') +
+    variant(dark, 'dark', 'light', 'not ') +
+    variant(light, 'light', 'dark', '');
   if (scale !== 1)
-    css += `${r}{font-size:${pct(scale)}}${r}[data-mode='simple']{font-size:${pct(scale * simpleScale)}}`;
+    css += `${r}{font-size:${scale * 100}%}${r}[data-mode='simple']{font-size:${scale * simpleScale * 100}%}`;
   return css;
 }

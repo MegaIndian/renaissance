@@ -53,6 +53,7 @@
     "themeProblemUnknownKey": "\"{{path}}\" થીમ ફોર્મેટનો ભાગ નથી.",
     "themeProblemBadColor": "\"{{path}}\" # અને છ હેક્સ અંકોમાં લખેલો રંગ હોવો જોઈએ, જેમ કે #2f6fe0.",
     "themeProblemBadValue": "\"{{path}}\" ખૂટે છે અથવા તેની કિંમત ફોર્મેટમાં માન્ય નથી.",
+    "themeProblemNotBlue": "\"{{path}}\" સ્પષ્ટ વાદળી જ રહેવો જોઈએ: એપમાં એક જ વાદળી મુખ્ય રંગ છે.",
     "themeProblemContrast": "{{variant}} માં, {{background}} પર {{foreground}} {{ratio}}:1 છે; વાંચી શકાય તે માટે {{minimum}}:1 જોઈએ (WCAG AA).",
     "themeVariantDark": "ઘેરી",
     "themeVariantLight": "આછી",
