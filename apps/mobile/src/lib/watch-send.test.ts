@@ -145,12 +145,20 @@ describe('Send to watch', () => {
     expect(watch.module.cancelSends).toHaveBeenCalled();
   });
 
-  it('says so when everything is on the watch already', () => {
+  it('with every song there already, sends only the list, so the album shows on the watch', () => {
     const watch = fakeWatch(summary({ trackIds: ['1', '2'] }));
     const target = { kind: 'album' as const, id: 'al1', title: 'Royalty Free', subtitle: '' };
     expect(sendToWatch({ ...target, tracks: songs }, t, watch.module)).toBe(0);
-    expect(watch.requests).toHaveLength(0);
+    expect(watch.requests[0]?.collection.trackIds).toEqual(['1', '2']);
+    expect(watch.requests[0]?.songs).toEqual([]);
+    expect(watch.requests[0]?.authorization).toBe('');
     expect(toastStore.get()?.message).toBe('Royalty Free is already on the watch');
+  });
+
+  it('says the songs are on their way when they are queued already', () => {
+    const watch = fakeWatch(summary(), 0);
+    expect(sendToWatch(songTarget(songs[0]!, t), t, watch.module)).toBe(0);
+    expect(toastStore.get()?.message).toBe('Carefree is already on its way to the watch');
   });
 
   it('refuses what does not fit, with the room needed and left', () => {
@@ -163,7 +171,7 @@ describe('Send to watch', () => {
   });
 
   it('says when the watch could not be reached', () => {
-    const watch = fakeWatch(null, 0);
+    const watch = fakeWatch(null, -1);
     expect(sendToWatch(songTarget(songs[0]!, t), t, watch.module)).toBe(0);
     expect(toastStore.get()?.message).toMatch(/Could not reach the watch/);
   });
@@ -202,8 +210,9 @@ describe('plays from the watch', () => {
     const watch = fakeWatch();
     stop = startWatchPlays(watch.module);
     watch.plays([play(1), play(2, 't2')]);
-    expect(watch.acks).toEqual([2]);
+    expect(watch.acks).toEqual([]);
     await flush();
+    expect(watch.acks).toEqual([2]);
     expect(markPlayed).toHaveBeenCalledWith(session, 't1', new Date(1_765_500_000_001));
     expect(markPlayed).toHaveBeenCalledWith(session, 't2', new Date(1_765_500_000_002));
     expect(watchPlaysStore.get().pending).toEqual([]);
@@ -231,14 +240,45 @@ describe('plays from the watch', () => {
     const watch = fakeWatch();
     stop = startWatchPlays(watch.module, { retryMs: 1000 });
     watch.plays([play(1)]);
-    await Promise.resolve();
-    await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(0);
     expect(watch.acks).toEqual([1]);
     expect(watchPlaysStore.get().pending).toHaveLength(1);
     expect(JSON.parse(getItem('renaissance.watch.plays') ?? '{}')).toMatchObject({ highest: 1 });
     await jest.advanceTimersByTimeAsync(1000);
     expect(markPlayed).toHaveBeenCalledTimes(2);
     expect(watchPlaysStore.get().pending).toEqual([]);
+  });
+
+  it('reports plays that came in while a report was running', async () => {
+    let release: () => void = () => undefined;
+    const markPlayed = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)))
+      .mockResolvedValue(undefined);
+    signIn({ markPlayed });
+    const watch = fakeWatch();
+    stop = startWatchPlays(watch.module);
+    watch.plays([play(1)]);
+    await flush();
+    watch.plays([play(2, 't2')]);
+    release();
+    await flush();
+    await flush();
+    expect(markPlayed).toHaveBeenCalledTimes(2);
+    expect(watchPlaysStore.get().pending).toEqual([]);
+  });
+
+  it('does not let the watch forget plays the phone could not store', async () => {
+    const storage = jest.requireMock<{ setItem: jest.Mock }>(
+      '@react-native-async-storage/async-storage',
+    );
+    storage.setItem.mockRejectedValueOnce(new Error('disk full'));
+    signIn({ markPlayed: jest.fn(() => Promise.resolve()) });
+    const watch = fakeWatch();
+    stop = startWatchPlays(watch.module);
+    watch.plays([play(1)]);
+    await flush();
+    expect(watch.acks).toEqual([]);
   });
 
   it('drops a play for a song the server no longer has', async () => {

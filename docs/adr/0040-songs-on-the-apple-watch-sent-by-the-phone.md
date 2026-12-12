@@ -63,7 +63,11 @@ There are two ways to get a song onto the watch:
      counts, not the phone's estimate. A lower limit deletes nothing; new songs wait for room.
    - The watch tells the phone what it holds and how much room is left (its application context).
      "Send to watch" skips songs already there and refuses, with the room needed and the room left,
-     a send that would not fit.
+     a send that would not fit. The collection's list goes even when every song is there already,
+     so the album or playlist shows on the watch. A song refused for room is not shown as still on
+     its way.
+   - The watch plays MP3 and AAC by file extension. The phone names each file from the name the
+     server suggests, or else its MIME type.
 
 5. **The watch plays with a long-form audio session** (`.playback`, `.longFormAudio`):
    - watchOS sends long-form audio to Bluetooth headphones. When none is connected, activating the
@@ -80,8 +84,8 @@ There are two ways to get a song onto the watch:
      less, of time actually heard.
    - The watch keeps its plays on disk (up to 1,000) and sends all of them as one user-info transfer.
      A batch still in WatchConnectivity's queue is replaced by the next one.
-   - The phone keeps them (kv), echoes the highest id it holds as `playsAck` in the state it sends
-     the watch, and the watch drops those.
+   - The phone keeps them (kv). Once they are written to its disk, it echoes the highest id it holds
+     as `playsAck` in the state it sends the watch, and the watch drops those.
    - The phone reports each one with core's new `markPlayed` (Jellyfin's `POST /UserPlayedItems/{id}`
      with `datePlayed`), so the play count goes up and the last played date is when the song played.
    - A failure other than "no such song" leaves the play for another try five minutes later.

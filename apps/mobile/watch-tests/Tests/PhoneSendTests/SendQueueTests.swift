@@ -35,8 +35,12 @@ final class FakeTransfer: SendTransfer {
   var sent: [(file: URL, metadata: [String: Any])] = []
   var discarded: [URL] = []
   var cancelled = 0
+  var accepts = true
 
-  func transfer(file: URL, metadata: [String: Any]) { sent.append((file, metadata)) }
+  func transfer(file: URL, metadata: [String: Any]) -> Bool {
+    sent.append((file, metadata))
+    return accepts
+  }
   func cancelAll() { cancelled += 1 }
   func discard(_ file: URL) { discarded.append(file) }
 }
@@ -168,5 +172,15 @@ final class SendQueueTests: XCTestCase {
     let queue = makeQueue()
     XCTAssertEqual(queue.enqueue([item("a")], authorization: ""), 0)
     XCTAssertTrue(downloader.started.isEmpty)
+  }
+
+  func testAFileTheWatchLinkCannotTakeCountsAsFailedInsteadOfHanging() {
+    let queue = makeQueue()
+    transfer.accepts = false
+    queue.enqueue([item("a"), item("b")], authorization: "tok")
+    downloader.succeed("a")
+    XCTAssertEqual(queue.progress, SendProgress(total: 2, sent: 0, failed: 1))
+    XCTAssertEqual(transfer.discarded, [URL(fileURLWithPath: "/tmp/a.mp3")])
+    XCTAssertEqual(queue.queued, ["b"])
   }
 }

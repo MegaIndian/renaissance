@@ -11,7 +11,7 @@ struct PlayReport: Codable, Equatable {
   var id: Int64
   var trackId: String
   var playedAt: Date
-  /** `server:user` the song was sent by; the phone reports it only for that account. */
+  /** The phone's opaque id for the account that sent the song; reported only for that account. */
   var account: String
 
   var message: [String: Any] {

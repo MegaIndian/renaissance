@@ -31,7 +31,7 @@ export interface WatchSendSong {
   artist: string;
   album: string;
   duration: number;
-  /** `server:user`; the watch hands it back with each play. */
+  /** An opaque id per server and user, kept on the phone; the watch hands it back with each play. */
   account: string;
 }
 
@@ -44,7 +44,7 @@ export interface WatchSendRequest {
     trackIds: string[];
   };
   songs: WatchSendSong[];
-  /** The Authorization header for the downloads; held in memory by the phone, never sent on. */
+  /** The Authorization header for the downloads (empty with no songs); held in memory, never sent on. */
   authorization: string;
 }
 
@@ -52,7 +52,10 @@ export interface RenaissanceWatchModule {
   /** Hand the watch the latest state; the module fetches the artwork and drops repeats. */
   setState(state: Record<string, unknown>): void;
   status(): WatchLinkStatus;
-  /** Queue songs for the watch; how many were added (0: no watch app, or nothing to send). */
+  /**
+   * Send the collection's list and queue its songs: how many were added (0: all already on their
+   * way, or none to download), or -1 when no watch app can be reached.
+   */
   send(request: WatchSendRequest): number;
   cancelSends(): void;
   sendProgress(): WatchSendProgress;

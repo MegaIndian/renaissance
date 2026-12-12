@@ -20,7 +20,7 @@ import type {
   WatchSendRequest,
 } from '../../modules/renaissance-watch';
 import { i18n } from './i18n';
-import { getItem, setItem } from './kv';
+import { getItem, setItem, setItemDurably } from './kv';
 import { titleOf } from './names';
 import { sessionStore } from './session';
 import { toast } from './toast';
@@ -134,10 +134,6 @@ export function sendToWatch(
   if (!module || !adapter || !session) return 0;
   const plan = planWatchSend(target.tracks, parseWatchLibrary(module.watchLibrary()));
   const language = i18n.language;
-  if (!plan.send.length) {
-    toast(t('watch.alreadyThere', { title: target.title }));
-    return 0;
-  }
   if (!plan.fits) {
     toast(
       t('watch.noRoom', {
@@ -166,11 +162,20 @@ export function sendToWatch(
       duration: track.duration || 0,
       account,
     })),
-    authorization: adapter.authorizationHeader(session.token),
+    authorization: plan.send.length ? adapter.authorizationHeader(session.token) : '',
   };
+  // The list goes even when every song is there already, so the album or playlist shows on the watch.
   const added = module.send(request);
-  if (!added) {
+  if (added < 0) {
     toast(t('watch.notReady'), { tone: 'danger' });
+    return 0;
+  }
+  if (!plan.send.length) {
+    toast(t('watch.alreadyThere', { title: target.title }));
+    return 0;
+  }
+  if (added === 0) {
+    toast(t('watch.alreadySending', { title: target.title }));
     return 0;
   }
   toast(t('watch.sending', { count: added }), { undo: () => module.cancelSends() });
@@ -263,11 +268,17 @@ export function startWatchPlays(
     setItem(PLAYS_KEY, JSON.stringify(state));
   };
 
+  let again = false;
   const flush = async (): Promise<void> => {
-    if (flushing) return;
+    if (flushing) {
+      // Plays that came in during a run are reported when it ends.
+      again = true;
+      return;
+    }
     const { adapter, session } = sessionStore.get();
     if (!adapter || !session) return;
     flushing = true;
+    again = false;
     const account = accountKey(session);
     try {
       for (const play of watchPlaysStore.get().pending) {
@@ -292,6 +303,7 @@ export function startWatchPlays(
     } finally {
       flushing = false;
     }
+    if (again && !retry) await flush();
   };
 
   const plays = module.addListener('onPlays', (message) => {
@@ -306,12 +318,15 @@ export function startWatchPlays(
     const known = new Set(state.pending.map((x) => x.id));
     const fresh = valid.filter((x) => x.id > state.highest && !known.has(x.id));
     const highest = Math.max(state.highest, ...valid.map((x) => x.id));
-    save({
+    const next = {
       pending: [...state.pending, ...fresh].sort((a, b) => a.id - b.id).slice(-PLAYS_LIMIT),
       highest,
+    };
+    watchPlaysStore.set(next);
+    // The watch may forget the plays only once they are on the phone's disk.
+    void setItemDurably(PLAYS_KEY, JSON.stringify(next)).then((stored) => {
+      if (stored) module.ackPlays(highest);
     });
-    // Safe on the phone now: the watch may forget them.
-    module.ackPlays(highest);
     void flush();
   });
 

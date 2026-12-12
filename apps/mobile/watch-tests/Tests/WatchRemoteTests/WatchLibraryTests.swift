@@ -72,6 +72,26 @@ final class WatchLibraryTests: XCTestCase {
     XCTAssertNotNil(library.summary()["fullAt"])
   }
 
+  func testASongRefusedForRoomIsNotCountedAsOnItsWay() throws {
+    let library = WatchLibrary(files: files)
+    library.setCap(150)
+    library.receiveManifest([
+      "v": 1, "kind": "collection",
+      "collection": ["id": "al1", "kind": "album", "title": "Royalty Free", "trackIds": ["t1", "t2", "t3"]],
+    ])
+    _ = library.receiveFile(at: try incoming(100), metadata: metadata("t1", bytes: 100))
+    XCTAssertEqual(library.receiveFile(at: try incoming(100), metadata: metadata("t2", bytes: 100)), .full)
+    XCTAssertEqual(library.waiting(in: library.collections[0]), 1)
+  }
+
+  func testAFullSendLeavesNoEmptyCollection() throws {
+    let library = WatchLibrary(files: files)
+    library.setCap(WatchLibrary.caps[0])
+    let big = WatchLibrary.caps[0] + 1
+    _ = library.receiveFile(at: try incoming(10), metadata: metadata("t1", bytes: big))
+    XCTAssertTrue(library.collections.isEmpty)
+  }
+
   func testTheRealSizeCountsWhenTheEstimateWasLow() throws {
     let library = WatchLibrary(files: files)
     library.setCap(3_000)
@@ -90,6 +110,7 @@ final class WatchLibraryTests: XCTestCase {
     XCTAssertEqual(library.receiveFile(at: try incoming(100), metadata: again), .duplicate)
     XCTAssertEqual(library.used, 100)
     XCTAssertEqual(library.collections.map(\.id), ["playlist:pl1", "album:al1"])
+    XCTAssertEqual(library.songs(in: library.collections[0]).map(\.trackId), ["t1"])
   }
 
   func testTheManifestSetsTheOrderAndShowsWhatIsStillOnItsWay() throws {

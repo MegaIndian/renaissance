@@ -187,14 +187,16 @@ final class WatchLink: NSObject, WCSessionDelegate {
 
   // MARK: Send to watch (F55)
 
-  /** Queue a collection's songs; returns how many were added (0 when nothing can be sent). */
+  /**
+   * Send a collection's list and queue its songs: how many songs were added (0 when all of them are
+   * already on their way or none is needed), or -1 when no watch app can be reached.
+   */
   func send(_ request: [String: Any]) -> Int {
     guard let session, session.activationState == .activated, session.isPaired,
       session.isWatchAppInstalled,
-      let authorization = request["authorization"] as? String, !authorization.isEmpty,
       let collection = request["collection"] as? [String: Any],
       let songs = request["songs"] as? [[String: Any]]
-    else { return 0 }
+    else { return -1 }
     let items: [SendItem] = songs.compactMap { song in
       guard let trackId = song["trackId"] as? String, !trackId.isEmpty,
         let address = song["url"] as? String, let url = URL(string: address),
@@ -208,10 +210,13 @@ final class WatchLink: NSObject, WCSessionDelegate {
         trackId: trackId, url: url, metadata: metadata,
         duration: (song["duration"] as? NSNumber)?.doubleValue ?? 0)
     }
-    guard !items.isEmpty else { return 0 }
-    // The list goes first (it is small); WatchConnectivity delivers it in order with other lists.
+    // The list goes first (it is small), also when every song is on the watch already, so the
+    // collection shows there.
     let manifest: [String: Any] = ["v": 1, "kind": "collection", "collection": collection]
     session.transferUserInfo(manifest)
+    guard !items.isEmpty, let authorization = request["authorization"] as? String,
+      !authorization.isEmpty
+    else { return 0 }
     // Each file also names its collection, in case it lands before the list.
     var flat: [String: String] = [:]
     for key in ["id", "kind", "title", "subtitle"] {
@@ -483,7 +488,7 @@ final class Downloader: SendDownloader {
       } else if let location, let http = response as? HTTPURLResponse,
         (200..<300).contains(http.statusCode)
       {
-        let ext = Downloader.ext(for: http.mimeType)
+        let ext = Downloader.ext(for: http.mimeType, suggested: http.suggestedFilename)
         let target = FileSender.folder.appendingPathComponent("\(UUID().uuidString).\(ext)")
         do {
           try FileManager.default.createDirectory(
@@ -510,10 +515,17 @@ final class Downloader: SendDownloader {
     tasks = []
   }
 
-  /** What the watch plays: MP3 or AAC (the server was asked for nothing else). */
-  static func ext(for mime: String?) -> String {
+  /**
+   * The file's type for the watch (AVPlayer goes by the extension): MP3 or AAC, the only kinds the
+   * server was asked for. The name the server suggests wins over a MIME type it may label loosely.
+   */
+  static func ext(for mime: String?, suggested: String?) -> String {
+    let named = (suggested as NSString?)?.pathExtension.lowercased() ?? ""
+    if ["mp3", "m4a", "m4b", "aac", "mp4"].contains(named) { return named == "mp4" ? "m4a" : named }
     switch mime?.lowercased() {
-    case "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac", "audio/x-aac": return "m4a"
+    case "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/x-m4b", "audio/mp4a-latm", "audio/aac",
+      "audio/x-aac":
+      return "m4a"
     default: return "mp3"
     }
   }
@@ -547,9 +559,12 @@ final class FileSender: SendTransfer {
     return caches.appendingPathComponent("WatchSend", isDirectory: true)
   }()
 
-  func transfer(file: URL, metadata: [String: Any]) {
-    guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
+  func transfer(file: URL, metadata: [String: Any]) -> Bool {
+    guard WCSession.isSupported(), WCSession.default.activationState == .activated else {
+      return false
+    }
     WCSession.default.transferFile(file, metadata: metadata)
+    return true
   }
 
   func cancelAll() {

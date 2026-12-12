@@ -18,7 +18,7 @@ struct WatchSong: Codable, Equatable {
   /** The file's name in the library folder. */
   var file: String
   var bytes: Int64
-  /** `server:user` on the phone when it was sent; a play is reported only for that account. */
+  /** The phone's opaque id for the account that sent it; a play is reported only for that account. */
   var account: String
 }
 
@@ -69,6 +69,8 @@ final class WatchLibrary: ObservableObject {
     var cap: Int64 = WatchLibrary.defaultCap
     /** The last time a file was refused for room; the phone shows it. */
     var fullAt: Date?
+    /** Songs refused (no room, or the move failed): not counted as still on their way. */
+    var refused: Set<String>?
   }
 
   @Published private var index: Index
@@ -96,9 +98,10 @@ final class WatchLibrary: ObservableObject {
     collection.trackIds.compactMap { index.songs[$0] }
   }
 
-  /** How many of a collection's songs are still on their way. */
+  /** How many of a collection's songs are still on their way (not here, not refused). */
   func waiting(in collection: WatchCollection) -> Int {
-    collection.trackIds.filter { index.songs[$0] == nil }.count
+    let refused = index.refused ?? []
+    return collection.trackIds.filter { index.songs[$0] == nil && !refused.contains($0) }.count
   }
 
   /**
@@ -121,16 +124,29 @@ final class WatchLibrary: ObservableObject {
       files.deleteFile(at: url)
       return .invalid
     }
-    upsert(collection, replacingOrder: false, adding: song.trackId)
+    let result = store(song, from: url)
+    switch result {
+    case .added, .duplicate:
+      index.refused?.remove(song.trackId)
+      upsert(collection, replacingOrder: false, adding: song.trackId)
+    case .full, .failed:
+      index.refused = (index.refused ?? []).union([song.trackId])
+    case .invalid:
+      break
+    }
+    save()
+    return result
+  }
+
+  /** Keep the file under the cap, or drop it. Does not save. */
+  private func store(_ song: WatchSong, from url: URL) -> ReceiveResult {
     if index.songs[song.trackId] != nil {
       files.deleteFile(at: url)
-      save()
       return .duplicate
     }
     if used + song.bytes > cap {
       files.deleteFile(at: url)
       index.fullAt = Date()
-      save()
       return .full
     }
     var stored = song
@@ -139,17 +155,14 @@ final class WatchLibrary: ObservableObject {
       stored.bytes = try files.importFile(from: url, named: stored.file)
     } catch {
       files.deleteFile(at: url)
-      save()
       return .failed
     }
     if used + stored.bytes > cap {
       files.deleteFile(named: stored.file)
       index.fullAt = Date()
-      save()
       return .full
     }
     index.songs[stored.trackId] = stored
-    save()
     return .added
   }
 
@@ -162,6 +175,7 @@ final class WatchLibrary: ObservableObject {
       if let song = index.songs.removeValue(forKey: trackId) { files.deleteFile(named: song.file) }
     }
     index.fullAt = nil
+    index.refused = nil
     save()
   }
 

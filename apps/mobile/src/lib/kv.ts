@@ -30,6 +30,17 @@ export function setItem(key: string, value: string): void {
   });
 }
 
+/** Write and wait for the disk: true once the value is stored, false when the write was refused. */
+export async function setItemDurably(key: string, value: string): Promise<boolean> {
+  memory.set(key, value);
+  try {
+    await AsyncStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function removeItem(key: string): void {
   memory.delete(key);
   AsyncStorage.removeItem(key).catch(() => {

@@ -40,6 +40,7 @@ final class WatchPlayer: ObservableObject {
   private var ticks = 0
   private var endObserver: NSObjectProtocol?
   private var interruptionObserver: NSObjectProtocol?
+  private var routeObserver: NSObjectProtocol?
 
   init(library: WatchLibrary, files: DiskFiles, reports: PlayReportQueue) {
     self.library = library
@@ -68,6 +69,19 @@ final class WatchPlayer: ObservableObject {
       MainActor.assumeIsolated {
         // A call or an alarm took the audio: show it paused; the person presses play again.
         if began { self?.setPlaying(false) }
+      }
+    }
+    routeObserver = NotificationCenter.default.addObserver(
+      forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+    ) { [weak self] note in
+      let gone =
+        (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+        == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+      MainActor.assumeIsolated {
+        // The headphones went away: the system paused; the next play asks for a route again.
+        guard gone, let self else { return }
+        self.setPlaying(false)
+        self.route = .idle
       }
     }
     setUpRemoteCommands()
@@ -103,6 +117,7 @@ final class WatchPlayer: ObservableObject {
       load(queue.current)
     } else {
       player.seek(to: .zero)
+      restartCount()
       updateNowPlaying()
     }
   }
@@ -205,8 +220,15 @@ final class WatchPlayer: ObservableObject {
     } else {
       setPlaying(false)
       player.seek(to: .zero)
+      restartCount()
       updateNowPlaying()
     }
+  }
+
+  /** The song starts again from the top: hearing it again is another play. */
+  private func restartCount() {
+    if let current { tracker.start(trackId: current.trackId, duration: current.duration) }
+    lastTick = nil
   }
 
   private func record() {

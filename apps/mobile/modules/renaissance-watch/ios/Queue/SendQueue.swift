@@ -30,7 +30,8 @@ protocol SendDownloader: AnyObject {
 
 /** Hands a downloaded file to the watch; `SendQueue.transferFinished` is called when it lands. */
 protocol SendTransfer: AnyObject {
-  func transfer(file: URL, metadata: [String: Any])
+  /** False when the file could not be handed over (no active session): the song counts as failed. */
+  func transfer(file: URL, metadata: [String: Any]) -> Bool
   func cancelAll()
   func discard(_ file: URL)
 }
@@ -137,7 +138,12 @@ final class SendQueue {
       metadata["ext"] = done.ext
       metadata["bytes"] = done.bytes
       entries[at].metadata = metadata
-      transfer.transfer(file: done.file, metadata: metadata)
+      if !transfer.transfer(file: done.file, metadata: metadata) {
+        transfer.discard(done.file)
+        entries.remove(at: at)
+        progress.failed += 1
+        changed()
+      }
     case .failure:
       retryOrFail(at)
     }
@@ -163,8 +169,11 @@ final class SendQueue {
         entries.remove(at: at)
         progress.failed += 1
         changed()
-      } else {
-        transfer.transfer(file: file, metadata: entries[at].metadata)
+      } else if !transfer.transfer(file: file, metadata: entries[at].metadata) {
+        transfer.discard(file)
+        entries.remove(at: at)
+        progress.failed += 1
+        changed()
       }
     }
     releaseTokenIfDone()
