@@ -136,9 +136,9 @@ describe('kid-safe', () => {
   });
 
   it('treats adult ratings as explicit, with or without a country prefix', () => {
-    for (const rating of ['Explicit', 'E', 'R', 'NC-17', 'TV-MA', 'DE-18', 'FSK-18', '18+', 'XXX'])
+    for (const rating of ['Explicit', 'R', 'NC-17', 'TV-MA', 'DE-18', 'FSK-18', '18+', 'XXX', 'AO'])
       expect(isExplicit({ rating })).toBe(true);
-    for (const rating of ['PG', 'PG-13', 'G', 'TV-14', 'Clean', 'DE-12', undefined])
+    for (const rating of ['PG', 'PG-13', 'G', 'E', 'TV-14', 'Clean', 'DE-12', undefined])
       expect(isExplicit({ rating })).toBe(false);
   });
 

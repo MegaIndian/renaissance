@@ -139,8 +139,9 @@ let freshInstall = false;
  * Keychain items when an app is deleted, so a reinstall would otherwise come back signed in to
  * every profile; `wipeIfReinstalled` clears them first.
  */
-export function noteInstall(): void {
-  freshInstall = !hasStoredItems();
+export function noteInstall(storageRead: boolean): void {
+  // Storage that could not be read says nothing about the install: never wipe on that.
+  freshInstall = storageRead && !hasStoredItems();
   setItem(INSTALL_KEY, '1');
 }
 
@@ -242,8 +243,9 @@ function follow(): void {
         commit(upsertAccount(list, state.session, Date.now()));
       }
       applyActive(id);
-    } else if (state.status === 'signedOut' && list.active) {
-      commit(signOutAccount(list, list.active));
+    } else if (state.status === 'signedOut') {
+      if (list.active) commit(signOutAccount(list, list.active));
+      applyActive(null);
     }
   });
 }
@@ -283,13 +285,21 @@ export function startProfiles(): Promise<void> {
     applyActive(active ? accountId(active) : null);
     kidSafeSettledStore.set(true);
     follow();
+    launched();
   })();
   return starting;
 }
 
+/** Resolved once `startProfiles` has run at launch. */
+let launched: () => void = () => undefined;
+let launchedPromise = new Promise<void>((resolve) => {
+  launched = resolve;
+});
+
 /** Actions wait for the list (and the options that guard it) to be read. */
 async function whenReady(): Promise<void> {
-  if (starting) await starting;
+  if (profilesStore.get().ready) return;
+  await (starting ?? launchedPromise);
 }
 
 export function setAskOnLaunch(ask: boolean): void {
@@ -304,7 +314,9 @@ export function donePicking(): void {
 
 /** Become this session: the song pauses and the queue is kept for the profile it belonged to. */
 async function become(session: Session): Promise<void> {
-  if (sessionStore.get().session) handOver();
+  const current = sessionStore.get().session;
+  // The same person signing in again keeps their queue playing; only a change of person hands over.
+  if (current && accountId(current) !== accountId(session)) handOver();
   await sessions.switchTo(session);
 }
 
@@ -362,14 +374,19 @@ async function trustedNow(id: string): Promise<number> {
   const account = findAccount(profilesStore.get().list, id);
   const device = Date.now();
   if (!account) return device;
+  // React Native has no `AbortSignal.timeout`: a controller and a timer instead.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
   try {
     const response = await fetch(`${account.server.url}/System/Info/Public`, {
-      signal: AbortSignal.timeout(3000),
+      signal: controller.signal,
     });
     const server = Date.parse(response.headers.get('date') ?? '');
     return Number.isNaN(server) ? device : server;
   } catch {
     return device;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -588,6 +605,9 @@ export async function removeProfile(id: string, pin?: string): Promise<SwitchRes
 /** For tests. */
 export function resetProfilesForTests(): void {
   starting = null;
+  launchedPromise = new Promise<void>((resolve) => {
+    launched = resolve;
+  });
   saving = Promise.resolve();
   checking = Promise.resolve();
   writable = true;

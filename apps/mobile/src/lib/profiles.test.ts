@@ -313,12 +313,38 @@ describe('guards a child cannot get round', () => {
     await AsyncStorage.clear();
     resetProfilesForTests();
     sessions.reset();
-    noteInstall();
+    noteInstall(true);
     await wipeIfReinstalled();
     await sessions.restore();
     await startProfiles();
     expect(sessionStore.get().status).toBe('signedOut');
     expect([...keychain.keys()].filter((k) => k.startsWith('renaissance.'))).toEqual([]);
+  });
+
+  it('storage that cannot be read at launch is not taken for a fresh install', async () => {
+    await launchSignedInAsParent();
+    await profilesSaved();
+    resetKvForTests();
+    noteInstall(false);
+    await wipeIfReinstalled();
+    expect(keychain.get('renaissance.profiles')).toContain('tok-parent');
+  });
+
+  it('signing in again as the person listening keeps their queue', async () => {
+    await launchSignedInAsParent();
+    getPlayer().restore(Q.replace(Q.emptyQueue, [track('a'), track('b')], 1), 30);
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input).endsWith('/Users/AuthenticateByName')
+        ? new Response(
+            JSON.stringify({ User: { Id: parent.userId, Name: 'Sahil' }, AccessToken: 'tok-new' }),
+            { headers: { 'Content-Type': 'application/json' } },
+          )
+        : jellyfin(input, init),
+    );
+    await signInProfile(server, { userName: 'Sahil', password: 'pw' });
+    expect(getPlayer().snapshot.queue.items.map((t) => t.id)).toEqual(['a', 'b']);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(loggedOut).toEqual(['tok-parent']);
   });
 
   it('making the parent kid-safe from the kid’s profile needs the parent’s PIN', async () => {

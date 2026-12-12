@@ -25,13 +25,15 @@ remove as pure functions; #63 is not merged and this PR does not depend on its w
 3. **Where things live on the phone.** The list, tokens included, is one Keychain item
    (`renaissance.profiles`, after first unlock, this device only, as the session item). The session
    item stays the active profile, so launch restores one item exactly as before and the list is
-   read after it. Each profile's options (PIN set, kid-safe) are a second Keychain item
+   read right after it (before the restored token's check with the server, so the launch lock is
+   in place at once). Each profile's options (PIN set, kid-safe) are a second Keychain item
    (`renaissance.profileOptions`): they guard the profiles, so they live and die with the tokens.
    A PIN record (salt, SHA-256 of salt and PIN, wrong-try count, lock time) is a Keychain item of
    its own (`renaissance.pin.<id>`, the id escaped to the characters Expo allows). AsyncStorage
    holds only the last profile's id, the launch-question setting and per-profile settings and
    recent searches; no token, PIN or guard ever reaches it (tested). iOS keeps Keychain items when
-   an app is deleted, so the first launch of a fresh install (an empty AsyncStorage) deletes what
+   an app is deleted, so the first launch of a fresh install (an AsyncStorage that was read and
+   found empty; one that could not be read is not taken for a fresh install) deletes what
    an earlier install left in the Keychain before restoring anything: a reinstall starts signed
    out, never signed in to every profile with no PIN.
 4. **The namespace** is #63's account id, `<server host:port>:<user id>`. The library database was
@@ -58,7 +60,7 @@ remove as pure functions; #63 is not merged and this PR does not depend on its w
    asks for its PIN. A four-digit PIN is a household guard against a curious child, not protection
    against someone with the unlocked phone and tools; the token is protected by the Keychain.
 7. **Kid-safe** hides songs whose parental rating is for adults (Jellyfin `OfficialRating`, else
-   `CustomRating`: "Explicit", "E", "R", "NC-17", "TV-MA", "18" and the like, with or without a
+   `CustomRating`: "Explicit", "R", "NC-17", "TV-MA", "AO", "18" and the like, with or without a
    country prefix). The filter sits where songs reach a screen or the player: the library view
    (and so search and every list), the album, playlist and recently-played reads, and the play and
    queue actions. Jellyfin's own parental control (the user's maximum rating) still applies on the
@@ -78,6 +80,10 @@ remove as pure functions; #63 is not merged and this PR does not depend on its w
    profile is active at a time, so the server's session list shows the phone once, as whoever is
    listening.
 9. **Strings** are a `profiles` namespace (`locales/<lng>/profiles.json`), mobile only for now.
+10. **Mobile only.** The two new screens (`who`, `profiles`) have no web twin, an exception to the
+    rule that screens are built twice: a browser is not a shared family device the way a phone
+    is, and web's own several accounts (F3, #63) already give each person their account and a
+    two-tap switch over the same core list. PIN and kid-safe can reach web from core unchanged.
 
 ## Consequences
 

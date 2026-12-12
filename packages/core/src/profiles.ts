@@ -168,13 +168,12 @@ export function profileInitial(name: string): string {
 }
 
 /**
- * Parental ratings that mean "for adults": the "Explicit" (or "E") mark music services use, and
+ * Parental ratings that mean "for adults": the "Explicit" mark music services use, and
  * the adult end of the film and TV scales Jellyfin uses for parental control. A country prefix
  * ("DE-18", "GB-18") is ignored.
  */
 const ADULT_RATINGS = new Set([
   'explicit',
-  'e',
   'parental advisory',
   'r',
   'nc-17',
@@ -190,7 +189,8 @@ const ADULT_RATINGS = new Set([
   'fsk-18',
   'fsk 18',
   'adult',
-  'aol',
+  'ao',
+  'm',
 ]);
 
 export function isExplicit(item: { rating?: string | undefined }): boolean {

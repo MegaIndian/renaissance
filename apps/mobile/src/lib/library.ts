@@ -82,19 +82,32 @@ const controller = createLibraryController({
  * object until either changes (`useSyncExternalStore` needs that), and search reads the same songs.
  */
 let viewOf: { state: LibraryState; hide: boolean; view: LibraryState } | null = null;
+/** The filtered snapshot and its index, kept while the songs are the same (a sync tick is not). */
+let filteredOf: {
+  snapshot: LibraryState['snapshot'];
+  hide: boolean;
+  snapshotView: LibraryState['snapshot'];
+  index: LibraryIndex | null;
+} | null = null;
 
 function libraryView(): LibraryState {
   const state = controller.state.get();
   const hide = kidSafeStore.get();
   if (viewOf?.state === state && viewOf.hide === hide) return viewOf.view;
-  const tracks = kidSafe(state.snapshot.tracks, hide) as Track[];
-  const view =
-    tracks === state.snapshot.tracks
-      ? state
-      : (() => {
-          const snapshot = { ...state.snapshot, tracks };
-          return { ...state, snapshot, index: new LibraryIndex(snapshot) };
-        })();
+  if (filteredOf?.snapshot !== state.snapshot || filteredOf.hide !== hide) {
+    const tracks = kidSafe(state.snapshot.tracks, hide) as Track[];
+    const snapshotView =
+      tracks === state.snapshot.tracks ? state.snapshot : { ...state.snapshot, tracks };
+    filteredOf = {
+      snapshot: state.snapshot,
+      hide,
+      snapshotView,
+      index: snapshotView === state.snapshot ? null : new LibraryIndex(snapshotView),
+    };
+  }
+  const view = filteredOf.index
+    ? { ...state, snapshot: filteredOf.snapshotView, index: filteredOf.index }
+    : state;
   viewOf = { state, hide, view };
   return view;
 }

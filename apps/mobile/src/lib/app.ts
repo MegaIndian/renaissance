@@ -44,7 +44,18 @@ export function startApp(queryClient: QueryClient): void {
   });
   // The family profiles (F73) are read once the active one is restored from the Keychain.
   // A reinstall's Keychain leftovers go first, so it never comes back signed in.
-  void wipeIfReinstalled()
-    .then(() => sessions.restore())
-    .then(() => startProfiles());
+  // Profiles (and the launch lock) start as soon as the Keychain has been read, not after the
+  // restored token's check with the server.
+  void wipeIfReinstalled().then(() => {
+    const restoring = sessions.restore();
+    const restored = new Promise<void>((resolve) => {
+      if (sessionStore.get().status !== 'loading') return resolve();
+      const off = sessionStore.subscribe((s) => {
+        if (s.status === 'loading') return;
+        off();
+        resolve();
+      });
+    });
+    void Promise.race([restored, restoring]).then(() => startProfiles());
+  });
 }

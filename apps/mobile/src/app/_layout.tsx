@@ -30,8 +30,8 @@ export default function RootLayout() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let active = true;
-    void Promise.all([hydrate(), restoreLanguage()]).then(() => {
-      noteInstall();
+    void Promise.all([hydrate(), restoreLanguage()]).then(([stored]) => {
+      noteInstall(stored);
       prepareProfiles();
       loadSettings();
       loadRecent();

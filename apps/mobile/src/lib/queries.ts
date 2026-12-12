@@ -169,7 +169,9 @@ export function usePlaylistTracks(playlistId: string | undefined) {
     () => (query.data ? (kidSafe(query.data, hide) as PlaylistEntry[]) : query.data),
     [query.data, hide],
   );
-  return { ...query, data };
+  // `all`: every entry as the server has it, for what addresses the server's list (positions,
+  // the delete's Undo), so a kid-safe view never rewrites a playlist without its hidden songs.
+  return { ...query, data, all: query.data };
 }
 
 /** The server's own "recently played" ranking, which knows about plays from other clients. */
