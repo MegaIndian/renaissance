@@ -63,6 +63,19 @@ rest of the site, so `navigator.storage.estimate()` and `persist()` cover it.
    accounts' stay, the song playing keeps its file until the player moves on). Its Undo asks for the
    groups again, so the files download again from the server; the confirm says so.
 
+10. **Kept playlists (F37).** A playlist's download follows the server: its page has Keep
+    downloaded instead of Download (off removes it, with an undo). After each library sync that
+    finishes, and once at app open, the tab that downloads reads each kept playlist's songs and
+    `DownloadManager.sync` applies the diff (`diffTrackIds`): songs added queue under the quality and
+    Wi-Fi only rules, songs gone are deleted unless another group (a kept playlist, an album, an
+    artist, a song downloaded by hand) holds them (`releasedIds`), the song playing keeps its file
+    until the player moves on, and the group takes the server's order, name and artwork. A playlist
+    the finished library sync no longer lists was deleted on the server: its download is removed and
+    a notice says so. The kinds that follow the server are `KEEP_SYNCED_KINDS`; a smart playlist
+    joins with its kind there and a source registered with `registerKeepSource` on web. Its page and
+    Settings > Downloads show the status (`keepStatus`): synced, songs to download, waiting for
+    Wi-Fi, offline, paused or failed; Settings lists the kept playlists with their sizes.
+
 ## Consequences
 
 The Downloads screen is web only for now; mobile downloads (native storage behind the same ports) and

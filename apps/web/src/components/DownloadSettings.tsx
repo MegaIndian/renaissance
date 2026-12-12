@@ -1,7 +1,8 @@
-import { formatBytes, quotaSummary } from '@renaissance/core';
-import type { DownloadQualitySetting } from '@renaissance/core';
+import { formatBytes, isKeptSynced, keepStatus, quotaSummary } from '@renaissance/core';
+import type { DownloadGroupView, DownloadQualitySetting } from '@renaissance/core';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
 import { DOWNLOADS_HINT } from '../lib/downloaded';
 import {
@@ -20,8 +21,10 @@ import { useOffline } from '../lib/offline';
 import { updateSettings } from '../lib/settings';
 import { useStorageEstimate } from '../lib/storage-estimate';
 import { toast } from '../lib/toast';
+import { Artwork, colorIndex } from './Artwork';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
+import { keepStatusText } from './KeepDownloaded';
 import { focusRing } from './focus';
 
 const wifiOnlyCaption: Record<WifiOnlyState['from'], Partial<Record<string, string>>> = {
@@ -46,7 +49,8 @@ function hinted(): boolean {
 /**
  * Settings > Downloads (F35): the quality new downloads keep, with an offer to download again the
  * songs kept at another one; Wi-Fi only, saying what this browser can and cannot tell; the space
- * the signed-in account's downloads take beside the browser's quota; and Clear all.
+ * the signed-in account's downloads take beside the browser's quota; the playlists kept downloaded
+ * (F37) with their sizes and status; and Clear all.
  */
 export function DownloadSettings() {
   const { t } = useTranslation();
@@ -70,6 +74,8 @@ export function DownloadSettings() {
   // Every song of the account's downloads, finished, partly downloaded or waiting.
   const held = new Set(snapshot.groups.flatMap((view) => view.group.trackIds)).size;
   const caption = wifiOnlyCaption[wifi.from][wifi.network] ?? 'settings.wifiOnlyCannotTell';
+  const kept = snapshot.groups.filter((view) => isKeptSynced(view.group.kind));
+  const network = { offline, wifiAllowed: wifi.allowed };
 
   const qualityOptions: { value: DownloadQualitySetting; label: string }[] = [
     { value: 'streaming', label: t('settings.downloadQualityStreaming') },
@@ -175,6 +181,23 @@ export function DownloadSettings() {
             : t('downloads.quotaUnknown')}
         </p>
       </div>
+      {kept.length ? (
+        <section className="flex flex-col gap-2" aria-labelledby="kept-playlists">
+          <h3 id="kept-playlists" className="text-label font-medium">
+            {t('downloads.kept')}
+          </h3>
+          <p className="text-caption text-muted-foreground">{t('downloads.keptHelp')}</p>
+          <ul className="flex flex-col gap-1" data-testid="kept-playlists">
+            {kept.map((view) => (
+              <KeptRow
+                key={view.group.key}
+                view={view}
+                status={keepStatusText(keepStatus(view, network), t)}
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {snapshot.groups.length ? (
         <div>
           <Button tone="secondary" onClick={() => setConfirm('clear')}>
@@ -219,5 +242,27 @@ export function DownloadSettings() {
         </Dialog>
       ) : null}
     </>
+  );
+}
+
+/** One kept playlist in Settings > Downloads: its name (a link to it), size and status. */
+function KeptRow({ view, status }: { view: DownloadGroupView; status: string }) {
+  const { t } = useTranslation();
+  const { group } = view;
+  return (
+    <li className="flex items-center gap-3 rounded-md border border-border bg-card p-2">
+      <Artwork imageId={group.imageId} label={group.name} index={colorIndex(group.id)} size="xs" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Link
+          to={`/playlist/${encodeURIComponent(group.id)}`}
+          className={`truncate text-body font-medium hover:underline ${focusRing}`}
+        >
+          {group.name}
+        </Link>
+        <span className="truncate text-caption text-muted-foreground">
+          {[t('downloads.keptSize', { size: formatBytes(view.bytes) }), status].join(' · ')}
+        </span>
+      </div>
+    </li>
   );
 }

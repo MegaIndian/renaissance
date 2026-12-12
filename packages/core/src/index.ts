@@ -12,6 +12,7 @@ export * from './sort';
 export * from './mood';
 export * from './settings';
 export * from './downloads';
+export * from './keep-synced';
 export * from './store';
 export {
   JellyfinAdapter,

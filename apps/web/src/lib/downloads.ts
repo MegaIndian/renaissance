@@ -51,8 +51,9 @@ import {
   noteDownloadsLoaded,
 } from './downloaded';
 import { reportError } from './errors';
-import { isOffline, offlineStore } from './offline';
+import { withStrings } from './i18n';
 import { libraryStore } from './library';
+import { isOffline, offlineStore } from './offline';
 import { getPlayer } from './player';
 import { forgetPlaylistSongs, refreshPlaylistSongs } from './playlist-songs';
 import { sessionStore } from './session';
@@ -80,6 +81,14 @@ type Command =
   | { op: 'add'; request: DownloadRequest; tracks: Track[] }
   | { op: 'pause' | 'resume' | 'retry'; key: string }
   | { op: 'remove'; key: string; tab: string; keep: string[] }
+  | {
+      op: 'sync';
+      key: string;
+      tracks: Track[];
+      tab: string;
+      keep: string[];
+      details: { name?: string; imageId?: string | undefined };
+    }
   | { op: 'inUse'; tab: string; keys: string[] }
   | { op: 'removeAccount'; account: string }
   | { op: 'clear'; account: string; tab: string; keep: string[] }
@@ -336,6 +345,10 @@ async function run(command: Command): Promise<number | void> {
       keeps.set(command.tab, new Set(command.keep));
       await manager.remove(command.key, keptByAll());
       return;
+    case 'sync':
+      keeps.set(command.tab, new Set(command.keep));
+      await manager.sync(command.key, command.tracks, keptByAll(), command.details);
+      return;
     case 'inUse':
       keeps.set(command.tab, new Set(command.keys));
       await manager.prune(keptByAll());
@@ -544,6 +557,21 @@ async function keepPlaylists(playlists: readonly Playlist[]): Promise<void> {
   }
 }
 
+/** The account whose kept playlists were brought up to date at app open. */
+let openedFor: string | undefined;
+
+/**
+ * Brings the kept playlists (F37) in line with the server: after each library sync, which also
+ * says which playlists are gone, and once at app open. Only the tab that downloads does it; the
+ * code and its strings (`downloads`, for the notice) load then.
+ */
+function keepSynced(librarySynced: boolean): void {
+  if (!holder) return;
+  void withStrings(() => import('./keep-synced'), ['downloads'])()
+    .then((m) => m.syncKeptPlaylists(librarySynced))
+    .catch((error: unknown) => report('The kept playlists could not be synced', error));
+}
+
 /** Start at sign-in: the queue carries on, and follows the session and the connection. */
 export function startDownloads(): Promise<void> {
   if (typeof navigator !== 'undefined') followConnection();
@@ -569,6 +597,13 @@ export function startDownloads(): Promise<void> {
     });
     // The screens that play downloads are kept on the device for a visit without a connection.
     void import('./offline-watch').then((m) => m.keepOffline()).catch(() => undefined);
+    // Kept playlists follow the server at each library sync that finishes (F37).
+    let syncStatus = libraryStore.get().sync.status;
+    libraryStore.subscribe((state) => {
+      const before = syncStatus;
+      syncStatus = state.sync.status;
+      if (before === 'syncing' && syncStatus === 'idle') keepSynced(true);
+    });
     // A song a remove left because a player used it goes once every tab's player moves on.
     let playing: string | undefined;
     getPlayer().subscribe((snapshot) => {
@@ -578,7 +613,15 @@ export function startDownloads(): Promise<void> {
       if (current) act({ op: 'inUse', tab: TAB, keys: [...inUse()] }).catch(() => undefined);
     });
   }
-  return ensureDownloads().then((rt) => rt?.manager.kick());
+  return ensureDownloads().then((rt) => {
+    rt?.manager.kick();
+    // At app open, and at a sign-in to another account, the kept playlists catch up.
+    const account = accountOf();
+    if (rt && account && account !== openedFor && holder) {
+      openedFor = account;
+      keepSynced(false);
+    }
+  });
 }
 
 export interface DownloadTarget {
@@ -607,6 +650,24 @@ export function keyFor(kind: DownloadKind, id: string): string | null {
 /** True when the signed-in account has this group. */
 export function hasGroup(key: string): boolean {
   return downloadsStore.get().groups.some((g) => g.group.key === key);
+}
+
+/** True when this tab runs the download queue. */
+export function isDownloadTab(): boolean {
+  return holder;
+}
+
+/**
+ * Brings a download in line with the songs its source lists now (F37): songs added download,
+ * songs gone leave the device unless another download holds them, and the order follows. The song
+ * playing and the next keep their files until the player moves on.
+ */
+export async function syncDownload(
+  key: string,
+  tracks: readonly Track[],
+  details: { name?: string; imageId?: string | undefined } = {},
+): Promise<void> {
+  await act({ op: 'sync', key, tracks: [...tracks], tab: TAB, keep: [...inUse()], details });
 }
 
 export async function pauseDownload(key: string): Promise<void> {
@@ -829,6 +890,7 @@ export async function resetDownloads(): Promise<void> {
   current = null;
   runtime = null;
   holder = false;
+  openedFor = undefined;
   lastDone = null;
   lastAccount = undefined;
   releaseLock?.();

@@ -161,7 +161,8 @@ describe('advanced mode', () => {
     expect(screen.getByRole('link', { name: 'Downloads' })).toHaveAttribute('href', '/downloads');
     cleanup();
     renderApp('/playlist/p1');
-    expect(await screen.findByRole('button', { name: 'Download' })).toBeInTheDocument();
+    // A playlist is kept downloaded, following the server (F37).
+    expect(await screen.findByRole('switch', { name: 'Keep downloaded' })).toBeInTheDocument();
     cleanup();
     renderApp('/settings');
     expect(await screen.findByRole('link', { name: 'Open downloads' })).toHaveAttribute(

@@ -46,6 +46,26 @@
     "goOnline": "Go online",
     "tryAgain": "Try again",
     "needsServer": "Not available offline",
-    "waitingForWifi": "Downloads are waiting for Wi-Fi. They start when this browser is on Wi-Fi, or when Wi-Fi only is turned off in Settings."
+    "waitingForWifi": "Downloads are waiting for Wi-Fi. They start when this browser is on Wi-Fi, or when Wi-Fi only is turned off in Settings.",
+    "keep": "Keep downloaded",
+    "keepHelp": "Songs added to this playlist on the server download, and songs taken out leave this device.",
+    "keepSynced": "Synced",
+    "keepToDownload_one": "{{count}} song to download",
+    "keepToDownload_other": "{{count}} songs to download",
+    "keepWaitingForWifi_one": "{{count}} song waiting for Wi-Fi",
+    "keepWaitingForWifi_other": "{{count}} songs waiting for Wi-Fi",
+    "keepOffline_one": "Offline, {{count}} song to download",
+    "keepOffline_other": "Offline, {{count}} songs to download",
+    "keepPaused_one": "Paused, {{count}} song to download",
+    "keepPaused_other": "Paused, {{count}} songs to download",
+    "keepFailed_one": "{{count}} song could not download",
+    "keepFailed_other": "{{count}} songs could not download",
+    "keepOn": "Keeping {{name}} downloaded",
+    "keepOnFailed": "{{name}} could not be kept downloaded",
+    "keepOff": "{{name}} is no longer kept downloaded",
+    "keepGone": "{{name}} was deleted on the server. Its downloads were removed.",
+    "kept": "Kept playlists",
+    "keptHelp": "These follow their playlist on the server at each library sync.",
+    "keptSize": "{{size}} on this device"
   }
 }

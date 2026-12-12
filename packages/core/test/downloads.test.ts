@@ -949,6 +949,111 @@ describe('download manager', () => {
   });
 });
 
+describe('keep-synced playlists (F37)', () => {
+  const playlist = { kind: 'playlist' as const, id: 'p1', account: SERVER, name: 'Road' };
+  const key = groupKey(SERVER, 'playlist', 'p1');
+
+  it('downloads songs added on the server, deletes songs removed and follows the order', async () => {
+    const env = setup();
+    for (const id of ['a', 'b', 'c', 'd']) env.server.add(id);
+    const manager = env.make();
+    await manager.init();
+    await manager.add(playlist, [track('a'), track('b'), track('c')]);
+    await until(() => manager.snapshot.done.size === 3);
+    const result = await manager.sync(key, [track('c'), track('d'), track('a')]);
+    expect(result).toEqual({ added: 1, removed: 1 });
+    await until(() => manager.snapshot.done.size === 3, 'd done');
+    expect(manager.snapshot.groups[0]?.group.trackIds).toEqual(['c', 'd', 'a']);
+    expect(env.manifest.groups.get(key)?.trackIds).toEqual(['c', 'd', 'a']);
+    expect(env.storage.files.has(downloadKey(SERVER, 'b'))).toBe(false);
+    expect(env.manifest.records.has(downloadKey(SERVER, 'b'))).toBe(false);
+    expect(env.storage.files.has(downloadKey(SERVER, 'd'))).toBe(true);
+    expect(env.server.requests.map((r) => r.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('a song removed from the playlist stays when an album or a download by hand holds it', async () => {
+    const env = setup();
+    for (const id of ['a', 'b', 'c']) env.server.add(id);
+    const manager = env.make();
+    await manager.init();
+    await manager.add(playlist, [track('a'), track('b'), track('c')]);
+    await manager.add(albumRequest(), [track('a')]);
+    await manager.add({ kind: 'track', id: 'b', account: SERVER, name: 'b' }, [track('b')]);
+    await until(() => manager.snapshot.done.size === 3);
+    await manager.sync(key, []);
+    expect(manager.snapshot.groups.find((g) => g.group.key === key)?.total).toBe(0);
+    expect([...env.storage.files.keys()].sort()).toEqual(
+      [downloadKey(SERVER, 'a'), downloadKey(SERVER, 'b')].sort(),
+    );
+  });
+
+  it('a song two kept playlists share stays until both drop it', async () => {
+    const env = setup();
+    env.server.add('a');
+    const manager = env.make();
+    await manager.init();
+    await manager.add(playlist, [track('a')]);
+    await manager.add({ ...playlist, id: 'p2' }, [track('a')]);
+    await until(() => manager.snapshot.done.size === 1);
+    await manager.sync(key, []);
+    expect(env.storage.files.size).toBe(1);
+    await manager.sync(groupKey(SERVER, 'playlist', 'p2'), []);
+    expect(env.storage.files.size).toBe(0);
+  });
+
+  it('the song playing keeps its file until prune lets it go', async () => {
+    const env = setup();
+    env.server.add('a');
+    env.server.add('b');
+    const manager = env.make();
+    await manager.init();
+    await manager.add(playlist, [track('a'), track('b')]);
+    await until(() => manager.snapshot.done.size === 2);
+    const playing = downloadKey(SERVER, 'a');
+    await manager.sync(key, [track('b')], new Set([playing]));
+    expect(env.storage.files.has(playing)).toBe(true);
+    await manager.prune();
+    expect(env.storage.files.has(playing)).toBe(false);
+  });
+
+  it('a song removed while downloading stops and leaves no file; nothing changed writes nothing', async () => {
+    const env = setup();
+    env.server.add('a', 40);
+    env.server.stallAfter = 8;
+    const manager = env.make({ checkpointBytes: 4 });
+    await manager.init();
+    await manager.add(playlist, [track('a')]);
+    await until(() => (env.storage.files.get(downloadKey(SERVER, 'a'))?.length ?? 0) >= 4);
+    await manager.sync(key, []);
+    env.server.release();
+    await flush();
+    expect(env.storage.files.size).toBe(0);
+    expect(env.server.active).toBe(0);
+    const before = env.manifest.groups.get(key);
+    expect(await manager.sync(key, [])).toEqual({ added: 0, removed: 0 });
+    expect(env.manifest.groups.get(key)).toEqual(before);
+    expect(await manager.sync('missing', [track('a')])).toBeNull();
+    await manager.sync(key, [], new Set(), { name: 'Road trip' });
+    expect(env.manifest.groups.get(key)?.name).toBe('Road trip');
+  });
+
+  it('a song added to a paused playlist waits with it', async () => {
+    const env = setup();
+    env.server.add('a');
+    env.server.add('b');
+    const manager = env.make();
+    await manager.init();
+    await manager.add(playlist, [track('a')]);
+    await until(() => manager.snapshot.done.size === 1);
+    await manager.pause(key);
+    await manager.sync(key, [track('a'), track('b')]);
+    await flush();
+    expect(manager.snapshot.groups[0]).toMatchObject({ status: 'paused', done: 1, total: 2 });
+    await manager.resume(key);
+    await until(() => manager.snapshot.done.size === 2);
+  });
+});
+
 describe('download helpers', () => {
   it('keys are distinct for ids that would collide when joined', () => {
     expect(downloadKey('a_b', 'c')).not.toBe(downloadKey('a', 'b_c'));
