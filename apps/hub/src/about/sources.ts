@@ -169,13 +169,60 @@ export function factsText(kind: 'album' | 'artist', facts: AboutFacts): string {
   return lines.join('\n');
 }
 
+/** Latin abbreviations a full stop does not end a sentence after. */
+const ABBREVIATIONS = new Set([
+  'st',
+  'mr',
+  'mrs',
+  'ms',
+  'dr',
+  'jr',
+  'sr',
+  'vs',
+  'no',
+  'mt',
+  'ft',
+  'feat',
+]);
+
+/**
+ * Where sentences end in a text: after `.`, `!`, `?` or `।` before a space, but not after an
+ * initial or an abbreviation ("A. R. Rahman", "St. Louis"), not inside a chain of short dotted
+ * words ("એ. એસ. દિલીપકુમાર"), and not before a lower-case letter. Positions are just past the mark.
+ */
+export function sentenceEnds(text: string): number[] {
+  const words = [...text.matchAll(/\S+/g)].map((m) => ({
+    word: m[0],
+    end: (m.index ?? 0) + m[0].length,
+  }));
+  const short = (w: { word: string } | undefined) =>
+    !!w && w.word.endsWith('.') && [...w.word].length <= 4 && !/^[a-z]/.test(w.word);
+  const out: number[] = [];
+  words.forEach((w, i) => {
+    const mark = w.word.at(-1) ?? '';
+    if (!'.!?।'.includes(mark)) return;
+    const next = words[i + 1];
+    if (next && /^[a-z]/.test(next.word)) return;
+    if (mark === '.') {
+      const bare = w.word.slice(0, -1);
+      if (/^[A-Z]$/.test(bare) || ABBREVIATIONS.has(bare.toLowerCase())) return;
+      // A dotted initial in any script sits next to another one: "એ. એસ.", "J. R. R."
+      if (short(w) && !/^[\p{Script=Latin}]+$/u.test(bare) && (short(next) || short(words[i - 1])))
+        return;
+    }
+    out.push(w.end);
+  });
+  return out;
+}
+
 /** The intro cut at the last sentence end before `max` characters (any script's full stop). */
 export function excerptOf(text: string, max = EXCERPT_CHARS): string {
   const flat = text.replace(/\s*\n+\s*/g, ' ').trim();
   if (flat.length <= max) return flat;
   const head = flat.slice(0, max);
-  const ends = [...head.matchAll(/[.!?।](?=\s|$)/g)].map((m) => (m.index ?? 0) + 1);
-  const cut = ends.filter((i) => i > max / 3).pop();
+  const cut = sentenceEnds(head)
+    .filter((i) => i > max / 3)
+    .pop();
   return cut ? head.slice(0, cut) : `${head.replace(/\s+\S*$/, '')}…`;
 }
 

@@ -386,6 +386,12 @@ describe('recorded summaries', () => {
     expect(fill('{{wikipedia.first}}', data)).toBe('One.');
     expect(fill('{{facts.year}}', data)).toBeUndefined();
     expect(firstSentence('एक। दो।')).toBe('एक।');
+    expect(firstSentence('અલ્લાહ રખા રહેમાન (જન્મ એ. એસ. દિલીપકુમાર તરીકે) એ સંગીતકાર છે. બીજું.')).toBe(
+      'અલ્લાહ રખા રહેમાન (જન્મ એ. એસ. દિલીપકુમાર તરીકે) એ સંગીતકાર છે.',
+    );
+    expect(firstSentence('A. R. Rahman lives in St. Louis vs. Chennai. Next.')).toBe(
+      'A. R. Rahman lives in St. Louis vs. Chennai.',
+    );
   });
 
   it('loads every committed fixture', () => {
@@ -441,6 +447,8 @@ describe('GET /about', () => {
     expect(net.calls.length).toBe(calls);
     await get(`${ALBUM}?language=gu`);
     expect(net.calls.length).toBeGreaterThan(calls);
+    // MusicBrainz is the same in every language: only Wikimedia is asked again.
+    expect(net.calls.slice(calls).some((c) => c.url.includes('/ws/2/'))).toBe(false);
   });
 
   it('summarises from the recorded answers, every sentence with its sources, once per item', async () => {

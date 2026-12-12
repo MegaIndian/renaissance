@@ -210,23 +210,30 @@ export function aboutService(deps: AboutDeps) {
     const key = `${V}:src:${kind}:${mbid}:${language}`;
     const cached = cache.get<Sources>(key);
     if (cached) return cached;
-    let facts: AboutFacts;
-    let links: ReturnType<typeof linksOf>;
-    try {
-      if (kind === 'album') {
-        const { group, editions, editionCount } = await musicBrainz.releaseGroupAbout(mbid, {
-          patient: true,
-        });
-        facts = albumFacts(group, editions, editionCount);
-        links = linksOf(group.relations);
-      } else {
-        const artist = await musicBrainz.artistAbout(mbid, { patient: true });
-        facts = artistFacts(artist);
-        links = linksOf(artist.relations);
+    // MusicBrainz's part is the same in every language: read once, kept beside the per-language one.
+    const mbKey = `${V}:mb:${kind}:${mbid}`;
+    let base = cache.get<{ facts: AboutFacts; links: ReturnType<typeof linksOf> }>(mbKey);
+    if (!base) {
+      try {
+        if (kind === 'album') {
+          const { group, editions, editionCount } = await musicBrainz.releaseGroupAbout(mbid, {
+            patient: true,
+          });
+          base = {
+            facts: albumFacts(group, editions, editionCount),
+            links: linksOf(group.relations),
+          };
+        } else {
+          const artist = await musicBrainz.artistAbout(mbid, { patient: true });
+          base = { facts: artistFacts(artist), links: linksOf(artist.relations) };
+        }
+      } catch (error) {
+        throw new AboutUnavailable(error);
       }
-    } catch (error) {
-      throw new AboutUnavailable(error);
+      cache.set(mbKey, base, SOURCES_TTL_MS, now().getTime());
     }
+    const facts: AboutFacts = { ...base.facts };
+    const { links } = base;
     const wiki = await wikipedia(links, wikiLanguages(language));
     if (wiki.description) facts.description = wiki.description;
     const sources: AboutSource[] = [musicBrainzSource(kind, mbid, facts.title)];
@@ -376,6 +383,7 @@ export function aboutService(deps: AboutDeps) {
       }
       cache.set(windowKey, true, REFETCH_WINDOW_MS, at);
       cache.delete(`${V}:src:${input.kind}:${mbid}:${input.language}`);
+      cache.delete(`${V}:mb:${input.kind}:${mbid}`);
       cache.delete(summaryKey(input.kind, mbid, input.language));
       return answer(input);
     },

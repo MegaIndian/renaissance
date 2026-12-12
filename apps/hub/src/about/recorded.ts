@@ -19,6 +19,7 @@ import { z } from 'zod';
 import type { ModelClient } from '../ask/engine.js';
 import { NotRecordedError, RecordedFailure } from '../ask/recorded.js';
 import { RECORDED_MODEL } from '../ask/recorded.js';
+import { sentenceEnds } from './sources.js';
 import { WRITE_ABOUT } from './summary.js';
 
 export { RECORDED_MODEL };
@@ -95,11 +96,11 @@ export function readSummaryFrame(params: Anthropic.MessageCreateParamsNonStreami
   };
 }
 
-/** The first sentence of a text (Latin or Devanagari full stop). */
+/** The first sentence of a text (Latin or Devanagari full stop, initials kept together). */
 export function firstSentence(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
-  const m = /^.+?[.!?।](?=\s|$)/.exec(flat);
-  return (m?.[0] ?? flat).trim();
+  const end = sentenceEnds(flat)[0];
+  return (end ? flat.slice(0, end) : flat).trim();
 }
 
 /** `{{facts.year}}` → the value; undefined when any field is missing. */
