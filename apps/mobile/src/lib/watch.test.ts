@@ -1,3 +1,4 @@
+import * as Q from '@renaissance/core';
 import { act, renderHook } from '@testing-library/react-native';
 
 import type { RenaissanceWatchModule, WatchLinkStatus } from '../../modules/renaissance-watch';
@@ -167,6 +168,68 @@ describe('the watch bridge', () => {
     watch.press({ v: 1, id: 400, command: 'volume', value: 0.9 });
     expect(player.snapshot.volume).toBeCloseTo(0.3);
     expect(watch.last().ack).toBe(500);
+  });
+
+  it('holds a press that woke the app until the saved queue is back, then runs it', () => {
+    signIn();
+    const watch = fakeWatch();
+    stop = startWatchBridge(watch.module);
+    const player = getPlayer();
+    const next = jest.spyOn(player, 'next');
+    watch.press({ v: 1, id: 600, command: 'next' });
+    expect(next).not.toHaveBeenCalled();
+    expect(watch.last().ack).toBe(0);
+    player.restore(Q.replace(Q.emptyQueue, songs, 0), 0);
+    expect(next).toHaveBeenCalled();
+    expect(watch.last()).toMatchObject({ ack: 600, trackId: '2' });
+  });
+
+  it('runs a held press after a while when no queue comes back', () => {
+    jest.useFakeTimers();
+    try {
+      signIn();
+      const watch = fakeWatch();
+      stop = startWatchBridge(watch.module);
+      watch.press({ v: 1, id: 700, command: 'play' });
+      expect(watch.last().ack).toBe(0);
+      jest.advanceTimersByTime(15_000);
+      expect(watch.last().ack).toBe(700);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a refused like puts back the heart the song had, not the opposite of the press', async () => {
+    const set = jest.fn(() => Promise.reject(new Error('offline')));
+    signIn({ favorites: { set } } as never);
+    setLibrary([{ ...songs[0]!, isFavorite: true }, songs[1]!]);
+    const watch = fakeWatch();
+    stop = startWatchBridge(watch.module);
+    getPlayer().playTracks(songs, 0);
+    await act(async () => {
+      watch.press({ v: 1, id: 800, command: 'like', trackId: '1', value: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(watch.last().liked).toBe(true);
+  });
+
+  it('two quick hearts end on the last one pressed', async () => {
+    const calls: boolean[] = [];
+    const set = jest.fn((_s: unknown, _id: string, value: boolean) => {
+      calls.push(value);
+      return Promise.resolve();
+    });
+    signIn({ favorites: { set } } as never);
+    const watch = fakeWatch();
+    stop = startWatchBridge(watch.module);
+    getPlayer().playTracks(songs, 0);
+    await act(async () => {
+      watch.press({ v: 1, id: 901, command: 'like', trackId: '1', value: true });
+      watch.press({ v: 1, id: 902, command: 'like', trackId: '1', value: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(calls).toEqual([true, false]);
+    expect(watch.last().liked).toBe(false);
   });
 
   it('answers a stale or unreadable press with the state as it is now', () => {

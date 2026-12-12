@@ -249,6 +249,21 @@ final class RemoteModelTests: XCTestCase {
     XCTAssertTrue(model.phoneDidNotAnswer)
   }
 
+  func testAFailedSendPutsThePhonesWordBackAtOnce() throws {
+    let model = makeModel()
+    model.receive(try state())
+    model.togglePlay()
+    model.crownChanged(to: 0.2)
+    model.sendFailed()
+    XCTAssertEqual(model.nowPlaying?.playing, true)
+    XCTAssertEqual(model.volume, 0.8, accuracy: 0.0001)
+    XCTAssertTrue(model.phoneDidNotAnswer)
+    var newer = try state()
+    newer["position"] = 50
+    model.receive(newer)
+    XCTAssertEqual(model.nowPlaying?.position ?? 0, 50, accuracy: 0.001)
+  }
+
   func testPressIdsKeepRisingWithinOneMillisecond() throws {
     let model = makeModel()
     model.receive(try state())

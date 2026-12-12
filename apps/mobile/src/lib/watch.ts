@@ -13,6 +13,7 @@ import type { RenaissanceWatchModule, WatchLinkStatus } from '../../modules/rena
 import { setFavorite } from './actions';
 import { i18n } from './i18n';
 import { libraryStore } from './library';
+import { sessionStore } from './session';
 import { titleOf } from './names';
 import { artworkUrl, getPlayer } from './player';
 import {
@@ -21,10 +22,12 @@ import {
   shouldSendWatchState,
   toWatchState,
 } from './watch-protocol';
-import type { WatchCommandTarget, WatchState } from './watch-protocol';
+import type { WatchCommand, WatchCommandTarget, WatchState } from './watch-protocol';
 
 /** The artwork size asked of the server; the phone shrinks it to the watch's size itself. */
 const ARTWORK_REQUEST_PX = 240;
+/** How long a press that needs a song waits for the saved queue after the app starts. */
+const HOLD_MS = 15_000;
 
 /** Start the bridge; returns a stop function (for tests). Safe to call once at startup. */
 export function startWatchBridge(
@@ -40,15 +43,17 @@ export function startWatchBridge(
   // from the watch the server has not answered yet wins over both, so the state that acknowledges
   // the press carries it; a song the library does not hold keeps the server's answer.
   let index: { tracks: readonly Track[]; liked: Map<string, boolean> } | null = null;
-  const inFlight = new Map<string, boolean>();
+  const inFlight = new Map<string, { value: boolean; id: number }>();
   const outsideLibrary = new Map<string, boolean>();
+  // Likes for one song go to the server one after another, in the order pressed.
+  const likeChains = new Map<string, Promise<unknown>>();
   const liked = (track: Track): boolean => {
     const { tracks } = libraryStore.get().snapshot;
     if (index?.tracks !== tracks) {
       index = { tracks, liked: new Map(tracks.map((x) => [x.id, x.isFavorite])) };
     }
     return (
-      inFlight.get(track.id) ??
+      inFlight.get(track.id)?.value ??
       index.liked.get(track.id) ??
       outsideLibrary.get(track.id) ??
       track.isFavorite
@@ -81,12 +86,21 @@ export function startWatchBridge(
     },
     // The heart changes at once; the server's answer (a failure puts it back) is sent when it comes.
     setLiked: (trackId, value) => {
-      inFlight.set(trackId, value);
-      void setFavorite('track', trackId, value).then((ok) => {
-        inFlight.delete(trackId);
-        outsideLibrary.set(trackId, ok ? value : !value);
-        send(true);
-      });
+      const current = player.snapshot.queue.items[player.snapshot.queue.index];
+      const before = current?.id === trackId ? liked(current) : !value;
+      const id = ack;
+      inFlight.set(trackId, { value, id });
+      const chain = (likeChains.get(trackId) ?? Promise.resolve())
+        .then(() => setFavorite('track', trackId, value))
+        .then((ok) => {
+          // A later press for this song is still on its way: its answer is the one to show.
+          if (inFlight.get(trackId)?.id !== id) return;
+          inFlight.delete(trackId);
+          likeChains.delete(trackId);
+          outsideLibrary.set(trackId, ok ? value : before);
+          send(true);
+        });
+      likeChains.set(trackId, chain);
     },
   };
 
@@ -94,23 +108,74 @@ export function startWatchBridge(
   const unsubscribeLibrary = libraryStore.subscribe(() => send());
   const onLanguage = () => send(true);
   i18n.on('languageChanged', onLanguage);
-  const commands = module.addListener('onCommand', (raw) => {
-    const command = parseWatchCommand(raw);
+  // A press that woke the app can come before the session and the saved queue are back. Presses that
+  // need a song wait for them (up to HOLD_MS), then run in order; the queue's arrival is the cue.
+  const held: { command: WatchCommand; at: number }[] = [];
+  const needsSong = (command: WatchCommand) =>
+    command.command !== 'pause' && command.command !== 'volume';
+  const starting = () => {
+    const { status } = sessionStore.get();
+    return status === 'loading' || (status === 'signedIn' && !player.snapshot.queue.items.length);
+  };
+  const apply = (command: WatchCommand) => {
     // A press older than one already applied arrived late: doing it now would undo the newer one.
     // It, and a press for a song already gone, still get an answer: the state as it is now.
-    if (!command || command.id <= ack) {
+    if (command.id <= ack) {
       send(true);
       return;
     }
     ack = command.id;
     if (!applyWatchCommand(command, target)) send(true);
     else send();
+  };
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  const releaseHeld = () => {
+    const first = held[0];
+    if (!first) return;
+    const waited = Date.now() - first.at;
+    if (starting() && waited < HOLD_MS) {
+      holdTimer ??= setTimeout(() => {
+        holdTimer = undefined;
+        releaseHeld();
+      }, HOLD_MS - waited);
+      return;
+    }
+    if (holdTimer) clearTimeout(holdTimer);
+    holdTimer = undefined;
+    for (const { command } of held.splice(0)) apply(command);
+  };
+  // Another person's hearts are not this one's: forget what the watch set when the user changes.
+  let userKey: string | null = null;
+  const unsubscribeSession = sessionStore.subscribe((state) => {
+    const key = state.session ? `${state.session.server.id}:${state.session.userId}` : null;
+    if (key === userKey) return;
+    userKey = key;
+    outsideLibrary.clear();
+    inFlight.clear();
+    likeChains.clear();
   });
+  const commands = module.addListener('onCommand', (raw) => {
+    const command = parseWatchCommand(raw);
+    if (command && (held.length || (needsSong(command) && starting()))) {
+      held.push({ command, at: Date.now() });
+      releaseHeld();
+      return;
+    }
+    if (!command) {
+      send(true);
+      return;
+    }
+    apply(command);
+  });
+  const unsubscribeRelease = player.subscribe(releaseHeld);
   send(true);
 
   return () => {
     unsubscribePlayer();
     unsubscribeLibrary();
+    unsubscribeSession();
+    unsubscribeRelease();
+    if (holdTimer) clearTimeout(holdTimer);
     i18n.off('languageChanged', onLanguage);
     commands.remove();
   };

@@ -57,6 +57,9 @@ export async function toggleFavorite(
  * screen back. Resolves whether the server agreed. The watch remote (F54) uses it directly.
  */
 export async function setFavorite(kind: Kind, id: string, favorite: boolean): Promise<boolean> {
+  // A rollback puts back what the cache had, which is not always the opposite: the watch sends the
+  // heart it wants, and that can be the heart the song already has.
+  const before = cachedFavorite(kind, id) ?? !favorite;
   // This tab changes at once; the other tabs hear of it once the server agrees (or on the rollback).
   setLocalFavorite(kind, id, favorite, false);
   try {
@@ -64,9 +67,22 @@ export async function setFavorite(kind: Kind, id: string, favorite: boolean): Pr
     await adapter.favorites.set(session, id, favorite);
     return true;
   } catch {
-    setLocalFavorite(kind, id, !favorite, true);
+    setLocalFavorite(kind, id, before, true);
     return false;
   }
+}
+
+function cachedFavorite(kind: Kind, id: string): boolean | undefined {
+  const { snapshot } = libraryStore.get();
+  const items: readonly CacheItem[] =
+    kind === 'track'
+      ? snapshot.tracks
+      : kind === 'album'
+        ? snapshot.albums
+        : kind === 'artist'
+          ? snapshot.artists
+          : snapshot.playlists;
+  return items.find((item) => item.id === id)?.isFavorite;
 }
 
 export function playNow(tracks: Track[], startAt = 0): void {

@@ -163,7 +163,7 @@ final class RemoteModel: ObservableObject {
     phoneDidNotAnswer = false
     // 64-bit: an id is a time in ms, which `intValue` (32-bit) would cut short.
     let ack = (message["ack"] as? NSNumber)?.int64Value ?? 0
-    if ack < lastPressId, now().timeIntervalSince(lastPressAt) < Self.pressTimeout {
+    if awaitingPhone, ack < lastPressId, now().timeIntervalSince(lastPressAt) < Self.pressTimeout {
       // Taken before the last press landed: showing it would undo what the person just did. The
       // phone sends a state once it applies the press; `pressTimedOut` covers one that never comes.
       return
@@ -209,8 +209,15 @@ final class RemoteModel: ObservableObject {
     reachable = value
   }
 
+  /** A press did not reach the phone: show the phone's last word again and take its next one. */
   func sendFailed() {
     phoneDidNotAnswer = true
+    awaitingPhone = false
+    pendingVolume = nil
+    if let confirmed {
+      nowPlaying = confirmed
+      volume = confirmed.volume
+    }
   }
 
   func togglePlay() {

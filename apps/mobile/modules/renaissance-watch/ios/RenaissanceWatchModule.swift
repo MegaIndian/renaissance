@@ -140,9 +140,10 @@ final class WatchLink: NSObject, WCSessionDelegate {
     let payload = payload()
     let dictionary = payload as NSDictionary
     if !force, let lastPayload, lastPayload.isEqual(to: payload) { return }
-    lastPayload = dictionary
     do {
       try session.updateApplicationContext(payload)
+      // Only a saved state counts as sent, so the same state is tried again after a failure.
+      lastPayload = dictionary
     } catch {
       NSLog("[RenaissanceWatch] application context not sent: \(error.localizedDescription)")
     }
@@ -167,7 +168,13 @@ final class WatchLink: NSObject, WCSessionDelegate {
       format.scale = 1
       let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
       let square = renderer.jpegData(withCompressionQuality: 0.7) { _ in
-        image.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+        // Aspect fill, centred: a wide or tall image is cropped, not squashed.
+        let scale = max(side / image.size.width, side / image.size.height)
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        image.draw(
+          in: CGRect(
+            x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width,
+            height: size.height))
       }
       self.queue.async {
         guard self.artworkUrl == url else { return }
