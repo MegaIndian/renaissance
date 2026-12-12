@@ -43,19 +43,46 @@ export async function toggleFavorite(
       : kind === 'artist'
         ? artistNameOf(item, t)
         : playlistNameOf(item, t);
-  // This tab changes at once; the other tabs hear of it once the server agrees (or on the rollback).
-  setLocalFavorite(kind, item.id, next, false);
-  try {
-    const { adapter, session } = current();
-    await adapter.favorites.set(session, item.id, next);
-
+  if (await setFavorite(kind, item.id, next)) {
     toast(t(next ? 'favorites.added' : 'favorites.removed', { title }), {
       undo: () => void toggleFavorite(kind, { ...item, isFavorite: next }, t),
     });
-  } catch {
-    setLocalFavorite(kind, item.id, !next, true);
+  } else {
     toast(t('error.failed'), { tone: 'danger' });
   }
+}
+
+/**
+ * The heart without a toast: the screen changes at once, the server is told, and a failure rolls the
+ * screen back. Resolves whether the server agreed. The watch remote (F54) uses it directly.
+ */
+export async function setFavorite(kind: Kind, id: string, favorite: boolean): Promise<boolean> {
+  // A rollback puts back what the cache had, which is not always the opposite: the watch sends the
+  // heart it wants, and that can be the heart the song already has.
+  const before = cachedFavorite(kind, id) ?? !favorite;
+  // This tab changes at once; the other tabs hear of it once the server agrees (or on the rollback).
+  setLocalFavorite(kind, id, favorite, false);
+  try {
+    const { adapter, session } = current();
+    await adapter.favorites.set(session, id, favorite);
+    return true;
+  } catch {
+    setLocalFavorite(kind, id, before, true);
+    return false;
+  }
+}
+
+function cachedFavorite(kind: Kind, id: string): boolean | undefined {
+  const { snapshot } = libraryStore.get();
+  const items: readonly CacheItem[] =
+    kind === 'track'
+      ? snapshot.tracks
+      : kind === 'album'
+        ? snapshot.albums
+        : kind === 'artist'
+          ? snapshot.artists
+          : snapshot.playlists;
+  return items.find((item) => item.id === id)?.isFavorite;
 }
 
 export function playNow(tracks: Track[], startAt = 0): void {

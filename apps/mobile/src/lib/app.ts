@@ -12,6 +12,7 @@ import { deleteLibrary, startLibrary, stopLibrary } from './library';
 import { watchNetwork } from './network';
 import { forgetQueue, getPlayer, restoreQueue } from './player';
 import { sessionStore, sessions } from './session';
+import { startWatchBridge } from './watch';
 
 let started = false;
 
@@ -19,6 +20,7 @@ export function startApp(queryClient: QueryClient): void {
   if (started) return;
   started = true;
   watchNetwork();
+  startWatchBridge();
   let lastUserKey: string | null = null;
   let lastSession: Session | null = null;
   sessionStore.subscribe((state) => {
