@@ -1,0 +1,75 @@
+/** The themes that ship with the app. Every one passes `checkThemeContrast` (test/themes.test.ts). */
+import type { Theme } from './schema';
+
+export const defaultThemeId = 'default';
+
+export const builtInThemes: readonly Theme[] = [
+  { id: defaultThemeId, builtIn: true, format: 1, name: 'Renaissance' },
+  {
+    id: 'high-contrast',
+    builtIn: true,
+    format: 1,
+    name: 'High contrast',
+    dark: {
+      background: '#000000',
+      foreground: '#ffffff',
+      card: '#0b0b0f',
+      border: '#6a6a80',
+      inputBorder: '#a0a0b4',
+      muted: '#16161c',
+      mutedForeground: '#d4d4de',
+      secondary: '#16161c',
+      secondaryForeground: '#ffffff',
+      ring: '#ffffff',
+    },
+    light: {
+      background: '#ffffff',
+      foreground: '#000000',
+      card: '#ffffff',
+      border: '#6b6b7e',
+      inputBorder: '#4a4a5c',
+      muted: '#ececf2',
+      mutedForeground: '#33333f',
+      secondary: '#ececf2',
+      secondaryForeground: '#000000',
+      ring: '#000000',
+    },
+  },
+  {
+    id: 'warm',
+    builtIn: true,
+    format: 1,
+    name: 'Warm',
+    corners: 'round',
+    dark: {
+      background: '#15110d',
+      foreground: '#f1e9df',
+      card: '#1d1813',
+      border: '#382e25',
+      inputBorder: '#7c6c5b',
+      muted: '#28211a',
+      mutedForeground: '#b8a894',
+      secondary: '#231d17',
+      secondaryForeground: '#f1e9df',
+    },
+    light: {
+      background: '#fcf8f3',
+      foreground: '#1f1a14',
+      card: '#f5efe7',
+      border: '#e6dccf',
+      inputBorder: '#8d7d6a',
+      muted: '#efe6da',
+      mutedForeground: '#665645',
+      secondary: '#f1e9de',
+      secondaryForeground: '#1f1a14',
+    },
+  },
+  {
+    id: 'gujarati-large',
+    builtIn: true,
+    format: 1,
+    name: 'Larger type for Gujarati',
+    font: 'gujarati',
+    density: 'large',
+  },
+];

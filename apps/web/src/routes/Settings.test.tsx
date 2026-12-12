@@ -117,4 +117,33 @@ describe('Settings', () => {
     await waitFor(() => expect(document.documentElement.lang).toBe('gu'));
     view.unmount();
   });
+
+  it('themes: preview, apply with undo, and an import refused for contrast says why', async () => {
+    setLanguage('en');
+    renderApp('/settings');
+    const user = userEvent.setup();
+    const themes = await screen.findByRole('group', { name: 'Themes' });
+    await user.click(within(themes).getByRole('radio', { name: /High contrast/ }));
+    expect(screen.getByText(/Previewing High contrast/)).toBeInTheDocument();
+    expect(document.getElementById('renaissance-theme')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(document.getElementById('renaissance-theme')).toBeNull();
+
+    await user.click(within(themes).getByRole('radio', { name: /Warm/ }));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText('Theme set to Warm')).toBeInTheDocument();
+    expect(localStorage.getItem('renaissance.theme')).toContain('--radius');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(localStorage.getItem('renaissance.theme')).toBeNull();
+
+    await user.click(screen.getByLabelText("Or paste the theme's JSON"));
+    await user.paste('{"format":1,"name":"Faint","light":{"foreground":"#cccccc"}}');
+    await user.click(screen.getByRole('button', { name: 'Import' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This theme was not imported');
+    expect(alert).toHaveTextContent(
+      /In light, foreground on background is 1\.\d\d:1; it needs 4\.5:1/,
+    );
+    expect(screen.queryByRole('radio', { name: /Faint/ })).toBeNull();
+  });
 });

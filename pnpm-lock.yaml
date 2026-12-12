@@ -421,6 +421,9 @@ importers:
 
   packages/core:
     dependencies:
+      '@renaissance/design':
+        specifier: workspace:*
+        version: link:../design
       i18next:
         specifier: ^27.1.5
         version: 27.1.5(typescript@6.0.3)

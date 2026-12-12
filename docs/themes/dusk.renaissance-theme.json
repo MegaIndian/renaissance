@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "name": "Dusk",
+  "description": "Deep violet surfaces in dark, lavender paper in light, rounder corners.",
+  "font": "system",
+  "corners": "round",
+  "density": "comfortable",
+  "dark": {
+    "background": "#14111c",
+    "foreground": "#ece8f4",
+    "card": "#1c1826",
+    "border": "#332c44",
+    "inputBorder": "#7a6f94",
+    "muted": "#261f33",
+    "mutedForeground": "#afa6c4",
+    "secondary": "#221c2e",
+    "secondaryForeground": "#ece8f4"
+  },
+  "light": {
+    "background": "#fbf9fe",
+    "foreground": "#1a1524",
+    "card": "#f4f0fa",
+    "border": "#e2dbee",
+    "inputBorder": "#8a7fa3",
+    "muted": "#ece6f5",
+    "mutedForeground": "#5f5675",
+    "secondary": "#efe9f7",
+    "secondaryForeground": "#1a1524"
+  }
+}
