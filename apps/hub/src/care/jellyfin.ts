@@ -194,7 +194,9 @@ export function careJellyfin(options: {
       });
       const page = body?.Items ?? [];
       out.push(...page);
-      if (page.length < CARE_PAGE || out.length >= (body?.TotalRecordCount ?? 0)) return out;
+      const total = body?.TotalRecordCount;
+      // Stop on the count only when Jellyfin gave one; otherwise on a short page.
+      if (page.length < CARE_PAGE || (typeof total === 'number' && out.length >= total)) return out;
     }
   }
 

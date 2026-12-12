@@ -206,6 +206,16 @@ describe('duplicate songs', () => {
     ).toEqual([]);
   });
 
+  it('never joins two recording ids through a song with no id between them', () => {
+    const found = findDuplicateSongs([
+      song({ id: 'x', duration: 200, recordingId: 'rx' }),
+      song({ id: 'n', duration: 201 }),
+      song({ id: 'y', duration: 202, recordingId: 'ry' }),
+    ]);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.items.map((i) => i.id).sort()).toEqual(['n', 'x']);
+  });
+
   it('chains matches: three takes each within two seconds of the next are one group', () => {
     const found = findDuplicateSongs([
       song({ duration: 200 }),
@@ -520,7 +530,7 @@ describe('lookup answers', () => {
     expect(yearOf(date)).toBe(year);
   });
 
-  it('takes the year of the release group with the same name and artist, the earliest on a disagreement', () => {
+  it('takes the year of the release group with the same name and artist, none on a disagreement', () => {
     const album = { title: 'Lemonade (Disc 1)', artist: 'Beyoncé' };
     expect(
       pickAlbumYear(album, [
@@ -528,18 +538,19 @@ describe('lookup answers', () => {
         { title: 'Lemonade', artists: ['Beyoncé'], date: '2016-04-23' },
       ]),
     ).toBe(2016);
+    // Two years for the same album: no guess.
     expect(
       pickAlbumYear(album, [
         { title: 'Lemonade', artists: ['Beyonce'], date: '2017' },
         { title: 'Lemonade', artists: ['Beyoncé'], date: '2016' },
       ]),
-    ).toBe(2016);
+    ).toBeUndefined();
     expect(pickAlbumYear(album, [{ title: 'Other', artists: ['Beyoncé'], date: '2016' }])).toBe(
       undefined,
     );
     expect(
       pickAlbumYear({ title: 'Lemonade' }, [{ title: 'Lemonade', artists: [], date: '2016' }]),
-    ).toBe(2016);
+    ).toBeUndefined();
   });
 
   it('takes an artist only when every recording of that title and length agrees', () => {
@@ -564,12 +575,26 @@ describe('lookup answers', () => {
     ).toBeUndefined();
   });
 
-  it('takes a cover from the Deezer album with the same name and artist', () => {
+  it('takes a cover from the Deezer album with the same name and artist, on Deezer’s image host only', () => {
     const hits = [
-      { title: 'Lemonade', artist: 'Someone', cover: 'https://x/1.jpg' },
-      { title: 'Lemonade', artist: 'Beyoncé', cover: 'https://x/2.jpg' },
+      { title: 'Lemonade', artist: 'Someone', cover: 'https://cdn-images.dzcdn.net/1.jpg' },
+      { title: 'Lemonade', artist: 'Beyoncé', cover: 'https://cdn-images.dzcdn.net/2.jpg' },
     ];
-    expect(pickCover({ title: 'Lemonade', artist: 'Beyonce' }, hits)).toBe('https://x/2.jpg');
+    expect(pickCover({ title: 'Lemonade', artist: 'Beyonce' }, hits)).toBe(
+      'https://cdn-images.dzcdn.net/2.jpg',
+    );
+    for (const cover of [
+      'http://cdn-images.dzcdn.net/2.jpg',
+      'https://192.168.1.1/admin',
+      'https://dzcdn.net.evil.test/2.jpg',
+      'https://user:pw@cdn-images.dzcdn.net/2.jpg',
+      'not a url',
+    ])
+      expect(
+        pickCover({ title: 'Lemonade', artist: 'Beyoncé' }, [
+          { title: 'Lemonade', artist: 'Beyoncé', cover },
+        ]),
+      ).toBeUndefined();
     expect(pickCover({ title: 'Lemonade' }, hits)).toBeUndefined();
     expect(pickCover({ title: 'Formation', artist: 'Beyoncé' }, hits)).toBeUndefined();
   });
@@ -585,6 +610,10 @@ describe('lookup answers', () => {
         { tracks: [{ title: 'Hold Up', number: 2 }] },
       ],
     );
+    // A slot another song already holds is not given again.
+    expect(
+      pickTracks([b], [{ tracks: [] }, { tracks: [{ title: 'Hold Up', number: 2 }] }], ['2:2']),
+    ).toEqual([]);
     expect(changes).toEqual([
       { itemId: 'p1', field: 'track', from: null, to: 1 },
       { itemId: 'p2', field: 'track', from: null, to: 2 },

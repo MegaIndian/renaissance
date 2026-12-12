@@ -368,12 +368,24 @@ export function findDuplicateSongs(songs: readonly CareSong[]): CareFinding[] {
     parent.set(id, root);
     return root;
   };
+  /** The MusicBrainz recording a group holds, by its root: two groups with different ones stay apart. */
+  const recording = new Map<string, string>();
   const union = (a: string, b: string) => {
     const ra = find(a);
     const rb = find(b);
-    if (ra !== rb) parent.set(ra < rb ? rb : ra, ra < rb ? ra : rb);
+    if (ra === rb) return;
+    const ia = recording.get(ra);
+    const ib = recording.get(rb);
+    if (ia && ib && ia !== ib) return;
+    const [root, child] = ra < rb ? [ra, rb] : [rb, ra];
+    parent.set(child, root);
+    const id = ia ?? ib;
+    if (id) recording.set(root, id);
   };
-  for (const s of songs) parent.set(s.id, s.id);
+  for (const s of songs) {
+    parent.set(s.id, s.id);
+    if (s.recordingId) recording.set(s.id, s.recordingId);
+  }
 
   const byRecording = new Map<string, string>();
   for (const s of songs) {
@@ -395,11 +407,11 @@ export function findDuplicateSongs(songs: readonly CareSong[]): CareFinding[] {
     if (bucket.length < 2) continue;
     const sorted = [...bucket].sort((a, b) => a.duration! - b.duration!);
     for (let i = 1; i < sorted.length; i++) {
-      // Two recordings with different MusicBrainz ids are two recordings, however alike the words.
+      // Two recordings with different MusicBrainz ids are two recordings, however alike the words
+      // (union keeps their groups apart, also through a song with no id between them).
       const a = sorted[i - 1]!;
       const b = sorted[i]!;
-      const differentIds = a.recordingId && b.recordingId && a.recordingId !== b.recordingId;
-      if (!differentIds && b.duration! - a.duration! <= DURATION_SLACK_S) union(a.id, b.id);
+      if (b.duration! - a.duration! <= DURATION_SLACK_S) union(a.id, b.id);
     }
   }
 
@@ -858,14 +870,16 @@ export function pickAlbumYear(
   const want = fold(splitDisc(album.title).base);
   const artist =
     album.artist && !isUnknownArtist(album.artist) ? artistKey(album.artist) : undefined;
+  // Without an artist, any album of that name would do: no guess.
+  if (!artist) return undefined;
   const years = new Set<number>();
   for (const g of groups) {
     if (fold(g.title) !== want) continue;
-    if (artist && !g.artists.some((a) => artistKey(a) === artist)) continue;
+    if (!g.artists.some((a) => artistKey(a) === artist)) continue;
     const y = yearOf(g.date);
     if (y) years.add(y);
   }
-  return years.size === 1 ? [...years][0] : years.size > 1 ? Math.min(...years) : undefined;
+  return years.size === 1 ? [...years][0] : undefined;
 }
 
 /**
@@ -901,8 +915,29 @@ export function pickCover(
   const artist =
     album.artist && !isUnknownArtist(album.artist) ? artistKey(album.artist) : undefined;
   if (!artist) return undefined;
-  return hits.find((h) => h.cover && titleKey(h.title) === want && artistKey(h.artist) === artist)
-    ?.cover;
+  return hits.find(
+    (h) => isDeezerImage(h.cover) && titleKey(h.title) === want && artistKey(h.artist) === artist,
+  )?.cover;
+}
+
+/**
+ * Only an https image on Deezer's image host: the hub hands the address to Jellyfin, which fetches
+ * it from inside the house, so an answer naming any other address is refused.
+ */
+export function isDeezerImage(url: string | undefined): url is string {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    return (
+      u.protocol === 'https:' &&
+      (u.hostname === 'dzcdn.net' || u.hostname.endsWith('.dzcdn.net')) &&
+      !u.username &&
+      !u.password &&
+      !u.port
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -914,9 +949,16 @@ export function pickTracks(
   media: readonly {
     tracks: { title: string; recordingId?: string | undefined; number: number }[];
   }[],
+  /** Slots the album's other songs already hold, as "disc:track" (disc from 1). */
+  taken: readonly string[] = [],
 ): TagChange[] {
   const changes: TagChange[] = [];
-  const used = new Set<string>();
+  const used = new Set<string>(
+    taken.map((slot) => {
+      const [disc, track] = slot.split(':');
+      return `${Number(disc) - 1}:${track}`;
+    }),
+  );
   for (const s of songs) {
     for (let d = 0; d < media.length; d++) {
       const hit = media[d]!.tracks.find(

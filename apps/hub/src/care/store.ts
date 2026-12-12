@@ -24,6 +24,8 @@ export interface CareUndo {
   items: { id: string; before: Record<string, unknown> }[];
   /** A cover fix: the album whose downloaded cover Undo removes. */
   cover?: string;
+  /** The cover's image tag right after the download; Undo leaves a cover with another tag. */
+  coverTag?: string;
   /** A hide fix: the copies that carry the hidden tag. */
   hidden?: string[];
 }
@@ -161,7 +163,7 @@ export function careStore(db: DatabaseSync, now: () => Date = () => new Date()) 
       prune.run(CARE_LOG_KEEP);
     },
     recentLog(limit = 100): CareLogEntry[] {
-      const got = recent.all(Math.max(1, Math.min(limit, 500))) as unknown as {
+      const got = recent.all(Math.max(1, Math.min(Math.trunc(limit), 500))) as unknown as {
         id: number;
         at: string;
         who: string | null;

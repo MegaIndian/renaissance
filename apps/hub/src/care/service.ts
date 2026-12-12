@@ -8,6 +8,7 @@
 import {
   artistFix,
   detect,
+  isDeezerImage,
   pickAlbumYear,
   pickArtist,
   pickCover,
@@ -154,20 +155,33 @@ export function careService(deps: {
     warn(obj: Record<string, unknown>, msg: string): void;
   };
   now?: () => Date;
+  /** Network lookups per scan; default MAX_LOOKUPS. */
+  maxLookups?: number;
 }) {
   const now = deps.now ?? (() => new Date());
-  let scan: CareScan = { running: false, done: 0, total: 0 };
+  // After a restart the last scan's time comes from the log.
+  const lastAt = deps.store.lastScanAt();
+  let scan: CareScan = {
+    running: false,
+    done: 0,
+    total: 0,
+    ...(lastAt ? { finishedAt: lastAt.toISOString() } : {}),
+  };
   let running: Promise<void> | null = null;
   /** Findings with an apply or undo in flight: a second tap waits its turn with 409. */
   const busy = new Set<string>();
 
   /** A lookup's answer, cached; a failed call throws and is not remembered. */
+  /** Network lookups left in this scan; a cached answer costs nothing. */
+  let budget = deps.maxLookups ?? MAX_LOOKUPS;
   async function cached<T>(
     key: string,
     call: () => Promise<T | undefined>,
   ): Promise<T | undefined> {
     const hit = deps.cache.get<{ value: T | null }>(`care:${key}`);
     if (hit) return hit.value ?? undefined;
+    if (budget <= 0) return undefined;
+    budget -= 1;
     const value = await call();
     deps.cache.set(
       `care:${key}`,
@@ -244,7 +258,19 @@ export function careService(deps: {
           }));
         });
         if (!media?.length) return finding;
-        const found = pickTracks(left, media);
+        const album = left[0]?.albumId;
+        const taken = [...songs.values()]
+          .filter((s) => s.albumId === album && s.track)
+          .map((s) => `${s.disc ?? 1}:${s.track}`);
+        for (const c of finding.fix?.kind === 'tags' ? finding.fix.changes : [])
+          if (c.field === 'track') {
+            const disc =
+              finding.fix?.kind === 'tags'
+                ? finding.fix.changes.find((d) => d.itemId === c.itemId && d.field === 'disc')?.to
+                : undefined;
+            taken.push(`${disc ?? songs.get(c.itemId)?.disc ?? 1}:${c.to}`);
+          }
+        const found = pickTracks(left, media, taken);
         if (!found.length) return finding;
         const before = finding.fix?.kind === 'tags' ? finding.fix.changes : [];
         const changes = [...before, ...found];
@@ -289,6 +315,8 @@ export function careService(deps: {
       // A copy the admin hid is settled: it is not counted again.
       const songs = all.filter((s) => !s.hidden);
       scan = { ...scan, phase: 'checking', songs: songs.length };
+      // Users added since a hide do not block the tag yet: every scan with hidden copies makes sure.
+      if (all.some((s) => s.hidden)) await deps.jellyfin.blockHiddenTag();
       let findings = detect(songs, albums);
       const bySong = new Map(songs.map((s) => [s.id, s]));
       // Lookups only for findings still waiting on one, and not for those already settled.
@@ -300,7 +328,10 @@ export function careService(deps: {
       );
       const askable = (f: CareFinding) =>
         f.need !== undefined && (f.need !== 'artist' || f.kind === 'unknown-artist');
-      const todo = findings.filter((f) => askable(f) && !settled.has(f.id)).slice(0, MAX_LOOKUPS);
+      // Every finding waiting on one is tried; only lookups not yet cached count against the budget,
+      // so the findings past it get theirs on a later scan.
+      const todo = findings.filter((f) => askable(f) && !settled.has(f.id));
+      budget = deps.maxLookups ?? MAX_LOOKUPS;
       scan = { ...scan, phase: 'looking-up', total: todo.length };
       const improved = new Map<string, CareFinding>();
       for (const f of todo) {
@@ -448,8 +479,12 @@ export function careService(deps: {
           if (!album) throw new CareError('stale');
           if (album.ImageTags?.['Primary'])
             throw new CareError('stale', 'the album has a cover now');
+          // A stored or cached proposal from before the host check is refused too.
+          if (!isDeezerImage(fix.imageUrl)) throw new CareError('no_fix');
           await deps.jellyfin.downloadCover(fix.albumId, fix.imageUrl);
-          undo = { items: [], cover: fix.albumId };
+          const after = await deps.jellyfin.item(fix.albumId);
+          const tag = after?.ImageTags?.['Primary'];
+          undo = { items: [], cover: fix.albumId, ...(tag ? { coverTag: tag } : {}) };
           count = 1;
         } else {
           const items = await readAll(fix.hide);
@@ -461,9 +496,10 @@ export function careService(deps: {
               before: pick(dto, ['Tags']),
             };
           });
-          await writeAll(planned, items);
-          // Blocking the tag for every user is what hides the copy; an already-blocked user is skipped.
+          // Blocking the tag for every user is what hides the copy; an already-blocked user is
+          // skipped. First, so a failure here leaves no copy tagged without an Undo.
           await deps.jellyfin.blockHiddenTag();
+          await writeAll(planned, items);
           undo = { items: [], hidden: [...fix.hide] };
           count = fix.hide.length;
         }
@@ -486,6 +522,10 @@ export function careService(deps: {
       if (record.status !== 'applied' || !undo) throw new CareError('not_applied');
       return guarded(id, async () => {
         if (undo.cover) {
+          // A cover someone set since is theirs: Undo leaves it.
+          const album = await deps.jellyfin.item(undo.cover);
+          const now = album?.ImageTags?.['Primary'];
+          if (undo.coverTag && now && now !== undo.coverTag) throw new CareError('changed');
           await deps.jellyfin.deleteCover(undo.cover);
         } else if (undo.hidden) {
           const items = await readAll(undo.hidden);

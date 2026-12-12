@@ -56,7 +56,9 @@ function fakeMusicBrainz(
   return { mb: mb as unknown as MusicBrainzClient, calls };
 }
 
-function fakeDeezer(cover: string | undefined = 'https://cdn.deezer.test/21.jpg') {
+function fakeDeezer(
+  cover: string | undefined = 'https://cdn-images.dzcdn.net/images/cover/21/500x500.jpg',
+) {
   const calls: string[] = [];
   const dz = {
     async searchAlbums(q: string) {
@@ -76,6 +78,7 @@ function setup(
     dryRun?: boolean;
     now?: () => Date;
     mb?: MusicBrainzClient;
+    maxLookups?: number;
   } = {},
 ) {
   const standin = careStandin({
@@ -103,6 +106,7 @@ function setup(
     cache: stores.cache,
     log,
     ...(options.now ? { now: options.now } : {}),
+    ...(options.maxLookups !== undefined ? { maxLookups: options.maxLookups } : {}),
   });
   const byKind = (kind: CareRecord['kind']) => care.list().filter((f) => f.kind === kind);
   return { standin, stores, care, byKind, mbCalls, dzCalls, log };
@@ -142,7 +146,11 @@ describe('library care scan', () => {
     expect(byKind('unknown-artist')[0]).toMatchObject({ source: 'path', artist: 'Adele' });
     expect(byKind('missing-cover')[0]).toMatchObject({
       source: 'deezer',
-      fix: { kind: 'cover', albumId: 'al-21', imageUrl: 'https://cdn.deezer.test/21.jpg' },
+      fix: {
+        kind: 'cover',
+        albumId: 'al-21',
+        imageUrl: 'https://cdn-images.dzcdn.net/images/cover/21/500x500.jpg',
+      },
     });
     expect(care.list().every((f) => f.status === 'open')).toBe(true);
     expect(mbCalls.some((c) => c.startsWith('rg '))).toBe(true);
@@ -448,6 +456,79 @@ describe('apply and undo against the stand-in Jellyfin', () => {
     await care.apply(byKind('split-album')[0]!.id, 'Sahil');
     expect(standin.writes).toEqual([]);
     expect(log.lines.some((l) => l.includes('library care would write'))).toBe(true);
+  });
+});
+
+describe('review fixes', () => {
+  it('spends the lookup budget on what is not cached, so later findings get theirs next scan', async () => {
+    const { care, byKind } = setup({ maxLookups: 1 });
+    await care.run();
+    // Year (MusicBrainz) first, cover (Deezer) waits.
+    expect(byKind('missing-year')[0]?.source).toBe('musicbrainz');
+    expect(byKind('missing-cover')[0]?.fix).toBeNull();
+    await care.run();
+    expect(byKind('missing-cover')[0]?.source).toBe('deezer');
+  });
+
+  it('blocks the tag before tagging, so a policy failure leaves no copy tagged', async () => {
+    const { care, byKind, standin } = setup();
+    await care.run();
+    standin.setDown(true);
+    await expect(care.apply(byKind('duplicate-song')[0]!.id, 'Sahil')).rejects.toThrow();
+    standin.setDown(false);
+    expect(standin.items.get('dup-mp3')?.Tags).toEqual([]);
+  });
+
+  it('a scan blocks the hidden tag for users added after a hide', async () => {
+    const { care, byKind, standin } = setup();
+    await care.run();
+    await care.apply(byKind('duplicate-song')[0]!.id, 'Sahil');
+    standin.users.push({
+      Id: 'user-new',
+      Name: 'new',
+      Policy: {
+        IsAdministrator: false,
+        BlockedTags: [],
+        AuthenticationProviderId: 'Default',
+        PasswordResetProviderId: 'Default',
+      },
+    });
+    await care.run();
+    expect(standin.users.at(-1)?.Policy.BlockedTags).toEqual([HIDDEN_TAG]);
+  });
+
+  it('Undo leaves a cover someone set after the fix', async () => {
+    const { care, byKind, standin } = setup();
+    await care.run();
+    const cover = byKind('missing-cover')[0]!;
+    await care.apply(cover.id, 'Sahil');
+    standin.edit('al-21', { ImageTags: { Primary: 'their-own' } });
+    await expect(care.undo(cover.id, 'Sahil')).rejects.toMatchObject({ code: 'changed' });
+    expect(standin.items.get('al-21')?.ImageTags?.['Primary']).toBe('their-own');
+  });
+
+  it('refuses a stored cover that is not on Deezer’s image host', async () => {
+    const { care, byKind, stores } = setup();
+    await care.run();
+    const cover = byKind('missing-cover')[0]!;
+    stores.care.merge([
+      { ...cover, fix: { kind: 'cover', albumId: 'al-21', imageUrl: 'https://10.0.0.1/x.jpg' } },
+    ]);
+    await expect(care.apply(cover.id, 'Sahil')).rejects.toMatchObject({ code: 'no_fix' });
+  });
+
+  it('remembers the last scan’s time across a restart, and takes a fractional log limit', async () => {
+    const { care, stores, standin } = setup();
+    await care.run();
+    const again = careService({
+      store: stores.care,
+      jellyfin: careJellyfin({ url: STANDIN_URL, apiKey: STANDIN_KEY, fetch: standin.fetch }),
+      musicBrainz: fakeMusicBrainz().mb,
+      deezer: fakeDeezer().dz,
+      cache: stores.cache,
+    });
+    expect(again.status().finishedAt).toBeDefined();
+    expect(again.log(1.5)).toHaveLength(1);
   });
 });
 
