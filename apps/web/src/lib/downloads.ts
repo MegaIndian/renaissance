@@ -597,12 +597,15 @@ export function startDownloads(): Promise<void> {
     });
     // The screens that play downloads are kept on the device for a visit without a connection.
     void import('./offline-watch').then((m) => m.keepOffline()).catch(() => undefined);
-    // Kept playlists follow the server at each library sync that finishes (F37).
+    // Kept playlists follow the server at each library sync that finishes (F37). A sign-out or a
+    // switch of account also ends a sync, but empties the library: that is no finished sync.
     let syncStatus = libraryStore.get().sync.status;
     libraryStore.subscribe((state) => {
       const before = syncStatus;
       syncStatus = state.sync.status;
-      if (before === 'syncing' && syncStatus === 'idle') keepSynced(true);
+      if (before === 'syncing' && syncStatus === 'idle' && state.ready && state.snapshot.syncedAt) {
+        keepSynced(true);
+      }
     });
     // A song a remove left because a player used it goes once every tab's player moves on.
     let playing: string | undefined;

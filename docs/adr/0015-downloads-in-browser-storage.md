@@ -71,7 +71,10 @@ rest of the site, so `navigator.storage.estimate()` and `persist()` cover it.
     artist, a song downloaded by hand) holds them (`releasedIds`), the song playing keeps its file
     until the player moves on, and the group takes the server's order, name and artwork. A playlist
     the finished library sync no longer lists was deleted on the server: its download is removed and
-    a notice says so. The kinds that follow the server are `KEEP_SYNCED_KINDS`; a smart playlist
+    a notice says so (only once the server also answers 404 for its songs: the library's list can
+    miss a playlist made during the sync, and a sign-out ending a sync is no finished sync). A
+    playlist downloaded before F37 is kept too: a playlist marked for download follows the server.
+    The kinds that follow the server are `KEEP_SYNCED_KINDS`; a smart playlist
     joins with its kind there and a source registered with `registerKeepSource` on web. Its page and
     Settings > Downloads show the status (`keepStatus`): synced, songs to download, waiting for
     Wi-Fi, offline, paused or failed; Settings lists the kept playlists with their sizes.

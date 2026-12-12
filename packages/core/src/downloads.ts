@@ -18,7 +18,7 @@
  * Storage and fetch are ports, so the whole thing is tested in Node with fakes; the web app gives it
  * the Origin Private File System and `fetch`.
  */
-import { diffTrackIds, releasedIds, unchanged } from './keep-synced';
+import { diffTrackIds, releasedIds, uniqueIds, unchanged } from './keep-synced';
 import type { Track } from './models';
 import type { StreamQuality } from './server-adapter';
 import type { Store } from './store';
@@ -161,6 +161,8 @@ export interface DownloadGroupView {
   /** Bytes on the device for this group, partial files being written included. */
   bytes: number;
   failure: DownloadFailure | null;
+  /** Songs that failed and wait for a retry. */
+  failed: number;
 }
 
 export interface DownloadsSnapshot {
@@ -509,21 +511,21 @@ export class DownloadManager {
     this.inUse = keep;
     const group = this.groups.get(key);
     if (!group) return null;
-    const diff = diffTrackIds(
-      group.trackIds,
-      tracks.map((track) => track.id),
-    );
+    const ids = uniqueIds(tracks.map((track) => track.id));
+    const first = diffTrackIds(group.trackIds, ids);
     const renamed =
       (details.name !== undefined && details.name !== group.name) ||
       ('imageId' in details && details.imageId !== group.imageId);
-    if (unchanged(diff) && !renamed) return { added: 0, removed: 0 };
+    if (unchanged(first) && !renamed) return { added: 0, removed: 0 };
     const byId = new Map(tracks.map((track) => [track.id, track]));
-    for (const id of diff.added) {
-      const track = byId.get(id);
+    const created: string[] = [];
+    for (const id of ids) {
       const recordKey = downloadKey(group.account, id);
       const record = this.records.get(recordKey);
+      const track = byId.get(id);
       if (!track) continue;
       if (!record) {
+        created.push(recordKey);
         await this.write({
           key: recordKey,
           trackId: id,
@@ -532,13 +534,19 @@ export class DownloadManager {
           state: 'queued',
           attempts: 0,
         });
-      } else if (record.state === 'failed') {
+      } else if (record.state === 'failed' && first.added.includes(id)) {
         await this.write({ ...record, state: 'queued', attempts: 0, failure: undefined });
       }
     }
-    // The group may have changed while the rows were written (a remove): it is the truth then.
+    // The group may have changed while the rows were written (another tab's add, a remove): the
+    // diff that is applied is against the group as it is now.
     const now = this.groups.get(key);
-    if (!now) return null;
+    if (!now) {
+      const owned = this.ownedKeys();
+      for (const recordKey of created) if (!owned.has(recordKey)) await this.drop(recordKey);
+      return null;
+    }
+    const diff = diffTrackIds(now.trackIds, ids);
     const released = releasedIds(this.groups.values(), group.account, diff.removed, key);
     await this.putGroup({ ...now, ...details, trackIds: diff.next });
     for (const id of released) {
@@ -977,6 +985,7 @@ export class DownloadManager {
     let running = 0;
     let queued = 0;
     let failure: DownloadFailure | null = null;
+    let failed = 0;
     for (const id of group.trackIds) {
       const key = downloadKey(group.account, id);
       const record = this.records.get(key);
@@ -989,6 +998,7 @@ export class DownloadManager {
         bytes += run.received;
         if (run.total > 0) part += Math.min(1, run.received / run.total);
       } else if (record?.state === 'failed') {
+        failed += 1;
         failure ??= record.failure ?? 'network';
       } else {
         queued += 1;
@@ -1013,6 +1023,7 @@ export class DownloadManager {
       progress: total ? (done + part) / total : 0,
       bytes,
       failure,
+      failed,
     };
   }
 }

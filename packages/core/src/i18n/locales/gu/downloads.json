@@ -58,6 +58,8 @@
     "keepOffline_other": "ઑફલાઇન, {{count}} ગીતો ડાઉનલોડ કરવાનાં બાકી",
     "keepPaused_one": "થોભાવેલું, {{count}} ગીત ડાઉનલોડ કરવાનું બાકી",
     "keepPaused_other": "થોભાવેલું, {{count}} ગીતો ડાઉનલોડ કરવાનાં બાકી",
+    "keepFull_one": "જગ્યા બાકી નથી, {{count}} ગીત ડાઉનલોડ કરવાનું બાકી",
+    "keepFull_other": "જગ્યા બાકી નથી, {{count}} ગીતો ડાઉનલોડ કરવાનાં બાકી",
     "keepFailed_one": "{{count}} ગીત ડાઉનલોડ ન થઈ શક્યું",
     "keepFailed_other": "{{count}} ગીતો ડાઉનલોડ ન થઈ શક્યાં",
     "keepOn": "{{name}} ડાઉનલોડ રાખવામાં આવે છે",

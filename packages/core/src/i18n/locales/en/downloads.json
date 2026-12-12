@@ -58,6 +58,8 @@
     "keepOffline_other": "Offline, {{count}} songs to download",
     "keepPaused_one": "Paused, {{count}} song to download",
     "keepPaused_other": "Paused, {{count}} songs to download",
+    "keepFull_one": "No room left, {{count}} song to download",
+    "keepFull_other": "No room left, {{count}} songs to download",
     "keepFailed_one": "{{count}} song could not download",
     "keepFailed_other": "{{count}} songs could not download",
     "keepOn": "Keeping {{name}} downloaded",

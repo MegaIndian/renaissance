@@ -8,7 +8,7 @@
  *
  * Loaded with the `downloads` strings by `downloads.ts`; nothing of it is in the shell.
  */
-import { isKeptSynced } from '@renaissance/core';
+import { ServerError, downloadAccount, isKeptSynced } from '@renaissance/core';
 import type { DownloadKind, Track } from '@renaissance/core';
 
 import { downloadsStore, isDownloadTab, removeDownload, syncDownload } from './downloads';
@@ -30,16 +30,27 @@ export type KeepSourceResult =
  */
 export type KeepSource = (id: string, librarySynced: boolean) => Promise<KeepSourceResult>;
 
+/**
+ * A playlist's songs from the server. One the finished library sync no longer lists is gone only
+ * when the server also answers 404 for its songs: the library's list alone can miss one made on
+ * this device during the sync. A playlist with no name keeps the name it was kept under.
+ */
 const playlistSource: KeepSource = async (id, librarySynced) => {
   const { session, adapter } = sessionStore.get();
   if (!session || !adapter) return null;
   const playlist = libraryStore.get().snapshot.playlists.find((p) => p.id === id);
-  if (!playlist) return librarySynced ? 'gone' : null;
-  const entries = await adapter.library(session).playlistTracks(id);
+  if (!playlist && !librarySynced) return null;
+  let entries;
+  try {
+    entries = await adapter.library(session).playlistTracks(id);
+  } catch (error) {
+    if (!playlist && error instanceof ServerError && error.status === 404) return 'gone';
+    throw error;
+  }
   return {
     tracks: entries.map(({ entryId: _entryId, ...track }) => track),
-    name: playlist.name,
-    imageId: playlist.imageId,
+    ...(playlist?.name ? { name: playlist.name } : {}),
+    ...(playlist ? { imageId: playlist.imageId } : {}),
   };
 };
 
@@ -74,15 +85,27 @@ export function syncKeptPlaylists(librarySynced: boolean): Promise<void> {
   return running;
 }
 
+/** The signed-in account, as downloads name it. */
+function account(): string | undefined {
+  const { session } = sessionStore.get();
+  return session ? downloadAccount(session.server.id, session.userId) : undefined;
+}
+
 async function run(librarySynced: boolean): Promise<void> {
-  const kept = downloadsStore.get().groups.filter((view) => isKeptSynced(view.group.kind));
+  // One account's run: a sign-in to another one meanwhile stops it, so one account's playlists are
+  // never read against another's library.
+  const mine = account();
+  if (!mine) return;
+  const kept = downloadsStore
+    .get()
+    .groups.filter((view) => view.group.account === mine && isKeptSynced(view.group.kind));
   for (const { group } of kept) {
-    if (!isDownloadTab() || isOffline()) return;
+    if (!isDownloadTab() || isOffline() || account() !== mine) return;
     const source = sources.get(group.kind);
     if (!source) continue;
     try {
       const result = await source(group.id, librarySynced);
-      if (result === null) continue;
+      if (result === null || account() !== mine) continue;
       if (result === 'gone') {
         await removeDownload(group.key);
         toast(i18n.t('downloads.keepGone', { name: group.name }), { durationMs: 10_000 });

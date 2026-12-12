@@ -96,6 +96,7 @@ describe('kept playlist status', () => {
     progress: 1 / 3,
     bytes: 10,
     failure: null,
+    failed: 0,
     ...patch,
   });
   const online = { offline: false, wifiAllowed: true };
@@ -120,7 +121,11 @@ describe('kept playlist status', () => {
       count: 2,
     });
     expect(keepStatus(view({ status: 'paused' }), online)).toEqual({ kind: 'paused', count: 2 });
-    expect(keepStatus(view({ status: 'failed' }), online)).toEqual({ kind: 'failed', count: 2 });
+    expect(keepStatus(view({ status: 'failed', failed: 1 }), online)).toEqual({
+      kind: 'failed',
+      count: 1,
+    });
+    expect(keepStatus(view({}), { ...online, full: true })).toEqual({ kind: 'full', count: 2 });
   });
 
   it('playlists follow the server; albums and songs do not', () => {

@@ -75,7 +75,7 @@ export function DownloadSettings() {
   const held = new Set(snapshot.groups.flatMap((view) => view.group.trackIds)).size;
   const caption = wifiOnlyCaption[wifi.from][wifi.network] ?? 'settings.wifiOnlyCannotTell';
   const kept = snapshot.groups.filter((view) => isKeptSynced(view.group.kind));
-  const network = { offline, wifiAllowed: wifi.allowed };
+  const network = { offline, wifiAllowed: wifi.allowed, full: snapshot.failure === 'quota' };
 
   const qualityOptions: { value: DownloadQualitySetting; label: string }[] = [
     { value: 'streaming', label: t('settings.downloadQualityStreaming') },

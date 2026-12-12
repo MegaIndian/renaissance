@@ -1037,6 +1037,50 @@ describe('keep-synced playlists (F37)', () => {
     expect(env.manifest.groups.get(key)?.name).toBe('Road trip');
   });
 
+  it('applies the diff to the group as it is after the rows are written', async () => {
+    const env = setup();
+    env.server.add('a');
+    env.server.add('b');
+    env.server.add('x');
+    const manifest = env.manifest;
+    const manager = env.make();
+    let once = true;
+    const putRecord = manifest.putRecord.bind(manifest);
+    // Another tab's add lands while sync writes the new song's row.
+    manifest.putRecord = async (record) => {
+      await putRecord(record);
+      if (once && record.trackId === 'b' && record.state === 'queued') {
+        once = false;
+        await manager.add(playlist, [track('x')]);
+      }
+    };
+    await manager.init();
+    await manager.add(playlist, [track('a')]);
+    await until(() => manager.snapshot.done.size === 1);
+    await manager.sync(key, [track('a'), track('b')]);
+    // The server's list wins, and x, which no group holds now, leaves nothing behind.
+    expect(env.manifest.groups.get(key)?.trackIds).toEqual(['a', 'b']);
+    await until(() => manager.snapshot.done.size === 2);
+    expect(env.manifest.records.has(downloadKey(SERVER, 'x'))).toBe(false);
+    expect(env.storage.files.has(downloadKey(SERVER, 'x'))).toBe(false);
+  });
+
+  it('a group removed while sync writes its rows leaves no rows behind', async () => {
+    const env = setup();
+    env.server.add('a');
+    const manifest = env.manifest;
+    const manager = env.make({ concurrency: 0 });
+    const putRecord = manifest.putRecord.bind(manifest);
+    manifest.putRecord = async (record) => {
+      await putRecord(record);
+      if (record.trackId === 'b') await manager.remove(key);
+    };
+    await manager.init();
+    await manager.add(playlist, [track('a')]);
+    expect(await manager.sync(key, [track('a'), track('b')])).toBeNull();
+    expect(env.manifest.records.size).toBe(0);
+  });
+
   it('a song added to a paused playlist waits with it', async () => {
     const env = setup();
     env.server.add('a');

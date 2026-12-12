@@ -7,11 +7,14 @@ import type { TFunction } from 'i18next';
 import { downloadsSupported } from '../lib/downloaded';
 import {
   download,
+  keyFor,
+  pauseDownload,
   removeDownload,
   resumeDownload,
   retryDownload,
   startDownloads,
   useDownloadGroup,
+  useDownloads,
   useWifiOnly,
 } from '../lib/downloads';
 import { useOffline } from '../lib/offline';
@@ -24,6 +27,7 @@ const statusKey: Record<Exclude<KeepStatus['kind'], 'synced'>, string> = {
   waitingForWifi: 'downloads.keepWaitingForWifi',
   offline: 'downloads.keepOffline',
   paused: 'downloads.keepPaused',
+  full: 'downloads.keepFull',
   failed: 'downloads.keepFailed',
 };
 
@@ -39,13 +43,15 @@ export function useKeepStatus(kind: DownloadKind, id: string): KeepStatus | null
   const view = useDownloadGroup(kind, id);
   const offline = useOffline();
   const wifi = useWifiOnly();
-  return view ? keepStatus(view, { offline, wifiAllowed: wifi.allowed }) : null;
+  const full = useDownloads().failure === 'quota';
+  return view ? keepStatus(view, { offline, wifiAllowed: wifi.allowed, full }) : null;
 }
 
 /**
  * Keep downloaded (F37), on a playlist's page: on, every song of the playlist downloads under the
  * download quality and Wi-Fi only, and the download follows the playlist on the server at each
- * library sync; off, the download is removed (songs another download holds stay), with an undo.
+ * library sync; off, the download is removed (songs another download holds stay). Either way an
+ * Undo turns it back.
  * Under it, the status: synced, how many songs are left, or why they wait. Nothing where the
  * browser cannot keep files.
  */
@@ -76,11 +82,19 @@ export function KeepDownloaded({
     void startDownloads()
       .then(() => download({ kind, id, name, imageId }, tracks))
       .then(
-        (ok) =>
-          toast(
-            t(ok ? 'downloads.keepOn' : 'downloads.keepOnFailed', { name }),
-            ok ? {} : { tone: 'danger' },
-          ),
+        (ok) => {
+          const created = keyFor(kind, id);
+          if (!ok || !created) {
+            toast(t('downloads.keepOnFailed', { name }), { tone: 'danger' });
+            return;
+          }
+          toast(t('downloads.keepOn', { name }), {
+            undo: () =>
+              void removeDownload(created).catch(() =>
+                toast(t('downloads.removeFailed', { name }), { tone: 'danger' }),
+              ),
+          });
+        },
         () => toast(t('downloads.keepOnFailed', { name }), { tone: 'danger' }),
       )
       .finally(() => setPending(null));
@@ -126,6 +140,15 @@ export function KeepDownloaded({
         {status && pending === null ? (
           <>
             <span role="status">{keepStatusText(status, t)}</span>
+            {key && status.kind === 'toDownload' ? (
+              <Button
+                tone="ghost"
+                className="min-h-0 px-2 py-0.5 text-caption"
+                onClick={() => void pauseDownload(key)}
+              >
+                {t('downloads.pause')}
+              </Button>
+            ) : null}
             {key && (status.kind === 'paused' || status.kind === 'failed') ? (
               <Button
                 tone="ghost"

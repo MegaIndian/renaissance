@@ -95,6 +95,7 @@ export type KeepStatus =
   | { kind: 'waitingForWifi'; count: number }
   | { kind: 'offline'; count: number }
   | { kind: 'paused'; count: number }
+  | { kind: 'full'; count: number }
   | { kind: 'failed'; count: number };
 
 export interface KeepNetwork {
@@ -102,17 +103,21 @@ export interface KeepNetwork {
   offline: boolean;
   /** Wi-Fi only (F35) lets downloads run on this network. */
   wifiAllowed: boolean;
+  /** The queue stopped because the device is full (`DownloadsSnapshot.failure`). */
+  full?: boolean;
 }
 
 /**
  * The status of a kept playlist's download: synced when every song is on the device; otherwise how
- * many songs are left, and why they wait when they do (offline, Wi-Fi only, paused, failed).
+ * many songs are left, and why they wait when they do (paused, no room left, failed, offline, Wi-Fi
+ * only). `failed` counts the songs that failed; the others count every song not on the device.
  */
 export function keepStatus(view: DownloadGroupView, network: KeepNetwork): KeepStatus {
   const count = Math.max(0, view.total - view.done);
   if (count === 0) return { kind: 'synced' };
   if (view.status === 'paused') return { kind: 'paused', count };
-  if (view.status === 'failed') return { kind: 'failed', count };
+  if (network.full) return { kind: 'full', count };
+  if (view.status === 'failed') return { kind: 'failed', count: view.failed };
   if (network.offline) return { kind: 'offline', count };
   if (!network.wifiAllowed) return { kind: 'waitingForWifi', count };
   return { kind: 'toDownload', count };

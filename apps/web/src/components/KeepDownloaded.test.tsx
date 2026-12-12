@@ -1,4 +1,4 @@
-import { downloadAccount, downloadKey } from '@renaissance/core';
+import { ServerError, downloadAccount, downloadKey } from '@renaissance/core';
 import type { PlaylistEntry, Session } from '@renaissance/core';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -47,11 +47,19 @@ afterEach(async () => {
 /** Signed in, with the server's playlist p1 ("Drive") listing `entries` (t3 to start). */
 function signIn() {
   const fake = signInFake();
-  const state = { entries: [{ ...tracks[2]!, entryId: 'e3' }] as PlaylistEntry[] };
+  const state = {
+    entries: [{ ...tracks[2]!, entryId: 'e3' }] as PlaylistEntry[],
+    deleted: false,
+  };
   const library = fake.adapter.library.bind(fake.adapter);
+  let calls = 0;
+  syncs = () => calls;
   vi.spyOn(fake.adapter, 'library').mockImplementation((session: Session) => ({
     ...library(session),
-    playlistTracks: () => Promise.resolve(state.entries),
+    playlistTracks: () =>
+      ++calls && state.deleted
+        ? Promise.reject(new ServerError(404, '/Playlists/p1/Items'))
+        : Promise.resolve(state.entries),
   }));
   return { ...fake, state };
 }
@@ -67,6 +75,9 @@ function librarySync({ gone = false } = {}) {
     }));
   });
 }
+
+/** How many times the server was asked for the playlist's songs. */
+let syncs = () => 0;
 
 const entry = (id: string) => ({ ...tracks.find((t) => t.id === id)!, entryId: `e-${id}` });
 
@@ -128,11 +139,16 @@ describe('Keep downloaded on a playlist (F37)', () => {
   });
 
   it('a playlist deleted on the server turns it off with a notice, and its songs go', async () => {
-    signIn();
+    const { state } = signIn();
     renderApp('/playlist/p1');
     const user = userEvent.setup();
     await user.click(await screen.findByRole('switch', { name: 'Keep downloaded' }));
     await screen.findByText('Synced');
+    // Missing from the library's list, but the server still has it (made during the sync): kept.
+    librarySync({ gone: true });
+    await waitFor(() => expect(syncs()).toBeGreaterThan(0));
+    expect(downloadsStore.get().groups).toHaveLength(1);
+    state.deleted = true;
     librarySync({ gone: true });
     expect(
       await screen.findByText('Drive was deleted on the server. Its downloads were removed.'),
@@ -151,6 +167,42 @@ describe('Keep downloaded on a playlist (F37)', () => {
     expect(opfs.root.downloads().size).toBe(0);
     act(() => updateSettings({ network: 'wifi' }));
     expect(await screen.findByText('Synced')).toBeInTheDocument();
+  });
+
+  it('a sign-out during a library sync is no finished sync: nothing is removed', async () => {
+    const { state } = signIn();
+    renderApp('/playlist/p1');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('switch', { name: 'Keep downloaded' }));
+    await screen.findByText('Synced');
+    state.deleted = true;
+    act(() => {
+      libraryStore.set((s) => ({ ...s, sync: { ...s.sync, status: 'syncing' } }));
+      // What stopLibrary leaves.
+      libraryStore.set((s) => ({
+        ...s,
+        snapshot: { ...s.snapshot, playlists: [], syncedAt: null },
+        ready: false,
+        sync: { ...s.sync, status: 'idle', mode: null },
+      }));
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(downloadsStore.get().groups).toHaveLength(1);
+    expect(opfs.root.downloads().size).toBe(1);
+  });
+
+  it('Undo of turning it on removes the download; Pause shows while songs are left', async () => {
+    signIn();
+    server.hold();
+    renderApp('/playlist/p1');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('switch', { name: 'Keep downloaded' }));
+    await user.click(await screen.findByRole('button', { name: 'Pause' }));
+    expect(await screen.findByText('Paused, 1 song to download')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    server.release();
+    await waitFor(() => expect(downloadsStore.get().groups).toEqual([]));
+    expect(screen.getByRole('switch', { name: 'Keep downloaded' })).not.toBeChecked();
   });
 
   it('off removes the download, and Undo keeps it again', async () => {
