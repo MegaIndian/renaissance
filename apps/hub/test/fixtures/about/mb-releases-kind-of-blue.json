@@ -1,0 +1,420 @@
+{
+  "releases": [
+    {
+      "packaging-id": null,
+      "release-events": [
+        {
+          "date": "1960",
+          "area": {
+            "sort-name": "United Kingdom",
+            "disambiguation": "",
+            "iso-3166-1-codes": ["GB"],
+            "name": "United Kingdom",
+            "type": null,
+            "type-id": null,
+            "id": "8a754a16-0027-3a29-b6d7-2b40ea0481ed"
+          }
+        }
+      ],
+      "status": "Official",
+      "text-representation": {
+        "script": "Latn",
+        "language": "eng"
+      },
+      "quality": "normal",
+      "country": "GB",
+      "asin": null,
+      "cover-art-archive": {
+        "darkened": false,
+        "back": true,
+        "artwork": true,
+        "count": 4,
+        "front": true
+      },
+      "disambiguation": "mono",
+      "label-info": [
+        {
+          "catalog-number": "682 059 TL",
+          "label": {
+            "sort-name": "Fontana",
+            "label-code": 211,
+            "disambiguation": "",
+            "name": "Fontana",
+            "id": "c69058f5-0089-464b-b574-dd44b0f7f610",
+            "type-id": "7aaa37fe-2def-3476-b359-80245850062d",
+            "type": "Original Production"
+          }
+        },
+        {
+          "catalog-number": "TFL 5072",
+          "label": {
+            "name": "Fontana",
+            "type-id": "7aaa37fe-2def-3476-b359-80245850062d",
+            "id": "c69058f5-0089-464b-b574-dd44b0f7f610",
+            "type": "Original Production",
+            "sort-name": "Fontana",
+            "label-code": 211,
+            "disambiguation": ""
+          }
+        }
+      ],
+      "barcode": null,
+      "media": [
+        {
+          "position": 1,
+          "track-count": 5,
+          "format-id": "3e9080b0-5e6c-34ab-bd15-f526b6306a64",
+          "id": "aec21e24-0cfa-3c31-948a-6ba8db22fcbf",
+          "title": "",
+          "format": "12\" Vinyl"
+        }
+      ],
+      "packaging": null,
+      "title": "Kind of Blue",
+      "id": "19f628e9-91a7-4037-b7ef-2889aabe9d02",
+      "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+      "date": "1960"
+    },
+    {
+      "status": "Official",
+      "text-representation": {
+        "script": "Latn",
+        "language": "eng"
+      },
+      "quality": "normal",
+      "country": "JP",
+      "release-events": [
+        {
+          "area": {
+            "type": null,
+            "id": "2db42837-c832-3c27-b4a3-08198f75693c",
+            "type-id": null,
+            "name": "Japan",
+            "disambiguation": "",
+            "iso-3166-1-codes": ["JP"],
+            "sort-name": "Japan"
+          },
+          "date": "1960"
+        }
+      ],
+      "packaging-id": null,
+      "asin": null,
+      "cover-art-archive": {
+        "darkened": false,
+        "back": true,
+        "artwork": true,
+        "count": 4,
+        "front": true
+      },
+      "packaging": null,
+      "media": [
+        {
+          "track-count": 5,
+          "position": 1,
+          "format-id": "3e9080b0-5e6c-34ab-bd15-f526b6306a64",
+          "id": "3d6b35c0-b3e7-3861-b180-a424db06ae16",
+          "title": "",
+          "format": "12\" Vinyl"
+        }
+      ],
+      "title": "Kind of Blue",
+      "label-info": [
+        {
+          "label": {
+            "disambiguation": "Japanese “magic notes” imprint operated by Nippon Columbia; active 1931–2002 and 2010–present",
+            "label-code": null,
+            "sort-name": "Columbia",
+            "type": "Imprint",
+            "type-id": "b6285b2a-3514-3d43-80df-fcf528824ded",
+            "id": "47692917-5bad-4c56-a352-9d7ab7648ede",
+            "name": "Columbia"
+          },
+          "catalog-number": "YS-127"
+        }
+      ],
+      "barcode": null,
+      "disambiguation": "stereo",
+      "date": "1960",
+      "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+      "id": "42231daa-6ade-49fc-8ab8-c0b19ca6b237"
+    },
+    {
+      "cover-art-archive": {
+        "front": true,
+        "count": 10,
+        "artwork": true,
+        "back": true,
+        "darkened": false
+      },
+      "asin": null,
+      "text-representation": {
+        "script": "Latn",
+        "language": "eng"
+      },
+      "country": "US",
+      "quality": "normal",
+      "status": "Official",
+      "packaging-id": null,
+      "release-events": [
+        {
+          "date": "1959",
+          "area": {
+            "disambiguation": "",
+            "iso-3166-1-codes": ["US"],
+            "sort-name": "United States",
+            "type": null,
+            "type-id": null,
+            "id": "489ce91b-6658-3307-9877-795b68554c98",
+            "name": "United States"
+          }
+        }
+      ],
+      "id": "49234de2-790c-46e5-b780-3cd6be79a2db",
+      "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+      "date": "1959",
+      "title": "Kind of Blue",
+      "media": [
+        {
+          "format-id": "58016447-3617-3da2-b1d0-7646c2a7797e",
+          "id": "0d27953f-247a-3c4a-a219-f2e1488c6fea",
+          "position": 1,
+          "track-count": 3,
+          "format": "Reel-to-reel",
+          "title": ""
+        }
+      ],
+      "packaging": null,
+      "barcode": null,
+      "label-info": [
+        {
+          "label": {
+            "disambiguation": "owned by Sony Music Entertainment, worldwide except JP; formerly owned by CBS between 1938–1990 within US/CA/MX",
+            "label-code": 162,
+            "sort-name": "Columbia",
+            "type": "Imprint",
+            "id": "011d1192-6f65-45bd-85c4-0400dd45693e",
+            "type-id": "b6285b2a-3514-3d43-80df-fcf528824ded",
+            "name": "Columbia"
+          },
+          "catalog-number": "GCB 60"
+        }
+      ],
+      "disambiguation": ""
+    },
+    {
+      "packaging": null,
+      "media": [
+        {
+          "format": "12\" Vinyl",
+          "title": "",
+          "format-id": "3e9080b0-5e6c-34ab-bd15-f526b6306a64",
+          "id": "e8dcd5fa-6fed-39a4-a93a-1bf5856e66b9",
+          "position": 1,
+          "track-count": 5
+        }
+      ],
+      "title": "Kind of Blue",
+      "disambiguation": "mono",
+      "label-info": [
+        {
+          "catalog-number": "CL 1355",
+          "label": {
+            "type-id": "b6285b2a-3514-3d43-80df-fcf528824ded",
+            "id": "011d1192-6f65-45bd-85c4-0400dd45693e",
+            "type": "Imprint",
+            "name": "Columbia",
+            "disambiguation": "owned by Sony Music Entertainment, worldwide except JP; formerly owned by CBS between 1938–1990 within US/CA/MX",
+            "sort-name": "Columbia",
+            "label-code": 162
+          }
+        }
+      ],
+      "barcode": null,
+      "date": "1959-08-17",
+      "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+      "id": "79ed3ff2-1b33-3245-8755-947554bc8b3d",
+      "status": "Official",
+      "quality": "normal",
+      "text-representation": {
+        "script": "Latn",
+        "language": "eng"
+      },
+      "country": "US",
+      "release-events": [
+        {
+          "area": {
+            "sort-name": "United States",
+            "iso-3166-1-codes": ["US"],
+            "disambiguation": "",
+            "name": "United States",
+            "id": "489ce91b-6658-3307-9877-795b68554c98",
+            "type-id": null,
+            "type": null
+          },
+          "date": "1959-08-17"
+        }
+      ],
+      "packaging-id": null,
+      "asin": null,
+      "cover-art-archive": {
+        "back": true,
+        "darkened": false,
+        "artwork": true,
+        "front": true,
+        "count": 4
+      }
+    },
+    {
+      "asin": null,
+      "cover-art-archive": {
+        "darkened": false,
+        "back": true,
+        "front": true,
+        "count": 6,
+        "artwork": true
+      },
+      "packaging-id": null,
+      "release-events": [
+        {
+          "date": "1959-08-17",
+          "area": {
+            "type": null,
+            "type-id": null,
+            "id": "489ce91b-6658-3307-9877-795b68554c98",
+            "name": "United States",
+            "disambiguation": "",
+            "iso-3166-1-codes": ["US"],
+            "sort-name": "United States"
+          }
+        }
+      ],
+      "status": "Official",
+      "text-representation": {
+        "language": "eng",
+        "script": "Latn"
+      },
+      "country": "US",
+      "quality": "normal",
+      "id": "bee5e0cd-1767-4a8e-9578-6455e87ba60b",
+      "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+      "date": "1959-08-17",
+      "label-info": [
+        {
+          "catalog-number": "CS 8163",
+          "label": {
+            "disambiguation": "owned by Sony Music Entertainment, worldwide except JP; formerly owned by CBS between 1938–1990 within US/CA/MX",
+            "label-code": 162,
+            "sort-name": "Columbia",
+            "type": "Imprint",
+            "id": "011d1192-6f65-45bd-85c4-0400dd45693e",
+            "type-id": "b6285b2a-3514-3d43-80df-fcf528824ded",
+            "name": "Columbia"
+          }
+        }
+      ],
+      "barcode": "",
+      "disambiguation": "stereo",
+      "media": [
+        {
+          "position": 1,
+          "track-count": 5,
+          "id": "39677cb2-67e8-3344-acdf-6cc91f71b4bd",
+          "format-id": "3e9080b0-5e6c-34ab-bd15-f526b6306a64",
+          "title": "",
+          "format": "12\" Vinyl"
+        }
+      ],
+      "packaging": null,
+      "title": "Kind of Blue"
+    },
+    {
+      "id": "e25dbbbc-7c21-4cf8-9dc7-fdf401b8403c",
+      "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+      "date": "1959",
+      "disambiguation": "mono",
+      "label-info": [
+        {
+          "label": {
+            "name": "Coronet Records",
+            "id": "284c32e1-8ae4-4814-b45c-440aea64918d",
+            "type-id": null,
+            "type": null,
+            "sort-name": "Coronet Records",
+            "label-code": null,
+            "disambiguation": "Australian Columbia/CBS releases after 1956 (octagonal label)"
+          },
+          "catalog-number": "KLP - 893"
+        },
+        {
+          "label": {
+            "name": "Coronet Records",
+            "type-id": null,
+            "id": "284c32e1-8ae4-4814-b45c-440aea64918d",
+            "type": null,
+            "sort-name": "Coronet Records",
+            "label-code": null,
+            "disambiguation": "Australian Columbia/CBS releases after 1956 (octagonal label)"
+          },
+          "catalog-number": "KLP-893"
+        },
+        {
+          "catalog-number": "KLP893",
+          "label": {
+            "disambiguation": "Australian Columbia/CBS releases after 1956 (octagonal label)",
+            "sort-name": "Coronet Records",
+            "label-code": null,
+            "type-id": null,
+            "id": "284c32e1-8ae4-4814-b45c-440aea64918d",
+            "type": null,
+            "name": "Coronet Records"
+          }
+        }
+      ],
+      "barcode": null,
+      "title": "Kind of Blue",
+      "media": [
+        {
+          "title": "",
+          "format": "12\" Vinyl",
+          "track-count": 5,
+          "position": 1,
+          "format-id": "3e9080b0-5e6c-34ab-bd15-f526b6306a64",
+          "id": "fc777af4-c49d-33e7-9ce7-25b09c9208f2"
+        }
+      ],
+      "packaging": null,
+      "cover-art-archive": {
+        "back": true,
+        "darkened": false,
+        "count": 3,
+        "front": true,
+        "artwork": true
+      },
+      "asin": null,
+      "packaging-id": null,
+      "release-events": [
+        {
+          "date": "1959",
+          "area": {
+            "name": "Australia",
+            "type-id": null,
+            "id": "106e0bec-b638-3b37-b731-f53d507dc00e",
+            "type": null,
+            "sort-name": "Australia",
+            "iso-3166-1-codes": ["AU"],
+            "disambiguation": ""
+          }
+        }
+      ],
+      "text-representation": {
+        "language": "eng",
+        "script": "Latn"
+      },
+      "country": "AU",
+      "quality": "normal",
+      "status": "Official"
+    }
+  ],
+  "release-offset": 0,
+  "release-count": 128
+}

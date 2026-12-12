@@ -131,6 +131,7 @@ const app = await buildApp({
     RENAISSANCE_HUB_RATE_LIMIT: '0',
     RENAISSANCE_ASK_RATE_LIMIT: '0',
     RENAISSANCE_ASK_RECORDED: fileURLToPath(new URL('../fixtures/ask', import.meta.url)),
+    RENAISSANCE_ABOUT_RECORDED: fileURLToPath(new URL('../fixtures/about', import.meta.url)),
     JELLYFIN_URL: 'http://jellyfin.e2e',
     LIDARR_ROOT_FOLDER: '/files/media/music',
   }),

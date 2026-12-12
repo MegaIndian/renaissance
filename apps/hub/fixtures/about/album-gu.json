@@ -1,0 +1,17 @@
+{
+  "subject": "album:*",
+  "language": "gu",
+  "note": "Any album in Gujarati, from the same fields as album-en.json.",
+  "response": {
+    "sentences": [
+      { "text": "{{facts.title}} એ {{facts.artist}} નું આલ્બમ છે.", "sources": ["musicbrainz"] },
+      {
+        "text": "MusicBrainz મુજબ તે પહેલી વાર {{facts.year}} માં બહાર પડ્યું.",
+        "sources": ["musicbrainz"]
+      },
+      { "text": "{{wikipedia.first}}", "sources": ["wikipedia"] },
+      { "text": "તેની શૈલીઓ: {{facts.genres}}.", "sources": ["musicbrainz"] }
+    ],
+    "usage": { "input_tokens": 1900, "output_tokens": 300, "cache_read_input_tokens": 600 }
+  }
+}

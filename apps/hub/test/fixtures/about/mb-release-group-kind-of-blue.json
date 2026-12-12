@@ -1,0 +1,875 @@
+{
+  "secondary-type-ids": [],
+  "relations": [
+    {
+      "ended": false,
+      "end": null,
+      "attribute-values": {},
+      "attribute-ids": {},
+      "attributes": [],
+      "type": "allmusic",
+      "url": {
+        "id": "4732f990-a4b1-4a57-9921-2b9a19cc6e24",
+        "resource": "https://www.allmusic.com/album/mw0000191710"
+      },
+      "type-id": "a50a1d20-2b20-4d2c-9a29-eb771dd78386",
+      "begin": null,
+      "target-type": "url",
+      "target-credit": "",
+      "source-credit": "",
+      "direction": "forward"
+    },
+    {
+      "source-credit": "",
+      "target-credit": "",
+      "direction": "forward",
+      "begin": null,
+      "target-type": "url",
+      "attributes": [],
+      "type": "discogs",
+      "type-id": "99e550f3-5ab4-3110-b5b9-fe01d970b126",
+      "url": {
+        "resource": "https://www.discogs.com/master/5460",
+        "id": "165ef566-6716-4a9c-8189-c186ffe66163"
+      },
+      "attribute-values": {},
+      "attribute-ids": {},
+      "ended": false,
+      "end": null
+    },
+    {
+      "direction": "forward",
+      "source-credit": "",
+      "target-credit": "",
+      "target-type": "url",
+      "begin": null,
+      "url": {
+        "resource": "https://rateyourmusic.com/release/album/miles_davis/kind_of_blue/",
+        "id": "1247bb4f-8171-49a3-8864-9874629fab04"
+      },
+      "type-id": "38320e40-9f4a-3ae7-8cb2-3f3c9c5d856d",
+      "type": "other databases",
+      "attributes": [],
+      "attribute-ids": {},
+      "attribute-values": {},
+      "end": null,
+      "ended": false
+    },
+    {
+      "attribute-ids": {},
+      "attribute-values": {},
+      "end": null,
+      "ended": false,
+      "target-type": "url",
+      "begin": null,
+      "type-id": "38320e40-9f4a-3ae7-8cb2-3f3c9c5d856d",
+      "url": {
+        "id": "a01ff8c4-3950-4419-a819-0a38206a49dd",
+        "resource": "https://www.musik-sammler.de/album/50738/"
+      },
+      "attributes": [],
+      "type": "other databases",
+      "direction": "forward",
+      "source-credit": "",
+      "target-credit": ""
+    },
+    {
+      "target-credit": "",
+      "source-credit": "",
+      "direction": "forward",
+      "ended": false,
+      "end": null,
+      "attribute-values": {},
+      "attribute-ids": {},
+      "type": "other databases",
+      "attributes": [],
+      "type-id": "38320e40-9f4a-3ae7-8cb2-3f3c9c5d856d",
+      "url": {
+        "id": "d712f19c-f6dc-47eb-9088-989154699354",
+        "resource": "https://www.whosampled.com/album/Miles-Davis/Kind-Of-Blue/"
+      },
+      "begin": null,
+      "target-type": "url"
+    },
+    {
+      "attributes": [],
+      "type": "review",
+      "url": {
+        "id": "0fafbd43-cdb8-4dc4-b939-f1745446837d",
+        "resource": "https://www.bbc.co.uk/music/reviews/fr25"
+      },
+      "type-id": "c3ac9c3b-f546-4d15-873f-b294d2c1b708",
+      "begin": null,
+      "target-type": "url",
+      "ended": false,
+      "end": null,
+      "attribute-values": {},
+      "attribute-ids": {},
+      "source-credit": "",
+      "target-credit": "",
+      "direction": "forward"
+    },
+    {
+      "begin": null,
+      "target-type": "url",
+      "type": "wikidata",
+      "attributes": [],
+      "type-id": "b988d08c-5d86-4a57-9557-c83b399e3580",
+      "url": {
+        "resource": "https://www.wikidata.org/wiki/Q283221",
+        "id": "23e7091d-f41e-4e65-8935-491df3ac9825"
+      },
+      "attribute-values": {},
+      "attribute-ids": {},
+      "ended": false,
+      "end": null,
+      "direction": "forward",
+      "source-credit": "",
+      "target-credit": ""
+    }
+  ],
+  "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+  "artist-credit": [
+    {
+      "artist": {
+        "type": "Person",
+        "id": "561d854a-6a28-4aa7-8c99-323e6ce46c2a",
+        "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+        "name": "Miles Davis",
+        "disambiguation": "jazz trumpeter, bandleader, songwriter",
+        "country": "US",
+        "genres": [
+          {
+            "name": "bebop",
+            "disambiguation": "",
+            "count": 3,
+            "id": "ac30756b-55a7-4dc3-8908-8f94c93318d0"
+          },
+          {
+            "name": "blues",
+            "id": "fe12b346-a10e-450f-bf81-fa20894b5ea2",
+            "count": 1,
+            "disambiguation": ""
+          },
+          {
+            "name": "classical",
+            "disambiguation": "",
+            "id": "6ed4e4d1-9a97-4e2c-b8df-083754f154f4",
+            "count": 1
+          },
+          {
+            "id": "5fc86669-d9ba-4716-8090-eff39081090e",
+            "count": 10,
+            "disambiguation": "",
+            "name": "cool jazz"
+          },
+          {
+            "name": "funk",
+            "id": "fe4ba6a1-9873-4fd0-a12b-a70c81818514",
+            "count": 1,
+            "disambiguation": ""
+          },
+          {
+            "name": "hard bop",
+            "disambiguation": "",
+            "id": "8c083468-2dce-4a31-ae77-433af3deafd3",
+            "count": 7
+          },
+          {
+            "id": "a715278f-1580-409f-8078-4ffbc800e08b",
+            "count": 28,
+            "disambiguation": "",
+            "name": "jazz"
+          },
+          {
+            "name": "jazz fusion",
+            "disambiguation": "",
+            "count": 14,
+            "id": "2377ff19-83e7-4873-b425-dce6d1ad4ef4"
+          },
+          {
+            "name": "jazz-funk",
+            "count": 1,
+            "id": "f3c43ae8-839a-4523-b295-cfa4eba6c911",
+            "disambiguation": ""
+          },
+          {
+            "disambiguation": "",
+            "count": 11,
+            "id": "ff60b411-27db-4bd3-a444-3afe92cbfa7e",
+            "name": "modal jazz"
+          },
+          {
+            "count": 4,
+            "id": "94ce0ba0-9043-4b5b-87d6-3c1a8458f75d",
+            "disambiguation": "",
+            "name": "post-bop"
+          },
+          {
+            "disambiguation": "",
+            "id": "0e3fc579-2d24-4f20-9dae-736e1ec78798",
+            "count": 1,
+            "name": "rock"
+          }
+        ],
+        "tags": [
+          {
+            "name": "bebop",
+            "count": 3
+          },
+          {
+            "count": 1,
+            "name": "blues"
+          },
+          {
+            "name": "classical",
+            "count": 1
+          },
+          {
+            "count": 10,
+            "name": "cool jazz"
+          },
+          {
+            "count": 1,
+            "name": "funk"
+          },
+          {
+            "name": "hard bop",
+            "count": 7
+          },
+          {
+            "count": 28,
+            "name": "jazz"
+          },
+          {
+            "name": "jazz fusion",
+            "count": 14
+          },
+          {
+            "count": 1,
+            "name": "jazz-funk"
+          },
+          {
+            "count": 11,
+            "name": "modal jazz"
+          },
+          {
+            "name": "post-bop",
+            "count": 4
+          },
+          {
+            "count": 1,
+            "name": "rock"
+          }
+        ],
+        "sort-name": "Davis, Miles"
+      },
+      "joinphrase": "",
+      "name": "Miles Davis"
+    }
+  ],
+  "secondary-types": [],
+  "first-release-date": "1959-08-17",
+  "id": "8e8a594f-2175-38c7-a871-abb68ec363e7",
+  "tags": [
+    {
+      "count": 7,
+      "name": "cool jazz"
+    },
+    {
+      "name": "discogs/the most popular album released every year from 1950 to 2020",
+      "count": 1
+    },
+    {
+      "name": "hard bop",
+      "count": 3
+    },
+    {
+      "count": 29,
+      "name": "jazz"
+    },
+    {
+      "name": "jazz instrument",
+      "count": 2
+    },
+    {
+      "name": "modal",
+      "count": 2
+    }
+  ],
+  "primary-type": "Album",
+  "genres": [
+    {
+      "disambiguation": "",
+      "id": "5fc86669-d9ba-4716-8090-eff39081090e",
+      "count": 7,
+      "name": "cool jazz"
+    },
+    {
+      "name": "hard bop",
+      "disambiguation": "",
+      "id": "8c083468-2dce-4a31-ae77-433af3deafd3",
+      "count": 3
+    },
+    {
+      "disambiguation": "",
+      "id": "a715278f-1580-409f-8078-4ffbc800e08b",
+      "count": 29,
+      "name": "jazz"
+    },
+    {
+      "disambiguation": "",
+      "count": 4,
+      "id": "ff60b411-27db-4bd3-a444-3afe92cbfa7e",
+      "name": "modal jazz"
+    },
+    {
+      "name": "post-bop",
+      "id": "94ce0ba0-9043-4b5b-87d6-3c1a8458f75d",
+      "count": 2,
+      "disambiguation": ""
+    }
+  ],
+  "title": "Kind of Blue",
+  "releases": [
+    {
+      "artist-credit": [
+        {
+          "joinphrase": "",
+          "name": "Miles Davis",
+          "artist": {
+            "name": "Miles Davis",
+            "id": "561d854a-6a28-4aa7-8c99-323e6ce46c2a",
+            "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+            "type": "Person",
+            "sort-name": "Davis, Miles",
+            "tags": [
+              {
+                "name": "bebop",
+                "count": 3
+              },
+              {
+                "name": "blues",
+                "count": 1
+              },
+              {
+                "name": "classical",
+                "count": 1
+              },
+              {
+                "name": "cool jazz",
+                "count": 10
+              },
+              {
+                "count": 1,
+                "name": "funk"
+              },
+              {
+                "count": 7,
+                "name": "hard bop"
+              },
+              {
+                "count": 28,
+                "name": "jazz"
+              },
+              {
+                "count": 14,
+                "name": "jazz fusion"
+              },
+              {
+                "count": 1,
+                "name": "jazz-funk"
+              },
+              {
+                "count": 11,
+                "name": "modal jazz"
+              },
+              {
+                "count": 4,
+                "name": "post-bop"
+              },
+              {
+                "name": "rock",
+                "count": 1
+              }
+            ],
+            "country": "US",
+            "genres": [
+              {
+                "name": "bebop",
+                "id": "ac30756b-55a7-4dc3-8908-8f94c93318d0",
+                "count": 3,
+                "disambiguation": ""
+              },
+              {
+                "name": "blues",
+                "disambiguation": "",
+                "id": "fe12b346-a10e-450f-bf81-fa20894b5ea2",
+                "count": 1
+              },
+              {
+                "name": "classical",
+                "disambiguation": "",
+                "count": 1,
+                "id": "6ed4e4d1-9a97-4e2c-b8df-083754f154f4"
+              },
+              {
+                "name": "cool jazz",
+                "disambiguation": "",
+                "id": "5fc86669-d9ba-4716-8090-eff39081090e",
+                "count": 10
+              },
+              {
+                "name": "funk",
+                "disambiguation": "",
+                "count": 1,
+                "id": "fe4ba6a1-9873-4fd0-a12b-a70c81818514"
+              },
+              {
+                "count": 7,
+                "id": "8c083468-2dce-4a31-ae77-433af3deafd3",
+                "disambiguation": "",
+                "name": "hard bop"
+              },
+              {
+                "id": "a715278f-1580-409f-8078-4ffbc800e08b",
+                "count": 28,
+                "disambiguation": "",
+                "name": "jazz"
+              },
+              {
+                "count": 14,
+                "id": "2377ff19-83e7-4873-b425-dce6d1ad4ef4",
+                "disambiguation": "",
+                "name": "jazz fusion"
+              },
+              {
+                "id": "f3c43ae8-839a-4523-b295-cfa4eba6c911",
+                "count": 1,
+                "disambiguation": "",
+                "name": "jazz-funk"
+              },
+              {
+                "name": "modal jazz",
+                "id": "ff60b411-27db-4bd3-a444-3afe92cbfa7e",
+                "count": 11,
+                "disambiguation": ""
+              },
+              {
+                "count": 4,
+                "id": "94ce0ba0-9043-4b5b-87d6-3c1a8458f75d",
+                "disambiguation": "",
+                "name": "post-bop"
+              },
+              {
+                "name": "rock",
+                "count": 1,
+                "id": "0e3fc579-2d24-4f20-9dae-736e1ec78798",
+                "disambiguation": ""
+              }
+            ],
+            "disambiguation": "jazz trumpeter, bandleader, songwriter"
+          }
+        }
+      ],
+      "status": "Official",
+      "text-representation": {
+        "script": "Latn",
+        "language": "eng"
+      },
+      "quality": "normal",
+      "country": "US",
+      "packaging-id": null,
+      "release-events": [
+        {
+          "date": "1959-08-17",
+          "area": {
+            "sort-name": "United States",
+            "iso-3166-1-codes": ["US"],
+            "disambiguation": "",
+            "name": "United States",
+            "id": "489ce91b-6658-3307-9877-795b68554c98",
+            "type-id": null,
+            "type": null
+          }
+        }
+      ],
+      "id": "bee5e0cd-1767-4a8e-9578-6455e87ba60b",
+      "date": "1959-08-17",
+      "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+      "packaging": null,
+      "tags": [
+        {
+          "name": "jazz",
+          "count": 2
+        },
+        {
+          "count": 1,
+          "name": "modal jazz"
+        }
+      ],
+      "title": "Kind of Blue",
+      "genres": [
+        {
+          "name": "jazz",
+          "count": 2,
+          "id": "a715278f-1580-409f-8078-4ffbc800e08b",
+          "disambiguation": ""
+        },
+        {
+          "id": "ff60b411-27db-4bd3-a444-3afe92cbfa7e",
+          "count": 1,
+          "disambiguation": "",
+          "name": "modal jazz"
+        }
+      ],
+      "disambiguation": "stereo",
+      "barcode": ""
+    },
+    {
+      "date": "1959-08-17",
+      "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+      "id": "79ed3ff2-1b33-3245-8755-947554bc8b3d",
+      "tags": [],
+      "packaging": null,
+      "title": "Kind of Blue",
+      "genres": [],
+      "disambiguation": "mono",
+      "barcode": null,
+      "artist-credit": [
+        {
+          "joinphrase": "",
+          "name": "Miles Davis",
+          "artist": {
+            "name": "Miles Davis",
+            "id": "561d854a-6a28-4aa7-8c99-323e6ce46c2a",
+            "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+            "type": "Person",
+            "sort-name": "Davis, Miles",
+            "tags": [
+              {
+                "name": "bebop",
+                "count": 3
+              },
+              {
+                "count": 1,
+                "name": "blues"
+              },
+              {
+                "count": 1,
+                "name": "classical"
+              },
+              {
+                "count": 10,
+                "name": "cool jazz"
+              },
+              {
+                "count": 1,
+                "name": "funk"
+              },
+              {
+                "name": "hard bop",
+                "count": 7
+              },
+              {
+                "count": 28,
+                "name": "jazz"
+              },
+              {
+                "name": "jazz fusion",
+                "count": 14
+              },
+              {
+                "name": "jazz-funk",
+                "count": 1
+              },
+              {
+                "count": 11,
+                "name": "modal jazz"
+              },
+              {
+                "name": "post-bop",
+                "count": 4
+              },
+              {
+                "name": "rock",
+                "count": 1
+              }
+            ],
+            "genres": [
+              {
+                "name": "bebop",
+                "id": "ac30756b-55a7-4dc3-8908-8f94c93318d0",
+                "count": 3,
+                "disambiguation": ""
+              },
+              {
+                "name": "blues",
+                "disambiguation": "",
+                "id": "fe12b346-a10e-450f-bf81-fa20894b5ea2",
+                "count": 1
+              },
+              {
+                "name": "classical",
+                "disambiguation": "",
+                "count": 1,
+                "id": "6ed4e4d1-9a97-4e2c-b8df-083754f154f4"
+              },
+              {
+                "disambiguation": "",
+                "id": "5fc86669-d9ba-4716-8090-eff39081090e",
+                "count": 10,
+                "name": "cool jazz"
+              },
+              {
+                "name": "funk",
+                "disambiguation": "",
+                "count": 1,
+                "id": "fe4ba6a1-9873-4fd0-a12b-a70c81818514"
+              },
+              {
+                "name": "hard bop",
+                "count": 7,
+                "id": "8c083468-2dce-4a31-ae77-433af3deafd3",
+                "disambiguation": ""
+              },
+              {
+                "name": "jazz",
+                "disambiguation": "",
+                "count": 28,
+                "id": "a715278f-1580-409f-8078-4ffbc800e08b"
+              },
+              {
+                "name": "jazz fusion",
+                "disambiguation": "",
+                "id": "2377ff19-83e7-4873-b425-dce6d1ad4ef4",
+                "count": 14
+              },
+              {
+                "name": "jazz-funk",
+                "count": 1,
+                "id": "f3c43ae8-839a-4523-b295-cfa4eba6c911",
+                "disambiguation": ""
+              },
+              {
+                "count": 11,
+                "id": "ff60b411-27db-4bd3-a444-3afe92cbfa7e",
+                "disambiguation": "",
+                "name": "modal jazz"
+              },
+              {
+                "name": "post-bop",
+                "count": 4,
+                "id": "94ce0ba0-9043-4b5b-87d6-3c1a8458f75d",
+                "disambiguation": ""
+              },
+              {
+                "disambiguation": "",
+                "id": "0e3fc579-2d24-4f20-9dae-736e1ec78798",
+                "count": 1,
+                "name": "rock"
+              }
+            ],
+            "country": "US",
+            "disambiguation": "jazz trumpeter, bandleader, songwriter"
+          }
+        }
+      ],
+      "status": "Official",
+      "text-representation": {
+        "script": "Latn",
+        "language": "eng"
+      },
+      "quality": "normal",
+      "country": "US",
+      "release-events": [
+        {
+          "area": {
+            "sort-name": "United States",
+            "iso-3166-1-codes": ["US"],
+            "disambiguation": "",
+            "name": "United States",
+            "type-id": null,
+            "id": "489ce91b-6658-3307-9877-795b68554c98",
+            "type": null
+          },
+          "date": "1959-08-17"
+        }
+      ],
+      "packaging-id": null
+    },
+    {
+      "packaging-id": null,
+      "release-events": [
+        {
+          "area": {
+            "type": null,
+            "id": "106e0bec-b638-3b37-b731-f53d507dc00e",
+            "type-id": null,
+            "name": "Australia",
+            "disambiguation": "",
+            "iso-3166-1-codes": ["AU"],
+            "sort-name": "Australia"
+          },
+          "date": "1959"
+        }
+      ],
+      "text-representation": {
+        "script": "Latn",
+        "language": "eng"
+      },
+      "country": "AU",
+      "quality": "normal",
+      "status": "Official",
+      "artist-credit": [
+        {
+          "artist": {
+            "type": "Person",
+            "id": "561d854a-6a28-4aa7-8c99-323e6ce46c2a",
+            "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+            "name": "Miles Davis",
+            "disambiguation": "jazz trumpeter, bandleader, songwriter",
+            "country": "US",
+            "genres": [
+              {
+                "id": "ac30756b-55a7-4dc3-8908-8f94c93318d0",
+                "count": 3,
+                "disambiguation": "",
+                "name": "bebop"
+              },
+              {
+                "name": "blues",
+                "disambiguation": "",
+                "id": "fe12b346-a10e-450f-bf81-fa20894b5ea2",
+                "count": 1
+              },
+              {
+                "name": "classical",
+                "count": 1,
+                "id": "6ed4e4d1-9a97-4e2c-b8df-083754f154f4",
+                "disambiguation": ""
+              },
+              {
+                "id": "5fc86669-d9ba-4716-8090-eff39081090e",
+                "count": 10,
+                "disambiguation": "",
+                "name": "cool jazz"
+              },
+              {
+                "name": "funk",
+                "disambiguation": "",
+                "count": 1,
+                "id": "fe4ba6a1-9873-4fd0-a12b-a70c81818514"
+              },
+              {
+                "id": "8c083468-2dce-4a31-ae77-433af3deafd3",
+                "count": 7,
+                "disambiguation": "",
+                "name": "hard bop"
+              },
+              {
+                "name": "jazz",
+                "count": 28,
+                "id": "a715278f-1580-409f-8078-4ffbc800e08b",
+                "disambiguation": ""
+              },
+              {
+                "disambiguation": "",
+                "id": "2377ff19-83e7-4873-b425-dce6d1ad4ef4",
+                "count": 14,
+                "name": "jazz fusion"
+              },
+              {
+                "disambiguation": "",
+                "count": 1,
+                "id": "f3c43ae8-839a-4523-b295-cfa4eba6c911",
+                "name": "jazz-funk"
+              },
+              {
+                "disambiguation": "",
+                "count": 11,
+                "id": "ff60b411-27db-4bd3-a444-3afe92cbfa7e",
+                "name": "modal jazz"
+              },
+              {
+                "name": "post-bop",
+                "id": "94ce0ba0-9043-4b5b-87d6-3c1a8458f75d",
+                "count": 4,
+                "disambiguation": ""
+              },
+              {
+                "name": "rock",
+                "count": 1,
+                "id": "0e3fc579-2d24-4f20-9dae-736e1ec78798",
+                "disambiguation": ""
+              }
+            ],
+            "sort-name": "Davis, Miles",
+            "tags": [
+              {
+                "count": 3,
+                "name": "bebop"
+              },
+              {
+                "count": 1,
+                "name": "blues"
+              },
+              {
+                "count": 1,
+                "name": "classical"
+              },
+              {
+                "count": 10,
+                "name": "cool jazz"
+              },
+              {
+                "name": "funk",
+                "count": 1
+              },
+              {
+                "count": 7,
+                "name": "hard bop"
+              },
+              {
+                "name": "jazz",
+                "count": 28
+              },
+              {
+                "count": 14,
+                "name": "jazz fusion"
+              },
+              {
+                "count": 1,
+                "name": "jazz-funk"
+              },
+              {
+                "name": "modal jazz",
+                "count": 11
+              },
+              {
+                "name": "post-bop",
+                "count": 4
+              },
+              {
+                "count": 1,
+                "name": "rock"
+              }
+            ]
+          },
+          "joinphrase": "",
+          "name": "Miles Davis"
+        }
+      ],
+      "barcode": null,
+      "disambiguation": "mono",
+      "genres": [],
+      "title": "Kind of Blue",
+      "tags": [],
+      "packaging": null,
+      "id": "e25dbbbc-7c21-4cf8-9dc7-fdf401b8403c",
+      "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+      "date": "1959"
+    }
+  ],
+  "disambiguation": ""
+}

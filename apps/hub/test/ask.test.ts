@@ -307,6 +307,13 @@ describe('POST /ask with recorded answers', () => {
       summary: 'About Monkeys Spinning Monkeys',
       result: { subject: { title: 'Monkeys Spinning Monkeys', artist: 'Kevin MacLeod' } },
     });
+    // An artist or an album points at the About note the pages show (F81); a song has none.
+    expect((explain?.result as { about?: unknown }).about).toBeUndefined();
+    const about = (await ask('tell me about kevin')).body.actions[0];
+    expect(about).toMatchObject({
+      tool: 'explain',
+      result: { about: { kind: 'artist', id: 'jf-kevin' } },
+    });
     const search = (await ask('find kevin')).body.actions[0];
     expect(search).toMatchObject({ tool: 'search_library', ranBy: 'hub', undoable: false });
     // The model's own library search runs with the caller's token.

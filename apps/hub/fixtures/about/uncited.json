@@ -1,0 +1,12 @@
+{
+  "subject": "album:00000000-0000-4000-8000-0000000000aa",
+  "language": "*",
+  "note": "A summary with a sentence that names no source and a year no source holds: the citation check drops it and the facts stand.",
+  "response": {
+    "sentences": [
+      { "text": "{{facts.title}} is an album by {{facts.artist}}.", "sources": ["musicbrainz"] },
+      { "text": "It won a Grammy in 1961.", "sources": [] },
+      { "text": "{{wikipedia.first}}", "sources": ["wikipedia"] }
+    ]
+  }
+}

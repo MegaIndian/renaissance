@@ -76,6 +76,37 @@ export interface MbTag {
 export interface MbRelease extends MbReleaseRef {
   'artist-credit'?: MbArtistCredit[];
 }
+/** A link from an entity to a page elsewhere (`wikidata`, `wikipedia`, `official homepage`). */
+export interface MbUrlRelation {
+  type: string;
+  url?: { resource: string };
+}
+/** A release group with what "About this album" reads (F81). */
+export interface MbReleaseGroupAbout extends MbReleaseGroup {
+  disambiguation?: string;
+  genres?: MbTag[];
+  tags?: MbTag[];
+  relations?: MbUrlRelation[];
+}
+/** One edition in a release group, with its labels and media (F81's tracklist notes). */
+export interface MbReleaseEdition {
+  id: string;
+  title: string;
+  status?: string;
+  date?: string;
+  country?: string;
+  'label-info'?: { label?: { name: string } | null }[];
+  media?: { format?: string | null; 'track-count'?: number }[];
+}
+/** An artist with what "About" reads (F81). */
+export interface MbArtistAbout extends MbArtist {
+  country?: string;
+  area?: { name: string } | null;
+  'life-span'?: { begin?: string | null; end?: string | null; ended?: boolean | null };
+  genres?: MbTag[];
+  tags?: MbTag[];
+  relations?: MbUrlRelation[];
+}
 
 /** A MusicBrainz id: a lower-case UUID. */
 export const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -181,6 +212,34 @@ export function musicBrainzClient(options: {
       for (const t of [...(body.tags ?? []), ...(body.genres ?? [])])
         out.set(t.name.toLowerCase(), Math.max(out.get(t.name.toLowerCase()) ?? 0, t.count ?? 1));
       return [...out].map(([name, count]) => ({ name, count }));
+    },
+    /**
+     * "About this album" (F81): the release group with its genres, tags and links, then up to 25
+     * official editions with their labels and media. Two calls through the same one-a-second line;
+     * a `patient` caller waits behind the typing.
+     */
+    async releaseGroupAbout(
+      id: string,
+      who: Omit<ScheduleOptions, 'key'> = {},
+    ): Promise<{ group: MbReleaseGroupAbout; editions: MbReleaseEdition[]; editionCount: number }> {
+      if (!MBID.test(id)) throw new Error('not a MusicBrainz id');
+      const group = await get<MbReleaseGroupAbout>(
+        `release-group/${id}`,
+        { inc: 'artist-credits+genres+tags+url-rels' },
+        who,
+      );
+      const browse = await get<{ releases?: MbReleaseEdition[]; 'release-count'?: number }>(
+        'release',
+        { 'release-group': id, status: 'official', inc: 'labels+media', limit: '25' },
+        who,
+      );
+      const editions = browse.releases ?? [];
+      return { group, editions, editionCount: browse['release-count'] ?? editions.length };
+    },
+    /** "About" an artist (F81): type, area, life span, genres and links. */
+    artistAbout(id: string, who: Omit<ScheduleOptions, 'key'> = {}): Promise<MbArtistAbout> {
+      if (!MBID.test(id)) return Promise.reject(new Error('not a MusicBrainz id'));
+      return get<MbArtistAbout>(`artist/${id}`, { inc: 'genres+tags+url-rels' }, who);
     },
     recording(id: string): Promise<MbRecording> {
       return get<MbRecording>(`recording/${id}`, { inc: 'artist-credits+releases+release-groups' });

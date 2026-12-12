@@ -199,6 +199,21 @@ export function jellyfinLibrary(options: {
       );
       return item ? { item, hit: toHit(item) } : undefined;
     },
+    /**
+     * One album or artist by id, as the caller sees it (their token), with its MusicBrainz ids,
+     * genres and year ("About", F81); undefined when it is not theirs to see.
+     */
+    async item(
+      token: string,
+      id: string,
+    ): Promise<(JellyfinItem & { ProductionYear?: number; Genres?: string[] }) | undefined> {
+      if (!options.url) return undefined;
+      const found = await items(token, {
+        Ids: id,
+        Fields: 'ProviderIds,Genres,ProductionYear',
+      });
+      return found.find((i) => i.Id === id);
+    },
     /** The instant layer: what the caller may see, by their own token. */
     async search(token: string, text: string, limit = 8): Promise<InstantResults> {
       const empty: InstantResults = { tracks: [], albums: [], artists: [] };

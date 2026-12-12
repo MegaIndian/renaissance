@@ -78,6 +78,11 @@ const schema = z.object({
    * instead of calling the model, with or without a key. For tests, e2e and judging.
    */
   RENAISSANCE_ASK_RECORDED: optionalText,
+  /**
+   * A folder of recorded "About" summaries (JSON, keyed by album or artist): the About notes replay
+   * them instead of calling the model. For tests, e2e and judging (F81).
+   */
+  RENAISSANCE_ABOUT_RECORDED: optionalText,
   /** The household's model spend cap per calendar month, in US dollars; 0 turns the model off. */
   RENAISSANCE_ASK_BUDGET_USD_MONTH: z.coerce.number().min(0).default(10),
   /** Model calls one person may make a day (UTC); 0 means no daily limit. */
@@ -121,6 +126,8 @@ export interface HubConfig {
   ask: {
     /** The recorded-answers folder; when set, the Ask path never calls the model. */
     recordedDir: string | undefined;
+    /** The recorded About summaries; when set, About never calls the model (F81). */
+    aboutRecordedDir: string | undefined;
     budgetUsdPerMonth: number;
     dailyCalls: number;
     perMinute: number;
@@ -171,6 +178,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     },
     ask: {
       recordedDir: e.RENAISSANCE_ASK_RECORDED,
+      aboutRecordedDir: e.RENAISSANCE_ABOUT_RECORDED,
       budgetUsdPerMonth: e.RENAISSANCE_ASK_BUDGET_USD_MONTH,
       dailyCalls: e.RENAISSANCE_ASK_DAILY_CALLS,
       perMinute: e.RENAISSANCE_ASK_RATE_LIMIT,
@@ -199,6 +207,11 @@ export function describe(config: HubConfig): Record<string, string | number | bo
     intentModel: config.anthropic.intentModel,
     enrichmentModel: config.anthropic.enrichmentModel,
     askModel: config.ask.recordedDir
+      ? 'recorded'
+      : config.anthropic.apiKey !== undefined && config.ask.budgetUsdPerMonth > 0
+        ? 'on'
+        : 'off',
+    aboutModel: config.ask.aboutRecordedDir
       ? 'recorded'
       : config.anthropic.apiKey !== undefined && config.ask.budgetUsdPerMonth > 0
         ? 'on'
