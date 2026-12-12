@@ -11,5 +11,10 @@
   "mood": {
     "button": "Mood",
     "on": "Mood on"
+  },
+  "airplay": {
+    "playingOn": "Playing on {{name}}",
+    "button": "AirPlay",
+    "onTarget": "Playing on an AirPlay device"
   }
 }

@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 
+import { AirPlayButton } from '@/components/AirPlayButton';
 import { Artwork } from '@/components/Artwork';
 import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
@@ -9,6 +10,7 @@ import { FavoriteButton } from '@/components/FavoriteButton';
 import { Icon } from '@/components/Icon';
 import { Scrubber, TransportControls } from '@/components/PlayerControls';
 import { Toast } from '@/components/Toast';
+import { useAudioRoute } from '@/lib/airplay';
 import { titleOf } from '@/lib/names';
 import { useSnapshot } from '@/lib/queries';
 import { useTheme } from '@/lib/theme';
@@ -16,7 +18,7 @@ import { useCurrentTrack, usePlayer } from '@/lib/usePlayer';
 
 /**
  * Now playing (F24): art, title and artist, the heart, the scrubber, the transport with the one
- * blue on Play, and the way to the queue. Says when the song could not be played or the server is
+ * blue on Play, where the sound plays with the AirPlay button (iOS, F50), and the way to the queue. Says when the song could not be played or the server is
  * transcoding it.
  */
 export default function NowPlaying() {
@@ -26,6 +28,7 @@ export default function NowPlaying() {
   const track = useCurrentTrack();
   const { status, error, method } = usePlayer();
   const snapshot = useSnapshot();
+  const route = useAudioRoute();
   if (!track) {
     return (
       <View style={{ flex: 1, padding: space[4], backgroundColor: colors.background }}>
@@ -88,6 +91,30 @@ export default function NowPlaying() {
           </Text>
         ) : null}
         <TransportControls />
+        {route ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: space[2],
+            }}
+          >
+            <AirPlayButton />
+            <Text
+              testID="audio-route"
+              accessibilityLiveRegion="polite"
+              numberOfLines={1}
+              style={{
+                flexShrink: 1,
+                color: route.away ? colors.foreground : colors.mutedForeground,
+                fontSize: type.caption.size * scale,
+              }}
+            >
+              {t('airplay.playingOn', { name: route.name })}
+            </Text>
+          </View>
+        ) : null}
         <View style={{ alignItems: 'center' }}>
           <Button
             testID="open-queue"

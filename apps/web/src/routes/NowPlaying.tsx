@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 
 import { withStrings } from '../lib/i18n';
 import { useMode } from '../lib/mode';
+import { audioElements } from '../lib/player';
 import { titleOf } from '../lib/names';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from '../components/Artwork';
@@ -23,11 +24,25 @@ const MoodPanel = lazy(() =>
 );
 
 /**
+ * Safari's AirPlay button (F50), fetched only in a browser that has the picker; Chrome, Firefox and
+ * Android never load it.
+ */
+const AirPlayButton =
+  typeof window !== 'undefined' && 'WebKitPlaybackTargetAvailabilityEvent' in window
+    ? lazy(() =>
+        withStrings(() => import('../components/AirPlayButton'), ['nowPlaying'])().then((m) => ({
+          default: m.AirPlayButton,
+        })),
+      )
+    : null;
+
+/**
  * Now playing (F24): lifted art, title, artist, scrubber, transport with shuffle and repeat, the
  * heart and the queue. On a phone it is one column with the art capped so the transport and the
  * lyrics, queue and cast row sit above the fold at 390 x 844. From the tablet breakpoint the bottom
  * bar is on this screen too and owns the transport, so the page shows none; on a desktop the art
  * (capped near 40 vh) sits beside the text and the scrubber, nothing below the fold at 1280 x 800.
+ * In Safari an AirPlay button joins the row once a target is on the network (F50).
  * Lyrics and cast buttons are present but disabled; the hint naming their phase shows in advanced
  * mode only. Advanced also shows direct or transcoded, codec and bitrate.
  */
@@ -147,6 +162,11 @@ export function NowPlaying() {
             <Icon name="queue" className="size-5" />
             <span>{t('player.queue')}</span>
           </Link>
+          {AirPlayButton ? (
+            <Suspense fallback={null}>
+              <AirPlayButton elements={audioElements} />
+            </Suspense>
+          ) : null}
           <button
             type="button"
             disabled

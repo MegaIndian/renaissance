@@ -172,8 +172,17 @@ export class DomAudioPort implements AudioPort {
 
   takeOver(url: string): boolean {
     // A spare whose stream failed (refused while this one was refused too) is not adopted: the
-    // caller loads the track afresh instead of inheriting the error.
-    if (this.preloadedUrl !== url || this.spare.src !== url || this.spare.error) return false;
+    // caller loads the track afresh instead of inheriting the error. Nor while this element plays
+    // on an AirPlay target (F50): Safari routes each element on its own, so the next song loads
+    // into the element that is on the target instead of starting on the computer's speakers.
+    if (
+      this.preloadedUrl !== url ||
+      this.spare.src !== url ||
+      this.spare.error ||
+      (this.el as { webkitCurrentPlaybackTargetIsWireless?: boolean })
+        .webkitCurrentPlaybackTargetIsWireless
+    )
+      return false;
     const old = this.el;
     this.detach(old);
     old.pause();
@@ -186,6 +195,11 @@ export class DomAudioPort implements AudioPort {
     this.preloadedUrl = null;
     this.pendingSeek = null;
     return true;
+  }
+
+  /** The element playing now, then the spare: for Safari's AirPlay picker and events (F50). */
+  elements(): readonly HTMLAudioElement[] {
+    return [this.el, this.spare];
   }
 
   position(): number {
@@ -468,6 +482,11 @@ let domAudio: DomAudioPort | null = null;
 export function unlockAudio(): void {
   getPlayer();
   domAudio?.unlock();
+}
+
+/** The page's media elements, the one playing first; none before the player exists. */
+export function audioElements(): readonly HTMLAudioElement[] {
+  return domAudio?.elements() ?? [];
 }
 
 /** The one Player for the page, created on first use and kept across sign-ins (the session is read live). */

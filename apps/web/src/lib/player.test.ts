@@ -110,6 +110,26 @@ describe('DomAudioPort', () => {
     expect(port.takeOver('http://x/Audio/2/universal')).toBe(false);
     expect(a.src).toBe('http://x/Audio/1/universal');
   });
+
+  it('keeps the next song on the element that plays on AirPlay (F50)', () => {
+    const a = fakeElement();
+    const b = fakeElement();
+    const slots = [a, b];
+    const port = new DomAudioPort(() => slots.shift() as HTMLAudioElement);
+    port.load('http://x/Audio/1/universal');
+    a.dispatchEvent(new Event('playing'));
+    port.preload('http://x/Audio/2/universal');
+    expect(port.elements()).toEqual([a, b]);
+    Object.defineProperty(a, 'webkitCurrentPlaybackTargetIsWireless', {
+      value: true,
+      configurable: true,
+    });
+    // Refused, so the player loads the next song into `a`, which stays on the TV.
+    expect(port.takeOver('http://x/Audio/2/universal')).toBe(false);
+    port.load('http://x/Audio/2/universal');
+    expect(a.src).toBe('http://x/Audio/2/universal');
+    expect(port.elements()[0]).toBe(a);
+  });
 });
 
 describe('volume persistence', () => {
