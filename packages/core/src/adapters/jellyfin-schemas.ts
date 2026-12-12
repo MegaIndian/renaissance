@@ -47,6 +47,7 @@ export const JfItem = z.object({
   AlbumPrimaryImageTag: nullable(z.string()),
   ImageTags: nullable(z.record(z.string(), z.string())),
   MediaStreams: nullable(z.array(JfMediaStream)),
+  NormalizationGain: nullable(z.number()),
   UserData: nullable(JfUserData),
   PlaylistItemId: nullable(z.string()),
 });

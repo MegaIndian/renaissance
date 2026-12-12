@@ -17,6 +17,20 @@ describe('settings', () => {
       cellularQuality: 'high',
       network: 'auto',
       albumAwareShuffle: false,
+      leveling: 'off',
+      levelingPreamp: 0,
+      levelingPreventClipping: true,
+    });
+  });
+
+  it('keeps leveling settings in range and drops a preamp outside it', () => {
+    expect(parseSettings({ leveling: 'album', levelingPreamp: -6 })).toMatchObject({
+      leveling: 'album',
+      levelingPreamp: -6,
+    });
+    expect(parseSettings({ leveling: 'loud', levelingPreamp: 40 })).toMatchObject({
+      leveling: 'off',
+      levelingPreamp: 0,
     });
   });
 

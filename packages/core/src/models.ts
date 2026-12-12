@@ -72,6 +72,8 @@ export const Album = z.object({
   trackCount: z.number().int().nonnegative().optional(),
   /** Total duration in seconds. */
   duration: z.number().nonnegative().optional(),
+  /** The server's loudness gain for the whole album in dB (Jellyfin `NormalizationGain`), when it has one (F30). */
+  normalizationGain: z.number().optional(),
   imageId: z.string().optional(),
   dateAdded: z.iso.datetime({ offset: true }).optional(),
   /** When the server last saved this item (Jellyfin `DateLastSaved`); the delta refresh's watermark. */
@@ -101,6 +103,8 @@ export const Track = z.object({
   container: z.string().optional(),
   bitrate: z.number().int().nonnegative().optional(),
   sampleRate: z.number().int().nonnegative().optional(),
+  /** The server's loudness gain for the song in dB (Jellyfin `NormalizationGain`), when it has one (F30). */
+  normalizationGain: z.number().optional(),
   year: z.number().int().optional(),
   genres: z.array(z.string()).default([]),
   imageId: z.string().optional(),

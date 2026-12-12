@@ -166,6 +166,14 @@ describe('JellyfinAdapter mapping', () => {
     expect(t.lastSaved).toBe('2026-11-18T03:09:00.000Z');
   });
 
+  it("keeps the server's NormalizationGain for songs and albums, and none when it has none (F30)", () => {
+    expect(toTrack({ Id: 'x', NormalizationGain: -7.4 } as never).normalizationGain).toBe(-7.4);
+    expect(toAlbum({ Id: 'a', NormalizationGain: -9 } as never).normalizationGain).toBe(-9);
+    expect(
+      toTrack({ Id: 'y', NormalizationGain: null } as never).normalizationGain,
+    ).toBeUndefined();
+  });
+
   it('falls back to the container as codec and keeps an untitled file untitled (func AG)', () => {
     const t = toTrack({ Id: 'x', Name: '', Container: 'FLAC', MediaStreams: [] } as never);
     // No English in the cache: the screens translate an empty title where they render it.
