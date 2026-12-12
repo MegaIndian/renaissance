@@ -572,6 +572,23 @@ describe('readSources', () => {
     ]);
   });
 
+  it('a refused followed-artists read leaves that list empty and keeps the rest', async () => {
+    const client = createSpotifyClient({
+      token,
+      fetch: (async (input: string) => {
+        const path = new URL(input).pathname;
+        if (path === '/v1/me') return json({ id: 'me' });
+        if (path === '/v1/me/tracks') return json({ items: [], total: 4, next: null });
+        if (path === '/v1/me/following') return new Response('', { status: 403 });
+        return json({ items: [{ id: 'p', name: 'P', owner: { id: 'me' } }], next: null });
+      }) as unknown as typeof globalThis.fetch,
+    });
+    const sources = await readSources(client);
+    expect(sources.artists).toEqual([]);
+    expect(sources.likedTotal).toBe(4);
+    expect(sources.playlists.map((p) => p.id)).toEqual(['p']);
+  });
+
   it('a refused Liked Songs count leaves it at 0 and keeps the rest', async () => {
     const fetch = vi.fn(async (input: string) => {
       const path = new URL(input).pathname;

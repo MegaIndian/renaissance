@@ -499,9 +499,13 @@ export async function readSources(
       throw error;
     }),
   );
+  // Likewise a refused followed-artists read leaves that list empty.
   const artists = (
     await readAll(client, '/me/following?type=artist&limit=50', {
       pick: (body) => (body as { artists?: unknown } | null)?.artists,
+    }).catch((error: unknown) => {
+      if (error instanceof SpotifyError && error.reason === 'forbidden') return [];
+      throw error;
     })
   ).flatMap((raw) => {
     const a = RawArtist.safeParse(raw);

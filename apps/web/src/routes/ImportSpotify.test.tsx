@@ -11,8 +11,10 @@ import {
   saveClientId,
   signOutSpotify,
   spotifyRedirectUri,
+  spotifyToken,
   startSignIn,
 } from '../lib/spotify-import';
+import { sessionStore } from '../lib/session';
 import { signInFake } from '../test/fakes';
 import { renderApp } from '../test/render';
 
@@ -187,6 +189,32 @@ describe('Sign in with Spotify on the import screen', () => {
     const panel = await screen.findByRole('region', { name: 'Or sign in with Spotify' });
     await user.click(await within(panel).findByRole('button', { name: 'Sign out of Spotify' }));
     expect(within(panel).getByRole('button', { name: 'Sign in with Spotify' })).toBeVisible();
+  });
+
+  it('the token belongs to the Renaissance session it was won in', async () => {
+    signInFake();
+    const s = standin();
+    vi.stubGlobal('fetch', s.fetch);
+    await signInToSpotify(s);
+    expect(spotifyToken()).not.toBeNull();
+    const { session } = sessionStore.get();
+    if (!session) throw new Error('no session');
+    sessionStore.set({ ...sessionStore.get(), session: { ...session, userId: 'someone-else' } });
+    expect(spotifyToken()).toBeNull();
+  });
+
+  it('a Spotify account the app refuses (403) is told about User Management', async () => {
+    signInFake();
+    const s = standin();
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      new URL(String(input)).pathname === '/v1/me'
+        ? new Response('', { status: 403 })
+        : s.fetch(input, init),
+    );
+    await signInToSpotify(s);
+    renderApp('/import');
+    const panel = await screen.findByRole('region', { name: 'Or sign in with Spotify' });
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('User Management');
   });
 
   it('reads in Gujarati too', async () => {

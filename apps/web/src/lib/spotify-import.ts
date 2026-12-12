@@ -40,7 +40,7 @@ import type { TFunction } from 'i18next';
 import { broadcastLibraryChange, libraryStore, patchItems } from './library';
 import { libraryIsrcs } from './playlist-import';
 import type { ImportResult } from './playlist-import';
-import { sessionStore } from './session';
+import { sessionKey, sessionStore } from './session';
 import { toast } from './toast';
 
 /**
@@ -90,14 +90,26 @@ export function forgetClientId(): void {
 }
 
 let token: SpotifyToken | null = null;
+/** Whose Renaissance session the token was won in: another user in this tab never sees it. */
+let tokenOwner: string | null = null;
 
-/** The access token while it is good; null once it is near its end or the person signed out. */
+function currentOwner(): string | null {
+  const { session } = sessionStore.get();
+  return session ? sessionKey(session) : null;
+}
+
+/**
+ * The access token while it is good; null once it is near its end, the person signed out of
+ * Spotify, or the Renaissance session it was won in has ended.
+ */
 export function spotifyToken(now = Date.now()): SpotifyToken | null {
+  if (token && (tokenOwner === null || tokenOwner !== currentOwner())) signOutSpotify();
   return token && token.expiresAt - TOKEN_MARGIN_MS > now ? token : null;
 }
 
 export function signOutSpotify(): void {
   token = null;
+  tokenOwner = null;
 }
 
 interface Pending {
@@ -190,6 +202,7 @@ export async function finishSignIn(
     return { kind: 'failed', reason: callback.error === 'access_denied' ? 'denied' : 'refused' };
   }
   try {
+    tokenOwner = currentOwner();
     token = await exchangeCode({
       clientId: pending.clientId,
       code: callback.code,

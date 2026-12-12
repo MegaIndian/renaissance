@@ -65,7 +65,12 @@ function hasCallback(search: string): boolean {
 function firstPanel(search: string): Panel {
   if (hasCallback(search)) return { step: 'finishing' };
   if (spotifyToken()) return { step: 'loading' };
-  return savedClientId() ? { step: 'ready' } : { step: 'setup' };
+  return idOrSetup();
+}
+
+/** 'ready' with a notice needs a saved client id to sign in with; without one (storage blocked), the setup. */
+function idOrSetup(notice?: Notice): Panel {
+  return savedClientId() ? { step: 'ready', notice } : { step: 'setup' };
 }
 
 function noticeOf(error: unknown): { notice: Notice; retryAfter?: number | undefined } | null {
@@ -79,6 +84,9 @@ function noticeOf(error: unknown): { notice: Notice; retryAfter?: number | undef
       return null;
     case 'unauthorized':
       return { notice: 'expiredToken' };
+    case 'forbidden':
+      // Most often an account not yet added under User Management in a development-mode app.
+      return { notice: 'refused' };
     case 'rateLimited':
       return { notice: 'rateLimited', retryAfter: error.retryAfter };
     case 'network':
@@ -117,8 +125,8 @@ export function SpotifyImport({
       // The code and state leave the address bar and the history at once.
       void navigate('/import', { replace: true });
       if (result.kind === 'signedIn') setPanel({ step: 'loading' });
-      else if (result.kind === 'failed') setPanel({ step: 'ready', notice: result.reason });
-      else setPanel(savedClientId() ? { step: 'ready' } : { step: 'setup' });
+      else if (result.kind === 'failed') setPanel(idOrSetup(result.reason));
+      else setPanel(idOrSetup());
     });
     return () => {
       live = false;
@@ -142,7 +150,7 @@ export function SpotifyImport({
         if (!notice) return;
         setPanel(
           notice.notice === 'expiredToken'
-            ? { step: 'ready', notice: 'expiredToken' }
+            ? idOrSetup('expiredToken')
             : { step: 'failed', ...notice },
         );
       },
@@ -153,7 +161,7 @@ export function SpotifyImport({
   const signOut = (): void => {
     run.current?.abort();
     signOutSpotify();
-    setPanel(savedClientId() ? { step: 'ready' } : { step: 'setup' });
+    setPanel(idOrSetup());
   };
 
   const start = (sources: SpotifySources, selection: Selection): void => {
@@ -189,7 +197,7 @@ export function SpotifyImport({
         if (!notice) return;
         setPanel(
           notice.notice === 'expiredToken'
-            ? { step: 'ready', notice: 'expiredToken' }
+            ? idOrSetup('expiredToken')
             : { step: 'pick', sources, selection, ...notice },
         );
       },

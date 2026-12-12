@@ -65,6 +65,7 @@ afterEach(() => {
 
 describe('the Spotify sign-in (PKCE)', () => {
   it('sends the S256 challenge of a fresh verifier and comes back signed in, the token in memory only', async () => {
+    signInFake();
     const { authorize, back, result, standin } = await signIn();
     expect(authorize.origin).toBe('https://accounts.spotify.com');
     expect(authorize.searchParams.get('redirect_uri')).toBe(spotifyRedirectUri());
