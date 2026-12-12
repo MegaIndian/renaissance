@@ -9,7 +9,7 @@ import {
 import { createStore } from '../src/store';
 
 describe('settings', () => {
-  it('defaults to simple mode, the system theme, lossless on Wi-Fi and high on cellular', () => {
+  it('defaults to simple mode, the system theme, lossless on Wi-Fi and high on cellular, DJ off', () => {
     expect(defaultSettings).toEqual({
       mode: 'simple',
       theme: 'system',
@@ -17,6 +17,7 @@ describe('settings', () => {
       cellularQuality: 'high',
       network: 'auto',
       albumAwareShuffle: false,
+      dj: { enabled: false, every: 'few' },
     });
   });
 

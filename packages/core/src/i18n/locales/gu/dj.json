@@ -1,0 +1,10 @@
+{
+  "dj": {
+    "template": {
+      "full": "હવે પછી, {{artist}} નું {{title}}, {{album}} માંથી, {{year}}.",
+      "album": "હવે પછી, {{artist}} નું {{title}}, {{album}} માંથી.",
+      "year": "હવે પછી, {{artist}} નું {{title}}, {{year}} નું.",
+      "plain": "હવે પછી, {{artist}} નું {{title}}."
+    }
+  }
+}

@@ -13,6 +13,7 @@ import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
 import { Button } from '../components/Button';
+import { DjSettings } from '../components/DjSettings';
 import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
@@ -22,7 +23,7 @@ declare const __APP_VERSION__: string;
 
 /**
  * Settings (F67 shape, F84 switch, F27 quality, F5 token note): mode, appearance, language, playback
- * quality per network, album-aware shuffle, account and sign-out, library refresh, about.
+ * quality per network, album-aware shuffle, the talking DJ (F85), account and sign-out, library refresh, about.
  */
 export function Settings() {
   const { t, i18n } = useTranslation();
@@ -173,6 +174,10 @@ export function Settings() {
             </span>
           </span>
         </label>
+      </Section>
+
+      <Section title={t('settings.dj')}>
+        <DjSettings dj={settings.dj} />
       </Section>
 
       <Section title={t('settings.account')}>

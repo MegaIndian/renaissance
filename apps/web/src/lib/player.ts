@@ -37,6 +37,9 @@ export class DomAudioPort implements AudioPort {
    */
   private deferredPreload: string | null = null;
   private currentPlaying = false;
+  /** The volume asked for, and how far the talking DJ has turned it down (1 is not at all). */
+  private volume = 1;
+  private duckLevel = 1;
 
   constructor(create: () => HTMLAudioElement = () => new Audio()) {
     this.slots = [create(), create()];
@@ -137,8 +140,18 @@ export class DomAudioPort implements AudioPort {
   }
 
   setVolume(volume: number): void {
-    for (const el of this.slots) el.volume = volume;
+    this.volume = volume;
+    for (const el of this.slots) el.volume = volume * this.duckLevel;
     setPreviewVolume(volume);
+  }
+
+  /**
+   * Turns the songs down while the talking DJ speaks (F85) without touching the volume the person
+   * set, so a duck is never saved as their volume; 1 brings them back.
+   */
+  setDuck(level: number): void {
+    this.duckLevel = Math.min(1, Math.max(0, level));
+    for (const el of this.slots) el.volume = this.volume * this.duckLevel;
   }
 
   preload(url: string | null): void {
@@ -464,6 +477,29 @@ const pageCleanups: Array<() => void> = [];
 let player: Player | null = null;
 let domAudio: DomAudioPort | null = null;
 
+/** See `DomAudioPort.setDuck`; the talking DJ's only way to the audio. */
+export function duckPlayback(level: number): void {
+  domAudio?.setDuck(level);
+}
+
+let duckable: boolean | undefined;
+/**
+ * False where a page cannot set a media element's volume (iPhone and iPad Safari keep it at 1):
+ * there the song cannot be turned down under the DJ's voice.
+ */
+export function canDuckPlayback(): boolean {
+  if (duckable === undefined) {
+    try {
+      const probe = document.createElement('audio');
+      probe.volume = 0.5;
+      duckable = Math.abs(probe.volume - 0.5) < 0.01;
+    } catch {
+      duckable = false;
+    }
+  }
+  return duckable;
+}
+
 /** See `DomAudioPort.unlock`; call it from a tap. */
 export function unlockAudio(): void {
   getPlayer();
@@ -516,9 +552,39 @@ export function getPlayer(): Player {
   attachPersistence(created);
   attachPlayState(created);
   attachMediaSession(created);
+  attachDj(created);
   // The library's startup refresh waits while a song is loading (first-load pass, 2026-12-06).
   created.subscribe((snapshot) => noteSongStarting(snapshot.status === 'loading'));
   return created;
+}
+
+/**
+ * The talking DJ (F85) loads only once it is switched on in Settings (`./dj`, its own chunk) and
+ * stops when it is switched off.
+ */
+function attachDj(p: Player): void {
+  let stop: (() => void) | null = null;
+  let loading = false;
+  const apply = (on: boolean): void => {
+    if (on && !stop && !loading) {
+      loading = true;
+      void import('./dj').then(
+        (m) => {
+          loading = false;
+          if (settingsStore.get().dj.enabled && !stop) stop = m.startDj(p);
+        },
+        (error: unknown) => {
+          loading = false;
+          debug('dj load failed', error);
+        },
+      );
+    } else if (!on && stop) {
+      stop();
+      stop = null;
+    }
+  };
+  apply(settingsStore.get().dj.enabled);
+  settingsStore.subscribe((s) => apply(s.dj.enabled));
 }
 
 /** The volume comes back from the last visit and every change is kept. */

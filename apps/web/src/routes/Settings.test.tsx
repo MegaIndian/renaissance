@@ -7,6 +7,8 @@ import { LibraryIndex, buildSnapshot } from '@renaissance/core';
 import { setLanguage } from '../lib/i18n';
 import { libraryStore } from '../lib/library';
 import { settingsStore, updateSettings } from '../lib/settings';
+import { speakerSource } from '../lib/speech';
+import type { Speaker } from '../lib/speech';
 import { renderApp } from '../test/render';
 import { signInFake } from '../test/fakes';
 import { setViewport } from '../test/setup';
@@ -18,8 +20,66 @@ describe('Settings', () => {
       theme: 'system',
       wifiQuality: 'lossless',
       albumAwareShuffle: false,
+      dj: { enabled: false, every: 'few' },
     });
+    speakerSource.current = null;
     setLanguage('en');
+  });
+
+  it('switches the talking DJ on, sets how often and the voice, and plays a sample', async () => {
+    setLanguage('en');
+    const spoken: { text: string; voice: string | undefined }[] = [];
+    const speaker: Speaker = {
+      available: () => true,
+      voices: (language) =>
+        language === 'en' || !language
+          ? [
+              { id: 'v-us', name: 'Samantha', lang: 'en-US' },
+              { id: 'v-in', name: 'Rishi', lang: 'en-IN' },
+            ]
+          : [],
+      onVoicesChanged: () => () => undefined,
+      speak: (text, { voice }) => {
+        spoken.push({ text, voice });
+        return { done: Promise.resolve(), cancel: () => undefined };
+      },
+    };
+    speakerSource.current = speaker;
+    signInFake();
+    renderApp('/settings');
+    const user = userEvent.setup();
+    const toggle = await screen.findByRole('checkbox', {
+      name: /Short spoken intros between songs/,
+    });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByLabelText('Voice')).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(settingsStore.get().dj).toEqual({ enabled: true, every: 'few' });
+    await user.click(screen.getByRole('radio', { name: 'Start of a mix' }));
+    expect(settingsStore.get().dj.every).toBe('start');
+    await user.selectOptions(screen.getByLabelText('Voice'), 'v-in');
+    expect(settingsStore.get().dj.voice).toBe('v-in');
+    await user.click(screen.getByRole('button', { name: 'Hear a sample' }));
+    expect(spoken).toEqual([
+      { text: 'This is your DJ. Up next, something from your library.', voice: 'v-in' },
+    ]);
+    await user.selectOptions(screen.getByLabelText('Voice'), '');
+    expect(settingsStore.get().dj).toEqual({ enabled: true, every: 'start' });
+  });
+
+  it('says so when the browser has no voices', async () => {
+    setLanguage('en');
+    speakerSource.current = {
+      available: () => false,
+      voices: () => [],
+      onVoicesChanged: () => () => undefined,
+      speak: () => ({ done: Promise.resolve(), cancel: () => undefined }),
+    };
+    signInFake();
+    renderApp('/settings');
+    expect(
+      await screen.findByText('This browser has no voices for speech, so the DJ stays quiet here.'),
+    ).toBeInTheDocument();
   });
 
   it('switches mode, theme and quality, persists them, and sets data attributes', async () => {

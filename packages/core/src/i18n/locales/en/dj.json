@@ -1,0 +1,10 @@
+{
+  "dj": {
+    "template": {
+      "full": "Up next, {{title}} by {{artist}}, from {{album}}, {{year}}.",
+      "album": "Up next, {{title}} by {{artist}}, from {{album}}.",
+      "year": "Up next, {{title}} by {{artist}}, from {{year}}.",
+      "plain": "Up next, {{title}} by {{artist}}."
+    }
+  }
+}
