@@ -1,5 +1,6 @@
 import type { BecauseRow, BecauseSeed } from '@renaissance/core';
 import { useMemo } from 'react';
+import type { ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
@@ -30,22 +31,22 @@ function caption(seed: BecauseSeed, t: TFunction): string {
 }
 
 /**
- * "Because you listened to X" rows (F44). On Home: one row in simple mode, three in advanced, the
- * first with "See all"; nothing at all in simple mode while there is nothing to show, so Home keeps
- * its three rows. On its page: up to eight rows, each saying in advanced mode how many plays seeded
+ * "Because you listened to X" rows (F44). On Home: one row in simple mode, in the place of the
+ * "Made for you" row (the `fallback`, shown while there is no row, so simple Home keeps three rows),
+ * three in advanced, the first with "See all". On its page: up to eight rows, each saying in advanced mode how many plays seeded
  * it. Its own chunk with the `because` strings; Home's code only names it.
  */
-export function BecauseRows({
-  variant,
-  mode,
-  logging,
-}: {
+export interface BecauseRowsProps {
   variant: 'home' | 'page';
   /** Passed in rather than read here, so this chunk shares no settings code with the shell's. */
   mode: 'simple' | 'advanced';
-  /** The listening log switch (F47). */
+  /** The listening log switch (F47). Off, no rows: they would not follow new plays. */
   logging: boolean;
-}) {
+  /** On Home, what shows instead while there is no row (simple mode keeps its third row). */
+  fallback?: ReactNode;
+}
+
+export function BecauseRows({ variant, mode, logging, fallback = null }: BecauseRowsProps) {
   const { t } = useTranslation();
   const snapshot = useSnapshot();
   const limit = variant === 'page' ? 8 : mode === 'advanced' ? 3 : 1;
@@ -61,8 +62,8 @@ export function BecauseRows({
   );
 
   if (variant === 'home') {
-    if (!titled.length) {
-      if (!advanced || status === 'loading' || !logging) return null;
+    if (!logging || !titled.length) {
+      if (!advanced || status === 'loading' || !logging) return fallback;
       return (
         <Row
           title={t('because.title')}
@@ -86,8 +87,9 @@ export function BecauseRows({
 
   return (
     <>
-      {!logging ? <EmptyState quiet title={t('because.off')} /> : null}
-      {status === 'loading' && !titled.length ? null : !titled.length ? (
+      {!logging ? (
+        <EmptyState quiet title={t('because.off')} />
+      ) : status === 'loading' && !titled.length ? null : !titled.length ? (
         status === 'failed' ? (
           <EmptyState title={t('because.failed')} />
         ) : (

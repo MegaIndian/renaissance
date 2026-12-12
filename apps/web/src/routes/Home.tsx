@@ -1,6 +1,7 @@
 import { greetingKey, sortItems } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
 import { lazy, Suspense, useMemo } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { playNow } from '../lib/actions';
@@ -18,16 +19,18 @@ const HOME = { kind: 'home' } as const;
 
 /** "Because you listened to X" (F44): its own chunk with its strings, so the shell carries only this. */
 const BecauseRows = lazy(() =>
-  withStrings(() => import('../components/BecauseRows'), ['because'])().then((m) => ({
-    default: m.BecauseRows,
-  })),
+  withStrings(() => import('../components/BecauseRows'), ['because'])().then(
+    (m) => ({ default: m.BecauseRows }),
+    // An optional row: if its chunk or strings cannot load (offline), Home shows what it had.
+    () => ({ default: ({ fallback }: { fallback?: ReactNode }) => fallback ?? null }),
+  ),
 );
 
 /**
  * Home (F7, F84). Simple mode, the default: greeting and three rows (My songs, Recently played, Made
- * for you), big type from the root scale, and one "Because you listened to X" row once the listening
- * log has something to base it on (F44; three in advanced). Advanced adds Recently added and Most played and names the
- * phase mixes arrive in. Signed out, one EmptyState carries the only primary action: Sign in.
+ * for you, which a "Because you listened to X" row replaces once the listening log has something to
+ * base it on, F44), big type from the root scale. Advanced adds Recently added, Most played and up
+ * to three "Because you listened" rows, and names the phase mixes arrive in. Signed out, one EmptyState carries the only primary action: Sign in.
  * Its strings are the `home` namespace.
  */
 export function Home({ now = new Date() }: { now?: Date }) {
@@ -126,6 +129,17 @@ export function Home({ now = new Date() }: { now?: Date }) {
     );
   }
 
+  const mixes = (
+    <section className="flex flex-col gap-2" aria-label={t('home.mixes')}>
+      <h2 className="text-heading font-semibold">{t('home.mixes')}</h2>
+      <EmptyState
+        title={t('home.mixesEmpty')}
+        {...(mode === 'advanced' ? { description: t('home.mixesPhase') } : {})}
+        quiet={mode !== 'advanced'}
+      />
+    </section>
+  );
+
   const trackRow = (tracks: Track[]) =>
     tracks.map((track, i) => (
       <RowItem key={track.id}>
@@ -158,8 +172,14 @@ export function Home({ now = new Date() }: { now?: Date }) {
       >
         {trackRow(recent)}
       </Row>
-      <Suspense fallback={null}>
-        <BecauseRows variant="home" mode={mode} logging={listeningLog} />
+      {/* Simple mode: a "Because you listened" row takes the place of "Made for you" once there is one. */}
+      <Suspense fallback={mode === 'advanced' ? null : mixes}>
+        <BecauseRows
+          variant="home"
+          mode={mode}
+          logging={listeningLog}
+          fallback={mode === 'advanced' ? null : mixes}
+        />
       </Suspense>
       {mode === 'advanced' ? (
         <>
@@ -188,14 +208,7 @@ export function Home({ now = new Date() }: { now?: Date }) {
           </Row>
         </>
       ) : null}
-      <section className="flex flex-col gap-2" aria-label={t('home.mixes')}>
-        <h2 className="text-heading font-semibold">{t('home.mixes')}</h2>
-        <EmptyState
-          title={t('home.mixesEmpty')}
-          {...(mode === 'advanced' ? { description: t('home.mixesPhase') } : {})}
-          quiet={mode !== 'advanced'}
-        />
-      </section>
+      {mode === 'advanced' ? mixes : null}
       {favorites.length || recent.length ? (
         <div className="flex gap-2">
           <Button

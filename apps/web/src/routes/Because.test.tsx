@@ -83,6 +83,9 @@ describe('Because you listened (F44)', () => {
     // Simple mode: one row, no caption.
     expect(screen.getAllByRole('region', { name: /^Because you listened to/ })).toHaveLength(1);
     expect(screen.queryByText(/plays in the last 30 days/)).not.toBeInTheDocument();
+    // It takes the place of Made for you: simple Home keeps three rows.
+    expect(screen.queryByRole('region', { name: 'Made for you' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('main')).getAllByRole('heading', { level: 2 })).toHaveLength(3);
   });
 
   it('advanced Home shows up to three rows with why, an album seed when one album held the plays, and no item twice', async () => {
@@ -164,6 +167,7 @@ describe('Because you listened (F44)', () => {
     await startHistory(session);
     renderApp('/');
     await screen.findByRole('region', { name: 'Recently played' });
+    expect(await screen.findByRole('region', { name: 'Made for you' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: /^Because you listened/ })).not.toBeInTheDocument();
   });
 
@@ -186,8 +190,28 @@ describe('Because you listened (F44)', () => {
     expect(within(row).getAllByRole('link')).toHaveLength(4);
   });
 
-  it('the page says so when history is off, and when the server cannot answer', async () => {
+  it('with history off the page says so and shows no rows; Home keeps Made for you', async () => {
     updateSettings({ listeningLog: false });
+    const { adapter } = signInFake();
+    similar(adapter, { artists: { a1: kin } });
+    await startHistory(session);
+    await recordListen(listen({ at: hoursAgo(1) }));
+    const { unmount } = renderApp('/because');
+    expect(
+      await screen.findByText('History is off, so there is nothing to base suggestions on.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: /^Because you listened to/ }),
+    ).not.toBeInTheDocument();
+    unmount();
+    renderApp('/');
+    expect(await screen.findByRole('region', { name: 'Made for you' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: /^Because you listened to/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('the page says so when the server cannot answer', async () => {
     const { adapter } = signInFake();
     const original = adapter.library.bind(adapter);
     vi.spyOn(adapter, 'library').mockImplementation((s) => ({
@@ -197,9 +221,6 @@ describe('Because you listened (F44)', () => {
     await startHistory(session);
     await recordListen(listen({ at: hoursAgo(1) }));
     renderApp('/because');
-    expect(
-      await screen.findByText('History is off, so there is nothing to base suggestions on.'),
-    ).toBeInTheDocument();
     expect(
       await screen.findByText('Suggestions could not be loaded from the server.'),
     ).toBeInTheDocument();

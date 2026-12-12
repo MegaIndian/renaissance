@@ -113,6 +113,17 @@ describe('pickSeeds', () => {
     expect(seeds[0]).toMatchObject({ artistId: 'a1', artistName: 'Ana', plays: 3 });
   });
 
+  it('a newest play logged without an album title keeps the album seed and its name', () => {
+    const events = [
+      play({ artistIds: ['a1'], albumId: 'al1', albumTitle: 'First', daysAgo: 2 }),
+      play({ artistIds: ['a1'], albumId: 'al1', albumTitle: 'First', daysAgo: 1 }),
+      play({ artistIds: ['a1'], albumId: 'al1', albumTitle: undefined }),
+    ];
+    expect(pickSeeds(events, { now: NOW }).map((s) => [s.kind, s.name])).toEqual([
+      ['album', 'First'],
+    ]);
+  });
+
   it('one seed per artist, credited to the primary artist only', () => {
     const events = [play({ artistIds: ['a1', 'a2'], artistName: 'Ana, Bo', albumId: undefined })];
     expect(pickSeeds(events, { now: NOW }).map((s) => s.id)).toEqual(['a1']);
@@ -209,6 +220,25 @@ describe('buildBecauseRows', () => {
       ['a2', ['s4', 's5', 's6']],
       ['al1', ['b1', 'b2', 'b3']],
     ]);
+  });
+
+  it("never suggests the artist behind another row's seed, under any of its ids", () => {
+    const similar = new Map<string, SimilarItems>([
+      [
+        seedKey(seedA),
+        {
+          artists: [
+            artist('a3'),
+            artist('k', { ids: ['k', 'a3'] }),
+            ...['s1', 's2', 's3'].map((id) => artist(id)),
+          ],
+        },
+      ],
+      [seedKey(seedAlbum), { albums: ['b1', 'b2', 'b3'].map(album) }],
+    ]);
+    // a3 is the album seed's artist, played 20 days ago: outside the recent window, still left out.
+    const rows = buildBecauseRows([seedA, seedAlbum], similar, none);
+    expect(rows[0]?.artists.map((a) => a.id)).toEqual(['s1', 's2', 's3']);
   });
 
   it('an artist played under another of its ids still counts as played', () => {

@@ -33,7 +33,7 @@ async function similarOf(seed: BecauseSeed): Promise<SimilarItems> {
   const { adapter, session } = sessionStore.get();
   if (!adapter || !session) throw new Error('signed out');
   const library = adapter.library(session);
-  // One more than a row holds: the seed's own items and recent plays are dropped from it.
+  // More than a row holds: what was played recently and what another row shows are dropped.
   const limit = PER_ROW + 8;
   return seed.kind === 'artist'
     ? { artists: await library.similarArtists(seed.id, limit) }
@@ -46,9 +46,9 @@ export function useBecause(rows: number): BecauseState {
   const client = useQueryClient();
   const query = useQuery({
     queryKey: ['because', key, version, rows],
-    queryFn: async (): Promise<Omit<BecauseState, 'status'> & { failed: boolean }> => {
+    queryFn: async (): Promise<Omit<BecauseState, 'status'>> => {
       const log = getListeningLog();
-      if (!log) return { rows: [], seeds: [], failed: false };
+      if (!log) return { rows: [], seeds: [] };
       const now = new Date();
       const events = await log.events(becauseWindow(now));
       const seeds = pickSeeds(events, { now, limit: rows + SPARE_SEEDS });
@@ -67,21 +67,24 @@ export function useBecause(rows: number): BecauseState {
         const seed = seeds[i];
         if (seed && answer.status === 'fulfilled') similar.set(seedKey(seed), answer.value);
       });
+      // The server answered for no seed: fail, so the query retries and is asked again later
+      // instead of keeping "could not load" as an answer.
+      if (seeds.length && !similar.size) throw new Error('no similar items');
       return {
         seeds,
         rows: buildBecauseRows(seeds, similar, recentPlays(events, now), {
           limit: rows,
           perRow: PER_ROW,
         }),
-        failed: seeds.length > 0 && similar.size === 0,
       };
     },
     enabled: ready && key !== null,
     // A new play keeps the rows on screen while they are worked out again; another user's never.
     placeholderData: (previous, q) => (q?.queryKey[1] === key ? previous : undefined),
-    staleTime: Number.POSITIVE_INFINITY,
+    // A new play changes the key; time alone moves the 14-day window, so the rows are read again
+    // when Home is opened after a while.
+    staleTime: 10 * 60_000,
   });
-  if (!query.data) return { status: 'loading', rows: [], seeds: [] };
-  const { rows: built, seeds, failed } = query.data;
-  return { status: failed ? 'failed' : 'ready', rows: built, seeds };
+  if (query.data) return { status: 'ready', ...query.data };
+  return { status: query.isError ? 'failed' : 'loading', rows: [], seeds: [] };
 }

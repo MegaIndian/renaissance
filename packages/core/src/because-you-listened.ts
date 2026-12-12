@@ -85,8 +85,8 @@ function add(map: Map<string, Bucket>, key: string, name: string, event: ListenE
   if (!event.skipped) bucket.plays += 1;
   if (event.at >= bucket.lastPlayed) {
     bucket.lastPlayed = event.at;
-    // The newest play names it, so a renamed tag shows its current name.
-    bucket.name = name;
+    // The newest play with a name names it, so a renamed tag shows its current name.
+    if (name) bucket.name = name;
   }
 }
 
@@ -223,7 +223,10 @@ export function buildBecauseRows(
 ): BecauseRow[] {
   const perRow = options.perRow ?? 12;
   const minPerRow = options.minPerRow ?? 3;
-  const seen = new Set<string>(seeds.map(seedKey));
+  // Every seed and every seed's artist: a row never suggests what another row is named after.
+  const seen = new Set<string>(
+    seeds.flatMap((seed) => [seedKey(seed), seedKey({ kind: 'artist', id: seed.artistId })]),
+  );
   const rows: BecauseRow[] = [];
   for (const seed of seeds) {
     if (options.limit !== undefined && rows.length >= options.limit) break;
@@ -235,8 +238,9 @@ export function buildBecauseRows(
       for (const artist of answer.artists ?? []) {
         if (artists.length >= perRow) break;
         const key = seedKey({ kind: 'artist', id: artist.id });
-        const played = [artist.id, ...(artist.ids ?? [])].some((id) => recent.artistIds.has(id));
-        if (seen.has(key) || played) continue;
+        const ids = [artist.id, ...(artist.ids ?? [])];
+        const shown = ids.some((id) => seen.has(seedKey({ kind: 'artist', id })));
+        if (shown || ids.some((id) => recent.artistIds.has(id))) continue;
         seen.add(key);
         artists.push(artist);
       }
