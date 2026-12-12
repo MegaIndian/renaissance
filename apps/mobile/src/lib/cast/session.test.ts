@@ -3,7 +3,14 @@ import type { AudioEvent, AudioPort, ServerAdapter, Session, Track } from '@rena
 
 import { FakeCastSdk, FakeSession } from '@/test/fake-cast';
 
-import { castStore, initCast, resetCastForTests, startCasting, stopCasting } from './session';
+import {
+  castStore,
+  initCast,
+  resetCastForTests,
+  SEARCH_MS,
+  startCasting,
+  stopCasting,
+} from './session';
 import type { CastHost } from './session';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -75,7 +82,7 @@ function setup() {
   const session = { userId: 'u', token: 'k' } as unknown as Session;
   const adapter = {
     streamUrl: (_s: unknown, t: Track, _q: unknown, ps?: string, direct?: boolean) =>
-      `http://jf:8096/Audio/${t.id}/universal?ApiKey=k&ps=${ps ?? ''}&direct=${direct ? 1 : 0}`,
+      `http://jf:8096/Audio/${t.id}/universal?ApiKey=k&Container=mp3,m4a%7Calac&ps=${ps ?? ''}&direct=${direct ? 1 : 0}`,
     reportPlayback: () => Promise.resolve(),
   } as unknown as ServerAdapter;
   const player = new Player({
@@ -103,16 +110,31 @@ describe('casting from the phone (F51)', () => {
   afterEach(() => resetCastForTests());
 
   it('the button opens the picker after starting the search, and says when no TV was found', async () => {
+    jest.useFakeTimers();
+    try {
+      const { sdk } = setup();
+      await startCasting();
+      sdk.stateChanged.fire('noDevicesAvailable');
+      expect(sdk.discovery).toBe(1);
+      expect(sdk.dialogs).toBe(1);
+      // The SDK says "none" until it has looked: nothing is said yet.
+      expect(castStore.get()).toMatchObject({ status: 'off', noDevices: true, searched: false });
+      await jest.advanceTimersByTimeAsync(SEARCH_MS);
+      expect(castStore.get()).toMatchObject({ noDevices: true, searched: true });
+      sdk.stateChanged.fire('notConnected');
+      expect(castStore.get().noDevices).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('pressed while a TV is being joined, the button gives up on it', () => {
     const { sdk } = setup();
-    await flush();
-    expect(castStore.get()).toMatchObject({ status: 'off', noDevices: false, searched: false });
-    sdk.stateChanged.fire('noDevicesAvailable');
-    await startCasting();
-    expect(sdk.discovery).toBe(1);
-    expect(sdk.dialogs).toBe(1);
-    expect(castStore.get()).toMatchObject({ status: 'off', noDevices: true, searched: true });
-    sdk.stateChanged.fire('notConnected');
-    expect(castStore.get().noDevices).toBe(false);
+    sdk.starting.fire();
+    expect(castStore.get().status).toBe('connecting');
+    stopCasting();
+    expect(castStore.get().status).toBe('off');
+    expect(sdk.ended).toEqual([true]);
   });
 
   it('moves a playing song to the TV from the same second, with its metadata and art', async () => {
@@ -130,6 +152,10 @@ describe('casting from the phone (F51)', () => {
     expect(load.startTime).toBe(42);
     expect(load.autoplay).toBe(true);
     expect(load.mediaInfo?.contentUrl).toMatch(/^http:\/\/jf:8096\/Audio\/1\/universal\?ApiKey=k/);
+    // The TV's containers, not the phone's (no ALAC).
+    expect(load.mediaInfo?.contentUrl).toContain(
+      'Container=mp3%2Caac%2Cm4a%7Caac%2Cflac%2Cogg%7Copus%2Cogg%7Cvorbis%2Cwebm%7Copus%2Cwav&',
+    );
     expect(load.mediaInfo?.contentType).toBe('audio/flac');
     expect(load.mediaInfo?.metadata).toEqual({
       type: 'musicTrack',
@@ -213,6 +239,18 @@ describe('casting from the phone (F51)', () => {
     expect(toasts.at(-1)).toBe('cast.ended');
     await player.play();
     expect(phone.log).toContain('load /Audio/1/universal@120');
+  });
+
+  it('after the app stopped casting, the TV ending a later session is still told', async () => {
+    const { player, sdk, toasts } = setup();
+    player.playTracks(tracks, 0);
+    sdk.pick();
+    await flush();
+    stopCasting();
+    sdk.pick();
+    await flush();
+    sdk.dropFromTv();
+    expect(toasts.at(-1)).toBe('cast.ended');
   });
 
   it('a paused song goes to the TV only when Play is pressed', async () => {

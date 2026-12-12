@@ -215,6 +215,43 @@ describe('RemoteAudioPort', () => {
     expect(events).toEqual([]);
   });
 
+  it('a session joined paused ignores the receiver until a song is sent', async () => {
+    const { control, port, events } = setup();
+    control.emit({ type: 'state', state: 'playing' });
+    control.emit({ type: 'time', position: 99 });
+    port.load('http://h/a', 10, { track: song, method: 'direct' });
+    control.emit({ type: 'state', state: 'idle', idleReason: 'finished' });
+    expect(events).toEqual([]);
+    expect(port.position()).toBe(10);
+    await port.play();
+    control.emit({ type: 'time', position: 11 });
+    expect(events.at(-1)).toEqual({ type: 'time', position: 11, duration: 200 });
+  });
+
+  it('a load replaced by a newer one settles quietly (a fast Next, Next)', async () => {
+    const settle: { resolve: () => void; reject: (e: Error) => void }[] = [];
+    const control = new FakeControl();
+    control.load = (request) => {
+      control.loads.push(request);
+      return new Promise<void>((resolve, reject) => settle.push({ resolve, reject }));
+    };
+    const port = new RemoteAudioPort(control);
+    const events: AudioEvent[] = [];
+    port.on((e) => events.push(e));
+    port.load('http://h/a');
+    const first = port.play();
+    port.load('http://h/b');
+    const second = port.play();
+    settle[0]?.reject(new Error('LOAD_CANCELLED'));
+    await expect(first).resolves.toBeUndefined();
+    // The old song's reports still wait for the newer load.
+    control.emit({ type: 'state', state: 'idle', idleReason: 'interrupted' });
+    expect(events).toEqual([]);
+    settle[1]?.resolve();
+    await second;
+    expect(events).toEqual([{ type: 'playing' }]);
+  });
+
   it('a refused load rejects play', async () => {
     const { control, port } = setup();
     control.refuse = true;

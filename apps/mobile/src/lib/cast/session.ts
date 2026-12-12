@@ -75,13 +75,14 @@ interface Active {
 }
 
 const NO_DEVICES = 'noDevicesAvailable';
+/** How long the search runs before "no TV found" may show: the SDK says none until it has looked. */
+export const SEARCH_MS = 4000;
 
 let sdk: CastSdkLike | null = null;
 let host: CastHost | null = null;
 let subscriptions: Subscription[] = [];
 let active: Active | null = null;
-/** Set while the app ends the session itself, so its end is not told as the TV stopping. */
-let stopping = false;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
 function patch(partial: Partial<CastState>): void {
   castStore.set({ ...castStore.get(), ...partial });
@@ -175,15 +176,14 @@ export function initCast(h: CastHost, castSdk: CastSdkLike): void {
     sm.onSessionEnded((_session, error) => {
       const h = host;
       if (!h) return;
-      const ours = stopping;
-      stopping = false;
+      // Stopped from the app: the sound is already back and the toast said so.
       if (!active) {
         off();
         return;
       }
       handBack(h, false);
       if (error) h.debug('cast session ended', error);
-      if (!ours) h.toast(h.t('cast.ended'));
+      h.toast(h.t('cast.ended'));
     }),
     castSdk.onCastStateChanged((state) => patch({ noDevices: state === NO_DEVICES })),
   ];
@@ -204,7 +204,12 @@ export function initCast(h: CastHost, castSdk: CastSdkLike): void {
 export async function startCasting(): Promise<void> {
   const castSdk = sdk;
   if (!castSdk || castStore.get().status !== 'off') return;
-  patch({ searched: true });
+  if (searchTimer) clearTimeout(searchTimer);
+  patch({ searched: false });
+  searchTimer = setTimeout(() => {
+    searchTimer = undefined;
+    patch({ searched: true });
+  }, SEARCH_MS);
   try {
     await castSdk.discoveryManager.startDiscovery();
     await castSdk.showCastDialog();
@@ -214,17 +219,26 @@ export async function startCasting(): Promise<void> {
   }
 }
 
-/** Stop casting from the app: the song carries on here from the same second. */
+/**
+ * Stop casting from the app: the song carries on here from the same second. Pressed while a TV is
+ * still being joined, it gives up on that TV.
+ */
 export function stopCasting(): void {
   const h = host;
   const castSdk = sdk;
-  if (!h || !castSdk || !active) return;
+  if (!h || !castSdk) return;
+  const end = () =>
+    castSdk.sessionManager
+      .endCurrentSession(true)
+      .catch((error: unknown) => h.debug('cast end failed', error));
+  if (!active) {
+    if (castStore.get().status !== 'connecting') return;
+    off();
+    void end();
+    return;
+  }
   handBack(h, true);
-  stopping = true;
-  castSdk.sessionManager.endCurrentSession(true).catch((error: unknown) => {
-    stopping = false;
-    h.debug('cast end failed', error);
-  });
+  void end();
   h.toast(h.t('cast.backHere'));
 }
 
@@ -236,6 +250,7 @@ export function resetCastForTests(): void {
   sdk = null;
   host = null;
   active = null;
-  stopping = false;
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = undefined;
   castStore.set({ status: 'off', device: null, noDevices: false, searched: false });
 }

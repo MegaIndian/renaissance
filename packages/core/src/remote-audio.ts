@@ -116,6 +116,8 @@ export class RemoteAudioPort implements AudioPort {
   private seekAfterLoad: number | null = null;
   /** Set when the song on the receiver started; its `finished` is reported once. */
   private live = false;
+  /** Counts the loads sent: a load replaced by a newer one settles quietly. */
+  private generation = 0;
   private pos = 0;
   private dur = 0;
 
@@ -130,8 +132,9 @@ export class RemoteAudioPort implements AudioPort {
   }
 
   private onChange(change: RemoteChange): void {
-    // Until the new song is on the receiver, its times and states are the old song's.
-    if (this.loading) return;
+    // Until the new song is on the receiver, its times and states are the old song's; before the
+    // first send (a session joined paused), they are about media this port never put there.
+    if (this.loading || this.pending || !this.last) return;
     switch (change.type) {
       case 'time':
         this.pos = change.position;
@@ -194,8 +197,10 @@ export class RemoteAudioPort implements AudioPort {
     this.loading = true;
     this.pauseAfterLoad = false;
     this.seekAfterLoad = null;
+    const generation = ++this.generation;
     return this.control.load(request).then(
       () => {
+        if (generation !== this.generation) return;
         this.loading = false;
         this.live = true;
         this.pos = song.position;
@@ -213,6 +218,8 @@ export class RemoteAudioPort implements AudioPort {
         }
       },
       (error: unknown) => {
+        // A load the receiver dropped for a newer one (a fast Next, Next) is not a failure.
+        if (generation !== this.generation) return;
         this.loading = false;
         throw error instanceof Error ? error : new Error('cast');
       },
@@ -277,6 +284,7 @@ export class RemoteAudioPort implements AudioPort {
   }
 
   destroy(): void {
+    this.generation += 1;
     this.stop();
     this.listeners.clear();
     this.pending = null;

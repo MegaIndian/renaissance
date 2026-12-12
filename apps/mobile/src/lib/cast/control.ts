@@ -59,6 +59,20 @@ const IDLE_REASONS: Record<string, RemoteIdleReason> = {
   cancelled: 'cancelled',
 };
 
+/**
+ * Containers the Default Media Receiver plays, in the universal endpoint's syntax. The phone's own
+ * list lets ALAC through, which the TV can't play; on the TV Jellyfin converts it to MP3 instead.
+ */
+export const CAST_CONTAINERS = 'mp3,aac,m4a|aac,flac,ogg|opus,ogg|vorbis,webm|opus,wav';
+
+/** The stream URL for the receiver: a universal stream asks for the TV's containers. */
+export function forReceiver(url: string): string {
+  return url.replace(
+    /([?&])Container=[^&]*/,
+    (_match, sep: string) => `${sep}Container=${encodeURIComponent(CAST_CONTAINERS)}`,
+  );
+}
+
 /** The TV's volume is read every few progress ticks: the SDK sends no event when it changes. */
 const VOLUME_EVERY = 3;
 
@@ -136,7 +150,7 @@ export function createCastControl(
         autoplay: request.autoplay,
         startTime: request.position,
         mediaInfo: {
-          contentUrl: request.url,
+          contentUrl: forReceiver(request.url),
           contentType: request.contentType,
           streamType: MediaStreamType.BUFFERED,
           ...(request.duration ? { streamDuration: request.duration } : {}),

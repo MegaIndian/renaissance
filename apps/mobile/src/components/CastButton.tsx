@@ -42,9 +42,10 @@ function labelFor(t: TFunction, state: CastState): string {
   return state.status === 'connecting' ? t('cast.connecting') : t('cast.start');
 }
 
-function toggle(on: boolean): void {
-  if (on) stopCasting();
-  else void startCasting();
+/** Off: open the picker. On, or still joining a TV: bring the sound back to the phone. */
+function toggle(state: CastState): void {
+  if (state.status === 'off') void startCasting();
+  else stopCasting();
 }
 
 /**
@@ -63,7 +64,7 @@ export function CastBarButton() {
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: on }}
-      onPress={() => toggle(on)}
+      onPress={() => toggle(state)}
       style={[
         styles.icon,
         {
@@ -106,7 +107,7 @@ export function CastRow() {
         icon="cast"
         label={label}
         active={on}
-        onPress={() => toggle(on)}
+        onPress={() => toggle(state)}
       />
       {line ? (
         <Text

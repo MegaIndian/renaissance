@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import CastContext from 'react-native-google-cast';
 
-import { castStore, resetCastForTests } from '@/lib/cast/session';
+import { castStore, resetCastForTests, SEARCH_MS } from '@/lib/cast/session';
 import { renderWithApp } from '@/test/render';
 
 import { CastBarButton, CastRow } from './CastButton';
@@ -17,9 +17,13 @@ describe('cast button (F51)', () => {
     expect(button.props.accessibilityLabel).toBe('Cast to a TV');
     // Before a first search, "no devices" is the SDK's starting state and is not shown.
     expect(screen.queryByTestId('cast-line')).toBeNull();
+    jest.useFakeTimers();
     await fireEvent.press(button);
     expect(CastContext.discoveryManager.startDiscovery).toHaveBeenCalled();
     expect(CastContext.showCastDialog).toHaveBeenCalled();
+    expect(screen.queryByTestId('cast-line')).toBeNull();
+    await act(() => jest.advanceTimersByTimeAsync(SEARCH_MS));
+    jest.useRealTimers();
     expect(screen.getByTestId('cast-line').props.children).toBe(
       'No Chromecast or Google TV found on this Wi-Fi',
     );
