@@ -64,6 +64,13 @@ export const routes: RouteObject[] = [
         ),
       },
       {
+        path: 'rediscover',
+        lazy: lazyRoute(
+          withStrings(() => import('./routes/Rediscover'), ['rediscover', 'library', 'tracks']),
+          (m) => m.Rediscover,
+        ),
+      },
+      {
         path: 'search',
         lazy: lazyRoute(
           withStrings(() => import('./routes/Search'), ['search', 'library', 'tracks']),

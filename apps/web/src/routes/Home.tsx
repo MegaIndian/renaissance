@@ -1,10 +1,11 @@
 import { greetingKey, sortItems } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
-import { useMemo } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { playNow } from '../lib/actions';
-import { useStrings } from '../lib/i18n';
+import { useStrings, withStrings } from '../lib/i18n';
 import { useMode } from '../lib/mode';
 import { useLibrary, useRecentlyPlayed, useSession } from '../lib/queries';
 import { Button, LinkButton } from '../components/Button';
@@ -16,10 +17,19 @@ import { SyncStatus } from '../components/SyncStatus';
 
 const HOME = { kind: 'home' } as const;
 
+/** Rediscover (F45): its own chunk with its strings, so the shell carries only this. */
+const RediscoverRow = lazy(() =>
+  withStrings(() => import('../components/RediscoverRow'), ['rediscover', 'library'])().then(
+    (m) => ({ default: m.RediscoverRow }),
+    // An optional row: if its chunk or strings cannot load (offline), Home shows what it had.
+    () => ({ default: ({ fallback }: { fallback?: ReactNode }) => fallback ?? null }),
+  ),
+);
+
 /**
  * Home (F7, F84). Simple mode, the default: greeting and three rows (My songs, Recently played, Made
- * for you), big type from the root scale. Advanced adds Recently added and Most played and names the
- * phase mixes arrive in. Signed out, one EmptyState carries the only primary action: Sign in.
+ * for you, which the Rediscover row replaces when it has something, F45), big type from the root
+ * scale. Advanced adds Recently added, Most played and Rediscover, and names the phase mixes arrive in. Signed out, one EmptyState carries the only primary action: Sign in.
  * Its strings are the `home` namespace.
  */
 export function Home({ now = new Date() }: { now?: Date }) {
@@ -117,6 +127,17 @@ export function Home({ now = new Date() }: { now?: Date }) {
     );
   }
 
+  const mixes = (
+    <section className="flex flex-col gap-2" aria-label={t('home.mixes')}>
+      <h2 className="text-heading font-semibold">{t('home.mixes')}</h2>
+      <EmptyState
+        title={t('home.mixesEmpty')}
+        {...(mode === 'advanced' ? { description: t('home.mixesPhase') } : {})}
+        quiet={mode !== 'advanced'}
+      />
+    </section>
+  );
+
   const trackRow = (tracks: Track[]) =>
     tracks.map((track, i) => (
       <RowItem key={track.id}>
@@ -176,14 +197,11 @@ export function Home({ now = new Date() }: { now?: Date }) {
           </Row>
         </>
       ) : null}
-      <section className="flex flex-col gap-2" aria-label={t('home.mixes')}>
-        <h2 className="text-heading font-semibold">{t('home.mixes')}</h2>
-        <EmptyState
-          title={t('home.mixesEmpty')}
-          {...(mode === 'advanced' ? { description: t('home.mixesPhase') } : {})}
-          quiet={mode !== 'advanced'}
-        />
-      </section>
+      {/* Simple mode: the Rediscover row takes the place of "Made for you" when it has something. */}
+      <Suspense fallback={mode === 'advanced' ? null : mixes}>
+        <RediscoverRow mode={mode} fallback={mode === 'advanced' ? null : mixes} />
+      </Suspense>
+      {mode === 'advanced' ? mixes : null}
       {favorites.length || recent.length ? (
         <div className="flex gap-2">
           <Button
