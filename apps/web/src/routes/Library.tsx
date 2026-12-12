@@ -39,7 +39,7 @@ const sortKeysFor: Record<Section, readonly SortKey[]> = {
   artists: ['name', 'random'],
   albumArtists: ['name', 'random'],
   albums: ['name', 'dateAdded', 'year', 'playCount', 'random'],
-  tracks: ['name', 'dateAdded', 'year', 'playCount', 'lastPlayed', 'random'],
+  tracks: ['name', 'dateAdded', 'year', 'playCount', 'lastPlayed', 'rating', 'random'],
   genres: ['name'],
   years: ['name'],
   playlists: ['name', 'dateAdded'],

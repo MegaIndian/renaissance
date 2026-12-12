@@ -133,19 +133,25 @@ export class FakeAudio implements AudioPort {
 
 export interface FakeAdapterCalls {
   favorites: { id: string; favorite: boolean }[];
+  ratings: { id: string; stars: number | null }[];
   reports: PlaybackReport[];
   playlists: string[];
 }
 
 export interface FakeAdapterOptions {
-  fail?: { favorites?: boolean };
+  fail?: { favorites?: boolean; ratings?: boolean };
   /** Awaited before a favourite call answers, so a test can hold the server's answer back. */
   favoritesGate?: () => Promise<void>;
 }
 
 export function fakeAdapter(options: FakeAdapterOptions = {}) {
   const fail = options.fail ?? {};
-  const calls: FakeAdapterCalls = { favorites: [], reports: [], playlists: [] };
+  const calls: FakeAdapterCalls = {
+    favorites: [],
+    ratings: [],
+    reports: [],
+    playlists: [],
+  };
   const page = <T>(items: T[]): Promise<{ items: T[]; total: number }> =>
     Promise.resolve({ items, total: items.length });
   const adapter = {
@@ -162,6 +168,13 @@ export function fakeAdapter(options: FakeAdapterOptions = {}) {
         await options.favoritesGate?.();
         if (fail.favorites) throw new Error('down');
         calls.favorites.push({ id, favorite });
+      },
+    },
+    ratings: {
+      set: (_s: Session, id: string, stars: number | null) => {
+        if (fail.ratings) return Promise.reject(new Error('down'));
+        calls.ratings.push({ id, stars });
+        return Promise.resolve();
       },
     },
     playlists: {

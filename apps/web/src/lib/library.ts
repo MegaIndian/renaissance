@@ -614,27 +614,35 @@ export function patchItems<K extends CacheKind>(
 export async function applyUserDataChanges(changes: UserDataChange[]): Promise<void> {
   if (!changes.length) return;
   const byId = new Map(changes.map((c) => [c.itemId, c]));
-  const merge = (item: CacheItem): CacheItem => {
-    const change = byId.get(item.id);
-    if (!change) return item;
-    const next = {
-      ...item,
-      ...(change.isFavorite !== undefined ? { isFavorite: change.isFavorite } : {}),
-      ...(change.playCount !== undefined ? { playCount: change.playCount } : {}),
-      ...(change.lastPlayed !== undefined ? { lastPlayed: change.lastPlayed } : {}),
-    } as CacheItem;
-    const same = (['isFavorite', 'playCount', 'lastPlayed'] as const).every(
-      (key) => (next as Record<string, unknown>)[key] === (item as Record<string, unknown>)[key],
-    );
-    return same ? item : next;
-  };
+  const merge =
+    (kind: CacheKind) =>
+    (item: CacheItem): CacheItem => {
+      const change = byId.get(item.id);
+      if (!change) return item;
+      const next = {
+        ...item,
+        ...(change.isFavorite !== undefined ? { isFavorite: change.isFavorite } : {}),
+        ...(change.playCount !== undefined ? { playCount: change.playCount } : {}),
+        ...(change.lastPlayed !== undefined ? { lastPlayed: change.lastPlayed } : {}),
+      } as CacheItem;
+      // Only songs carry a rating (F18); `null` is a rating cleared on another device.
+      if (kind === 'track' && change.rating !== undefined) {
+        const record = next as Record<string, unknown>;
+        if (change.rating === null) delete record['rating'];
+        else record['rating'] = change.rating;
+      }
+      const same = (['isFavorite', 'playCount', 'lastPlayed', 'rating'] as const).every(
+        (key) => (next as Record<string, unknown>)[key] === (item as Record<string, unknown>)[key],
+      );
+      return same ? item : next;
+    };
   const known = new Set<string>();
   const { snapshot } = libraryStore.get();
   for (const kind of ['track', 'album', 'artist', 'playlist'] as const) {
     for (const item of snapshot[LIST_KEY[kind]] as CacheItem[]) {
       if (byId.has(item.id)) known.add(item.id);
     }
-    patchItems(kind, merge, { broadcast: false });
+    patchItems(kind, merge(kind), { broadcast: false });
   }
   // The push names whatever any device touched, films included: one request for the unknown ids,
   // sorted by the type the server returns, and no more than a page of them per push (a bigger

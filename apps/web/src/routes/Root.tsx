@@ -12,11 +12,13 @@ import { Sidebar } from '../components/Sidebar';
 import { TabBar } from '../components/TabBar';
 import { Toast } from '../components/Toast';
 import { focusRing } from '../components/focus';
+import { dialogStore } from '../lib/dialogs';
 import { withStrings } from '../lib/i18n';
 import { useIsDesktop } from '../lib/media';
 import { useMode } from '../lib/mode';
 import { useSession } from '../lib/queries';
 import { routeTitleKey, setTitle } from '../lib/title';
+import { useStoreSlice } from '../lib/useStore';
 
 /**
  * Dialogs render nothing until one opens; their code, the playlist actions and their strings
@@ -25,6 +27,13 @@ import { routeTitleKey, setTitle } from '../lib/title';
 const Dialogs = lazy(() =>
   withStrings(() => import('../components/Dialogs'), ['playlist', 'tracks'])().then((m) => ({
     default: m.Dialogs,
+  })),
+);
+
+/** The song menu's stars (F18), its own chunk with the `tracks` strings, loaded when first opened. */
+const RateTrack = lazy(() =>
+  withStrings(() => import('../components/RateTrack'), ['tracks'])().then((m) => ({
+    default: m.RateTrackHost,
   })),
 );
 
@@ -38,6 +47,7 @@ const Dialogs = lazy(() =>
  */
 export function Root({ children }: { children?: ReactNode }) {
   const { t, i18n } = useTranslation();
+  const rating = useStoreSlice(dialogStore, (d) => d?.kind === 'rate');
   const desktop = useIsDesktop();
   const session = useSession();
   const mode = useMode();
@@ -113,6 +123,7 @@ export function Root({ children }: { children?: ReactNode }) {
       </div>
       <Suspense fallback={null}>
         <Dialogs />
+        {rating ? <RateTrack /> : null}
       </Suspense>
     </div>
   );

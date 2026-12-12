@@ -42,6 +42,7 @@ export function TrackRow({
   hideAlbumLink,
   hideArtistLink,
   leading,
+  trailing,
   dragHandleProps,
 }: {
   track: Track;
@@ -60,6 +61,8 @@ export function TrackRow({
   hideArtistLink?: boolean;
   /** A drag handle or a checkbox, rendered before the art. */
   leading?: ReactNode;
+  /** Shown before the duration (the album page's stars in advanced mode). */
+  trailing?: ReactNode;
   dragHandleProps?: React.HTMLAttributes<HTMLElement>;
 }) {
   const { t } = useTranslation();
@@ -122,6 +125,7 @@ export function TrackRow({
           <span className="w-full truncate text-caption text-muted-foreground">{sub}</span>
         ) : null}
       </button>
+      {trailing}
       <span className="hidden shrink-0 font-mono text-caption text-muted-foreground sm:inline">
         {formatDuration(track.duration)}
       </span>

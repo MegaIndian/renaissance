@@ -6,6 +6,7 @@ import { addToQueue, playNext, playNow } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
 import { titleOf } from '../lib/names';
+import { canRate } from '../lib/ratings';
 import { isNotFound, useAlbum, useAlbumTracks } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
@@ -15,6 +16,7 @@ import { EmptyState } from '../components/EmptyState';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
 import { Menu } from '../components/Menu';
+import { TrackRating } from '../components/StarRating';
 import { TrackRow } from '../components/TrackRow';
 import { focusRing } from '../components/focus';
 
@@ -55,6 +57,8 @@ export function AlbumPage() {
     .filter(Boolean)
     .join(' · ');
   const discs = groupByDisc(tracks);
+  // Stars beside each song in advanced mode (F18); simple mode keeps the heart alone.
+  const stars = mode === 'advanced' && canRate();
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
@@ -166,6 +170,7 @@ export function AlbumPage() {
                       playing={track.id === currentId}
                       paused={paused}
                       onPlay={() => playNow(tracks, index)}
+                      trailing={stars ? <TrackRating track={track} size="sm" /> : undefined}
                     />
                   </li>
                 );

@@ -5,6 +5,9 @@ import { useNavigate } from 'react-router';
 import { titleOf } from '../lib/names';
 import { addToQueue, playNext, toggleFavorite } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
+import { libraryStore } from '../lib/library';
+import { useMode } from '../lib/mode';
+import { sessionStore } from '../lib/session';
 import { Menu } from './Menu';
 import type { MenuItem } from './Menu';
 
@@ -23,6 +26,13 @@ export function TrackMenu({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const mode = useMode();
+  // Stars are advanced mode's (F18); simple mode keeps the heart alone.
+  const rate = mode === 'advanced' && !!sessionStore.get().adapter?.ratings;
+  // The cache's rating: the player's copy of a song does not follow a rating made elsewhere.
+  const rating = rate
+    ? (libraryStore.get().snapshot.tracks.find((x) => x.id === track.id) ?? track).rating
+    : undefined;
   const items: MenuItem[] = [
     { key: 'next', label: t('queue.playNext'), icon: 'next', onSelect: () => playNext([track], t) },
     {
@@ -43,6 +53,17 @@ export function TrackMenu({
       icon: track.isFavorite ? 'heartFilled' : 'heart',
       onSelect: () => void toggleFavorite('track', track, t),
     },
+    ...(rate
+      ? [
+          {
+            key: 'rate',
+            label: t('rating.rate'),
+            icon: 'star' as const,
+            hint: rating === undefined ? t('rating.unrated') : t('rating.stars', { count: rating }),
+            onSelect: () => openDialog({ kind: 'rate', track }),
+          },
+        ]
+      : []),
     ...(track.albumId && !hideAlbumLink
       ? [
           {

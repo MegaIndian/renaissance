@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 
 import { withStrings } from '../lib/i18n';
 import { useMode } from '../lib/mode';
+import { canRate } from '../lib/ratings';
 import { titleOf } from '../lib/names';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from '../components/Artwork';
@@ -11,6 +12,7 @@ import { EmptyState } from '../components/EmptyState';
 import { moodStore } from '../lib/mood';
 import { useStoreValue } from '../lib/useStore';
 import { FavoriteButton } from '../components/FavoriteButton';
+import { TrackRating } from '../components/StarRating';
 import { Icon } from '../components/Icon';
 import { PlaybackDetails, Scrubber, TransportControls } from '../components/PlayerControls';
 import { TrackMenu } from '../components/TrackMenu';
@@ -103,6 +105,11 @@ export function NowPlaying() {
               <p className="truncate text-body text-muted-foreground">{track.artistName}</p>
             )}
             <PlaybackDetails />
+            {mode === 'advanced' && canRate() ? (
+              <div className="mt-1" data-testid="now-playing-rating">
+                <TrackRating track={track} />
+              </div>
+            ) : null}
             {status === 'error' ? (
               <p className="text-caption text-danger" role="alert">
                 {error === 'signed-out' ? t('player.signedOut') : t('player.error')}
