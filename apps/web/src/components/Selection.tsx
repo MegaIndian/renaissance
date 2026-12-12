@@ -1,5 +1,5 @@
 import type { Track } from '@renaissance/core';
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { withStrings } from '../lib/i18n';
@@ -30,11 +30,26 @@ export function SelectionControls({
   remove?: BulkRemove;
 }) {
   const { t } = useTranslation();
+  const select = useRef<HTMLButtonElement>(null);
+  const was = useRef(selection.active);
+  // Leaving selection drops focus with the bar or the checkboxes; it goes back to Select.
+  useEffect(() => {
+    if (was.current && !selection.active) {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (lost) select.current?.focus({ preventScroll: true });
+    }
+    was.current = selection.active;
+  }, [selection.active]);
   if (!selection.total) return null;
   if (!selection.active) {
     return (
       <div className="flex justify-end">
-        <Button tone="ghost" onClick={selection.enter} aria-label={t('selection.selectSongs')}>
+        <Button
+          ref={select}
+          tone="ghost"
+          onClick={selection.enter}
+          aria-label={t('selection.selectSongs')}
+        >
           <Icon name="check" className="size-4" />
           {t('selection.select')}
         </Button>

@@ -8,10 +8,12 @@ import {
   extendRange,
   favoriteChanges,
   pruneSelection,
+  reinsertionTargets,
   removalOrder,
   selectAll,
   selectRange,
   selectedKeys,
+  settleInPool,
   toggleKey,
   undoOnce,
 } from '../src/selection';
@@ -135,5 +137,37 @@ describe('bulk undo', () => {
 
   it('removes queue positions from the back, once each', () => {
     expect(removalOrder([3, 7, 3, 5, -1])).toEqual([7, 5, 3]);
+  });
+
+  it('puts removed queue songs back at their old places, after the song now playing', () => {
+    expect(reinsertionTargets([5, 2, 3], 0)).toEqual([2, 3, 5]);
+    // Playback moved on to position 3: nothing goes back into what already played.
+    expect(reinsertionTargets([2, 3, 5], 3)).toEqual([4, 5, 6]);
+    expect(reinsertionTargets([], 0)).toEqual([]);
+  });
+
+  it('runs bulk server calls a few at a time and keeps each result in place', async () => {
+    let running = 0;
+    let most = 0;
+    const results = await settleInPool([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 1));
+      running--;
+      if (n === 4) throw new Error('refused');
+      return n * 10;
+    });
+    expect(most).toBe(3);
+    expect(results.map((r) => r.status)).toEqual([
+      'fulfilled',
+      'fulfilled',
+      'fulfilled',
+      'rejected',
+      'fulfilled',
+      'fulfilled',
+      'fulfilled',
+    ]);
+    expect(results[6]).toEqual({ status: 'fulfilled', value: 70 });
+    expect(await settleInPool([], 3, () => Promise.resolve(1))).toEqual([]);
   });
 });

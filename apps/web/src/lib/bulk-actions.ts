@@ -3,7 +3,13 @@
  * whole batch (DESIGN.md rule 10). Play next, Add to queue and Add to playlist reuse the single-song
  * actions, which already take a list; this module holds what they do not cover.
  */
-import { favoriteChanges, removalOrder, undoOnce } from '@renaissance/core/selection';
+import {
+  favoriteChanges,
+  reinsertionTargets,
+  removalOrder,
+  settleInPool,
+  undoOnce,
+} from '@renaissance/core/selection';
 import type { CacheItem, Track } from '@renaissance/core';
 import type { IconName } from '@renaissance/design';
 import type { TFunction } from 'i18next';
@@ -14,17 +20,32 @@ import { getPlayer } from './player';
 import { sessionStore } from './session';
 import { toast } from './toast';
 
-/** Play the picked songs in list order; Undo puts the queue back as it was. */
+/**
+ * Play the picked songs in list order. Undo puts the queue back as it was: empty stops the music,
+ * otherwise the old song comes back where it was, playing if it was playing.
+ */
 export function playSelection(tracks: Track[], t: TFunction): void {
   if (!tracks.length) return;
   const player = getPlayer();
-  const before = player.snapshot.queue;
-  const position = player.snapshot.position;
+  const { queue: before, position, status } = player.snapshot;
+  const wasPlaying = status === 'playing' || status === 'loading';
   playNow(tracks, 0);
   toast(t('queue.startedPlayingCount', { count: tracks.length }), {
-    undo: () => player.restore(before, position),
+    undo: undoOnce([
+      () => {
+        if (before.index < 0) {
+          player.clear();
+          return;
+        }
+        player.restore(before, position);
+        if (wasPlaying) void player.play();
+      },
+    ]),
   });
 }
+
+/** Server calls a bulk favourite keeps in flight at once, so Select all on a big library is gentle. */
+const FAVOURITE_CALLS_AT_ONCE = 6;
 
 function setLocal(ids: ReadonlySet<string>, favorite: boolean, broadcast: boolean): void {
   patchItems(
@@ -55,12 +76,10 @@ export async function setFavorites(
   }
   setLocal(new Set(changing.map((x) => x.id)), favorite, false);
   const { adapter, session } = sessionStore.get();
-  const results = await Promise.allSettled(
-    changing.map((track) => {
-      if (!adapter || !session) return Promise.reject(new Error('signed out'));
-      return adapter.favorites.set(session, track.id, favorite);
-    }),
-  );
+  const results = await settleInPool(changing, FAVOURITE_CALLS_AT_ONCE, (track) => {
+    if (!adapter || !session) return Promise.reject(new Error('signed out'));
+    return adapter.favorites.set(session, track.id, favorite);
+  });
   const done = changing.filter((_, i) => results[i]?.status === 'fulfilled');
   const failed = changing.filter((_, i) => results[i]?.status !== 'fulfilled');
   if (failed.length) setLocal(new Set(failed.map((x) => x.id)), !favorite, false);
@@ -78,31 +97,51 @@ export async function setFavorites(
   const flipped = done.map((x) => ({ ...x, isFavorite: favorite }));
   toast(
     failed.length
-      ? t('selection.favouritePartial', { count: done.length, failed: failed.length })
+      ? t('selection.favouritePartial', { count: failed.length })
       : t(favorite ? 'selection.favourited' : 'selection.unfavourited', { count: done.length }),
     { undo: undoOnce([() => void setFavorites(flipped, !favorite, t, { quiet: true })]) },
   );
 }
 
-/** Take picked songs out of the queue by position; Undo puts the queue back as it was. */
-export function removeFromQueue(indices: number[], t: TFunction): void {
-  const order = removalOrder(indices);
-  if (!order.length) return;
+/**
+ * Take songs out of the queue by position. Returns the Undo: it puts them back at their old places
+ * in the queue as it is by then, so the song playing keeps playing.
+ */
+export function removeQueueItems(indices: readonly number[]): () => void {
   const player = getPlayer();
-  const before = player.snapshot.queue;
+  const order = removalOrder(indices);
+  const items = player.snapshot.queue.items;
+  const removed = [...order]
+    .reverse()
+    .flatMap((index) => (items[index] ? [{ index, track: items[index] }] : []));
   for (const index of order) player.removeAt(index);
-  toast(t('selection.removedFromQueue', { count: order.length }), {
-    undo: undoOnce([() => player.restore(before, player.snapshot.position)]),
-  });
+  return undoOnce([
+    () => {
+      const targets = reinsertionTargets(
+        removed.map((r) => r.index),
+        player.snapshot.queue.index,
+      );
+      removed.forEach(({ track }, i) => {
+        player.addToEnd([track]);
+        const end = player.snapshot.queue.items.length - 1;
+        player.move(end, Math.min(targets[i] ?? end, end));
+      });
+    },
+  ]);
+}
+
+/** Bulk Remove from queue, with one Undo for all of them. */
+export function removeFromQueue(indices: number[], t: TFunction): void {
+  const count = removalOrder(indices).length;
+  if (!count) return;
+  const undo = removeQueueItems(indices);
+  toast(t('selection.removedFromQueue', { count }), { undo });
 }
 
 /**
- * EXTENSION POINT: Download (F34 offline downloads, parked PR #68).
- *
- * Downloads are not on main yet. When #68 lands, it registers its bulk action here, for example
- * `bulkExtensions.push({ key: 'download', icon: 'arrowDown', label: (t) => t('downloads.download'),
- * run: (tracks, t) => downloadTracks(tracks, t) })`, and the selection bar shows it after the
- * built-in actions with no other change. `run` must toast with one Undo like the actions above.
+ * EXTENSION POINT: Download (F34 offline downloads, parked PR #68). Downloads are not on main. A
+ * bulk action registered in `bulkExtensions` shows in the selection bar after the built-in actions
+ * and gets the picked songs in list order; like the actions above, it toasts with one Undo.
  */
 export interface BulkExtension {
   key: string;

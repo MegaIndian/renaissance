@@ -1,5 +1,6 @@
 import type { Track } from '@renaissance/core';
 import type { IconName } from '@renaissance/design';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { addToQueue, playNext } from '../lib/actions';
@@ -31,6 +32,13 @@ export function SelectionBar({
   remove?: BulkRemove | undefined;
 }) {
   const { t } = useTranslation();
+  const bar = useRef<HTMLDivElement>(null);
+  // Opened from the Select button, which this bar replaced, focus was dropped: it goes to the
+  // bar's first control. Opened from a row (Shift+arrow, Ctrl-click), focus stays with the rows.
+  useEffect(() => {
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (lost) bar.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+  }, []);
   const none = tracks.length === 0;
   const anyFavourite = tracks.some((x) => x.isFavorite);
   const anyNot = tracks.some((x) => !x.isFavorite);
@@ -105,8 +113,14 @@ export function SelectionBar({
 
   return (
     <div
+      ref={bar}
       role="toolbar"
       aria-label={t('selection.bar')}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        selection.exit();
+      }}
       className="sticky top-0 z-10 flex flex-col gap-2 border-b border-border bg-background py-2"
     >
       <div className="flex flex-wrap items-center gap-2">

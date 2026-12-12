@@ -54,6 +54,8 @@ export function VirtualList<T>({
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);
+    // Content above the list can change height (a selection bar opening): its parent resizes then.
+    if (el.parentElement) observer.observe(el.parentElement);
     return () => observer.disconnect();
   }, [container]);
 

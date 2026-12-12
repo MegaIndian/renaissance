@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { titleOf } from '../lib/names';
-import { removeFromQueue } from '../lib/bulk-actions';
+import { removeFromQueue, removeQueueItems } from '../lib/bulk-actions';
 import { getPlayer } from '../lib/player';
 import { useSelection } from '../lib/selection';
 import { toast } from '../lib/toast';
@@ -161,11 +161,8 @@ export function QueueList() {
                         icon: 'close',
                         tone: 'danger',
                         onSelect: () => {
-                          const before = queue;
-                          player.removeAt(queueIndex);
-                          toast(t('queue.removed', { title: titleOf(track, t) }), {
-                            undo: () => player.restore(before, player.snapshot.position),
-                          });
+                          const undo = removeQueueItems([queueIndex]);
+                          toast(t('queue.removed', { title: titleOf(track, t) }), { undo });
                         },
                       },
                     ]}

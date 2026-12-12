@@ -150,3 +150,40 @@ export function favoriteChanges<T extends { isFavorite?: boolean | undefined }>(
 export function removalOrder(indices: readonly number[]): number[] {
   return [...new Set(indices)].filter((i) => i >= 0).sort((a, b) => b - a);
 }
+
+/**
+ * Where removed queue songs go back on Undo: their old positions, in ascending order, but never at
+ * or before the song now playing (the queue may have moved on since), and never on top of each other.
+ */
+export function reinsertionTargets(indices: readonly number[], currentIndex: number): number[] {
+  const targets: number[] = [];
+  let floor = currentIndex + 1;
+  for (const index of [...new Set(indices)].filter((i) => i >= 0).sort((a, b) => a - b)) {
+    const at = Math.max(index, floor);
+    targets.push(at);
+    floor = at + 1;
+  }
+  return targets;
+}
+
+/** Run `task` over `items` with at most `limit` running at once; results keep the items' order. */
+export async function settleInPool<T, R>(
+  items: readonly T[],
+  limit: number,
+  task: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = new Array<PromiseSettledResult<R>>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        results[i] = { status: 'fulfilled', value: await task(items[i] as T) };
+      } catch (reason) {
+        results[i] = { status: 'rejected', reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return results;
+}

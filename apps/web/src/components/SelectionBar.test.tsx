@@ -225,8 +225,12 @@ describe('multi-select (F16)', () => {
     await user.click(within(bar).getByRole('button', { name: 'Remove from queue' }));
     expect(player.snapshot.queue.items.map((x) => x.id)).toEqual(['t1', 't3']);
     expect(toastStore.get()?.message).toBe('Removed 2 songs from the queue');
+    const status = player.snapshot.status;
     act(() => toastStore.get()?.undo?.());
     expect(player.snapshot.queue.items.map((x) => x.id)).toEqual(['t1', 't2', 't3', 't4']);
+    // The song playing was never touched: the undo puts songs back around it.
+    expect(player.snapshot.status).toBe(status);
+    expect(player.snapshot.queue.index).toBe(0);
   });
 
   it('the album page: rows are a multiselect grid and Play next takes the picked songs', async () => {
@@ -260,6 +264,43 @@ describe('multi-select (F16)', () => {
     await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(calls.playlists).toEqual(['remove p1 e3']);
     expect(toastStore.get()?.message).toBe('Removed 1 song from Drive');
+  });
+
+  it('Undo of a bulk Play on an empty queue stops the music and empties the queue', async () => {
+    const { user, player } = await openSongs();
+    await user.click(screen.getByRole('button', { name: 'Select songs' }));
+    await screen.findByRole('toolbar', { name: 'Selected songs' });
+    await user.click(checkbox('Carefree'));
+    await user.click(
+      within(screen.getByRole('toolbar', { name: 'Selected songs' })).getByRole('button', {
+        name: 'Play',
+      }),
+    );
+    expect(player.snapshot.queue.items).toHaveLength(1);
+    act(() => toastStore.get()?.undo?.());
+    expect(player.snapshot.queue.items).toHaveLength(0);
+    expect(player.snapshot.queue.index).toBe(-1);
+  });
+
+  it('Select moves focus into the bar; Escape there closes it and focus returns to Select', async () => {
+    const { user } = await openSongs();
+    await user.click(screen.getByRole('button', { name: 'Select songs' }));
+    const bar = await screen.findByRole('toolbar', { name: 'Selected songs' });
+    expect(within(bar).getByRole('button', { name: 'Select all' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('toolbar', { name: 'Selected songs' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select songs' })).toHaveFocus();
+  });
+
+  it('Escape that closes a row menu keeps the selection', async () => {
+    const { user } = await openSongs();
+    await user.click(screen.getByRole('button', { name: 'Select songs' }));
+    const bar = await screen.findByRole('toolbar', { name: 'Selected songs' });
+    await user.click(checkbox('Carefree'));
+    await user.click(screen.getByRole('button', { name: 'More options for Carefree' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(within(bar).getByRole('status')).toHaveTextContent('1 selected');
   });
 
   it('speaks Gujarati', async () => {

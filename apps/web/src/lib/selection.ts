@@ -26,6 +26,8 @@ export interface RowSelect {
   onPointerDown: (event: PointerEvent) => void;
   onPointerEnd: (event: PointerEvent) => void;
   onContextMenu: (event: MouseEvent) => void;
+  /** Swallows the click that ends a long press, whichever control of the row it lands on. */
+  onClickCapture: (event: MouseEvent) => void;
 }
 
 export interface ListSelection {
@@ -80,10 +82,6 @@ export function useSelection(order: readonly string[]): ListSelection {
     big: !advanced,
     onCheck: () => update((s) => S.toggleKey(s, key)),
     interceptPlay: (event) => {
-      if (pressed.current) {
-        pressed.current = false;
-        return true;
-      }
       if (advanced && event.shiftKey) {
         update((s) => S.selectRange(s, order, key));
         return true;
@@ -95,6 +93,13 @@ export function useSelection(order: readonly string[]): ListSelection {
       return false;
     },
     onKeyDown: (event) => {
+      // Keys the row's own menu (or any control) already handled are not the list's.
+      if (
+        event.defaultPrevented ||
+        (event.target instanceof Element && event.target.closest('[role="menu"]'))
+      ) {
+        return;
+      }
       if (event.key === 'Escape' && selection.active) {
         event.preventDefault();
         setRaw(S.exitSelection());
@@ -139,6 +144,12 @@ export function useSelection(order: readonly string[]): ListSelection {
         Math.abs(event.clientX - start.x) > LONG_PRESS_SLOP_PX ||
         Math.abs(event.clientY - start.y) > LONG_PRESS_SLOP_PX;
       if (event.type !== 'pointermove' || moved) cancelPress();
+    },
+    onClickCapture: (event) => {
+      if (!pressed.current) return;
+      pressed.current = false;
+      event.preventDefault();
+      event.stopPropagation();
     },
     onContextMenu: (event) => {
       // A long press opens the browser's menu on some phones; the row was picked instead.

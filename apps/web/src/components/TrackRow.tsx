@@ -89,6 +89,7 @@ export function TrackRow({
             onPointerCancel: select.onPointerEnd,
             onPointerMove: select.onPointerEnd,
             onContextMenu: select.onContextMenu,
+            onClickCapture: select.onClickCapture,
           }
         : {})}
     >
