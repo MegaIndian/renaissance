@@ -408,6 +408,32 @@ curl -s -X DELETE http://localhost:8787/requests/<id> -H "Authorization: Bearer 
 curl -s -X POST http://localhost:8787/requests/<id>/retry -H "Authorization: Bearer $TOKEN"
 ```
 
+## Tag and metadata editing (F19)
+
+Admins only: every route answers 403 `forbidden` to a member, 401 without a token, and 503
+`jellyfin_not_configured` when the hub has no Jellyfin key. Writes go to Jellyfin's item update with
+the hub's key (ADR 0034). An item is opened as an `EditView`: `{ id, kind, stamp, fields, hasCover? }`,
+where `kind` is `song`, `album` or `artist` and `fields` holds the kind's fields (`title`, `artists`,
+`albumArtists`, `album`, `track`, `disc`, `year`, `genres`; numbers may be `null`). A save quotes the
+`stamp` it opened with and answers `{ undoId, items }` (`undoId` is `null` when nothing changed).
+
+| Route                         | Body                                                                  | Answers                                                    |
+| ----------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `GET /edit/access`            |                                                                       | `{ admin: true }`, or 403 for a member                     |
+| `GET /edit/items/:id?kind=`   |                                                                       | `EditView`; 404 when gone or of another kind               |
+| `POST /edit/items/:id`        | `{ kind, stamp, fields }`                                             | `{ undoId, items }`                                        |
+| `GET /edit/albums/:id`        |                                                                       | `{ album: EditView, songs: EditView[] }`                   |
+| `POST /edit/albums/:id/songs` | `{ albumStamp, stamps: { songId: stamp }, set, order? }`              | `{ undoId, items }`: the album and every song that changed |
+| `GET /edit/albums/:id/covers` |                                                                       | `[{ source, url, thumb, title, artist, year? }]`           |
+| `POST /edit/albums/:id/cover` | `{ stamp, url }` or `{ stamp, image: { type, data } }` (base64, 5 MB) | `{ undoId, items }`                                        |
+| `POST /edit/undo/:undoId`     |                                                                       | `{ items }`                                                |
+
+`set` takes `albumArtists`, `year` and `genres`, each only when it should change; `order` lists every
+song id once, and the tracks are numbered 1 to N per disc in that order. Errors: 400 `invalid` (with
+`field` when one field is wrong), 400 `bad_cover` (another host or type), 413 `too_big`, 404
+`not_found`, 409 `changed` (the item, or any song of the album, changed since it was opened), 409
+`undo_changed` (edited again since the save), 410 `undo_gone` (undone already, or past seven days).
+
 ## `GET /events` (Server-Sent Events)
 
 Request status changes and "Ready" for the caller only. Events are

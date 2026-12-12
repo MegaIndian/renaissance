@@ -10,6 +10,7 @@
     "bioLess": "Read less",
     "playAll": "Play all",
     "shuffleAll": "Shuffle",
-    "notFound": "This artist is not on the server any more"
+    "notFound": "This artist is not on the server any more",
+    "editInfo": "Edit info"
   }
 }

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import type { Playlist, PlaylistEntry, Track } from '@renaissance/core';
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -11,6 +11,7 @@ import {
 } from '../lib/playlist-actions';
 import { playlistNameOf } from '../lib/names';
 import { closeDialog, dialogStore } from '../lib/dialogs';
+import { withStrings } from '../lib/i18n';
 import { useSnapshot } from '../lib/queries';
 import { useStoreValue } from '../lib/useStore';
 import { Artwork, colorIndex } from './Artwork';
@@ -20,6 +21,11 @@ import { Icon } from './Icon';
 import { focusRing } from './focus';
 
 const inputClass = `min-h-6 rounded-sm border border-input-border bg-background px-2.5 py-1.5 text-body text-foreground ${focusRing}`;
+
+/** The tag editor (F19) is its own chunk, with its strings: only admins ever load it. */
+const editor = withStrings(() => import('./EditInfo'), ['edit']);
+const EditInfo = lazy(() => editor().then((m) => ({ default: m.EditInfo })));
+const EditSongs = lazy(() => editor().then((m) => ({ default: m.EditSongs })));
 
 /** The shell renders this once; menus anywhere open a dialog through `openDialog`. */
 export function Dialogs() {
@@ -32,6 +38,18 @@ export function Dialogs() {
       return <NewPlaylist tracks={dialog.tracks ?? []} />;
     case 'renamePlaylist':
       return <RenamePlaylist playlist={dialog.playlist} />;
+    case 'editInfo':
+      return (
+        <Suspense fallback={null}>
+          <EditInfo target={dialog.target} />
+        </Suspense>
+      );
+    case 'editSongs':
+      return (
+        <Suspense fallback={null}>
+          <EditSongs albumId={dialog.albumId} title={dialog.title} />
+        </Suspense>
+      );
     case 'deletePlaylist':
       return (
         <DeletePlaylist

@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import { playNow } from '../lib/actions';
+import { openDialog } from '../lib/dialogs';
+import { useCanEdit } from '../lib/edit-access';
 import { artistNameOf } from '../lib/names';
 import {
   isNotFound,
@@ -20,6 +22,7 @@ import { AlbumCard, ArtistCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
+import { Menu } from '../components/Menu';
 import { Row, RowItem } from '../components/Row';
 import { focusRing } from '../components/focus';
 import { TrackList } from './Library';
@@ -36,6 +39,7 @@ export function ArtistPage() {
   const { t } = useTranslation();
   const { id } = useParams();
   const mode = useMode();
+  const canEdit = useCanEdit();
   const { artist, isLoading, error } = useArtist(id);
   usePageTitle(artist ? artistNameOf(artist, t) : undefined);
   const similar = useSimilarArtists(artist?.id ?? id);
@@ -107,6 +111,23 @@ export function ArtistPage() {
               {t('artist.shuffleAll')}
             </Button>
             <FavoriteButton kind="artist" item={artist} />
+            {canEdit ? (
+              <Menu
+                label={t('actions.more')}
+                items={[
+                  {
+                    key: 'edit',
+                    label: t('artist.editInfo'),
+                    icon: 'edit',
+                    onSelect: () =>
+                      openDialog({
+                        kind: 'editInfo',
+                        target: { kind: 'artist', id: artist.id, title: name },
+                      }),
+                  },
+                ]}
+              />
+            ) : null}
           </div>
         </div>
       </header>
