@@ -266,6 +266,41 @@ describe('yearReview', () => {
     expect(past.streak).toBeNull();
   });
 
+  it('leaves out Jellyfin plays it cannot date: the last play on the server is one the log has', () => {
+    // 100 plays elsewhere in 2023, then one here in 2026, which moved the server's last play.
+    const library = [track('t1', { playCount: 101, lastPlayed: '2026-06-01T10:03:00Z' })];
+    const events = [play('2026-06-01T10:00:00Z')];
+    const review = yearReview({ year: 2026, events, library, timeZone: 'UTC' });
+    expect(review.server).toEqual({ plays: 0, seconds: 0 });
+    expect(review.topTracks[0]).toMatchObject({ plays: 1, serverPlays: 0 });
+    expect(reviewYears(events, library, { timeZone: 'UTC', now: new Date('2026-12-01') })).toEqual([
+      2026,
+    ]);
+    // Not new to you either: Jellyfin knows plays the log does not.
+    expect(review.newToYou).toBe(0);
+  });
+
+  it('names every artist of a song without credits from the library, never the whole line twice', () => {
+    const events = [
+      play('2026-01-05T10:00:00Z', {
+        trackId: 'gone',
+        artistIds: ['a', 'b', 'c'],
+        artistName: 'A & B & C',
+      }),
+    ];
+    const artists = [
+      { id: 'a', name: 'A', ids: ['a', 'a2'], isFavorite: false, playCount: 0 },
+      { id: 'b2', name: 'B', ids: ['b2', 'b'], isFavorite: false, playCount: 0 },
+    ];
+    const review = yearReview({ year: 2026, events, artists, timeZone: 'UTC' });
+    expect(review.topArtists.map((a) => [a.id, a.name])).toEqual([
+      ['a', 'A'],
+      ['b', 'B'],
+    ]);
+    const single = yearReview({ year: 2026, events: [play('2026-01-05T10:00:00Z')] });
+    expect(single.topArtists.map((a) => a.name)).toEqual(['Artist']);
+  });
+
   it('is not partial when the log began before the year', () => {
     const events = [play('2025-12-01T10:00:00Z'), play('2026-02-01T10:00:00Z')];
     expect(yearReview({ year: 2026, events, timeZone: 'UTC' }).partial).toBe(false);

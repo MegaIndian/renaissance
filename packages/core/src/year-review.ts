@@ -10,15 +10,18 @@
  *   each year with the share of its heard time that fell in it, so the minutes add up across the two.
  * - Skips are not listens: they add no play, no minutes, no day and no streak.
  * - A partial play counts as one play with the seconds actually heard, not the song's length.
- * - Jellyfin's estimate: for each library song, the plays Jellyfin counted beyond the ones in the
- *   log, put in the year of its last play on the server, at the song's full length. Calendar facts
- *   (days, streak, month, first song, new to you) come from the log alone.
+ * - Jellyfin's estimate covers time before the log began: for each library song, the plays Jellyfin
+ *   counted beyond the ones in the log, at the song's full length, put in the year of its last play
+ *   on the server when that was before the log's first play. When the server's last play is later
+ *   (this device reports its plays too, so one logged play moves it), the earlier plays cannot be
+ *   dated and are left out rather than piled onto this year. Calendar facts (days, streak, month,
+ *   first song, new to you) come from the log alone.
  *
  * Kept out of the core barrel: the web loads it with the year screen only.
  */
 import type { ListenEvent } from './listening-log';
 import type { SongTags } from './hub';
-import type { Track } from './models';
+import type { Artist, Track } from './models';
 
 /** One artist, album or song in a top list. */
 export interface YearTop {
@@ -82,6 +85,8 @@ export interface YearReviewInput {
   events: readonly ListenEvent[];
   /** The library with Jellyfin's play counts; leave out for the log alone. */
   library?: readonly Track[];
+  /** The library's artists, to name each artist of a song the library has no credits for. */
+  artists?: readonly Artist[];
   /** Mood tags by track id (hub `/tags`). */
   tags?: Readonly<Record<string, SongTags>>;
   /** IANA zone, for example "Asia/Kolkata"; the device's by default. */
@@ -246,17 +251,55 @@ function serverExtra(track: Track, logged: Map<string, number>): number {
   return Math.max(0, track.playCount - (logged.get(track.id) ?? 0));
 }
 
-/** Artists credited on a song: the library's credits when it has them, else the log's one line. */
+/** Plays (skips excluded) per track in the whole log, and the log's first play. */
+function logTotals(events: readonly ListenEvent[]): {
+  logged: Map<string, number>;
+  start: number;
+} {
+  const logged = new Map<string, number>();
+  let start = Number.POSITIVE_INFINITY;
+  for (const e of events) {
+    start = Math.min(start, Date.parse(e.at));
+    if (!e.skipped) logged.set(e.trackId, (logged.get(e.trackId) ?? 0) + 1);
+  }
+  return { logged, start };
+}
+
+/**
+ * The Jellyfin plays that can be dated: the extra plays of a song whose last play on the server came
+ * before the log began, placed at that last play.
+ */
+function datedServerPlays(
+  library: readonly Track[],
+  logged: Map<string, number>,
+  logStart: number,
+): { track: Track; extra: number; at: number }[] {
+  return library.flatMap((track) => {
+    const extra = serverExtra(track, logged);
+    const at = track.lastPlayed ? Date.parse(track.lastPlayed) : Number.NaN;
+    return extra && !Number.isNaN(at) && at < logStart ? [{ track, extra, at }] : [];
+  });
+}
+
+/**
+ * Artists credited on a song, named from the song's credits, else the library's artists, else the
+ * song's artist line when it names one artist. An artist with no name to show is left out, so a
+ * line such as "A & B" never stands for each of them.
+ */
 function artistsOf(
   ids: readonly string[],
   line: string,
   track: Track | undefined,
+  names: Map<string, string>,
 ): { id: string; name: string }[] {
-  const credits = track?.artistCredits;
-  return [...new Set(ids)].map((id) => ({
-    id,
-    name: credits?.find((c) => c.id === id)?.name ?? line,
-  }));
+  const unique = [...new Set(ids)];
+  return unique.flatMap((id) => {
+    const name =
+      track?.artistCredits?.find((c) => c.id === id)?.name ??
+      names.get(id) ??
+      (unique.length === 1 ? line : undefined);
+    return name === undefined ? [] : [{ id, name }];
+  });
 }
 
 export function yearReview(input: YearReviewInput): YearReview {
@@ -265,10 +308,11 @@ export function yearReview(input: YearReviewInput): YearReview {
   const from = yearStart(year, timeZone);
   const to = yearStart(year + 1, timeZone);
   const byId = new Map(library.map((t) => [t.id, t]));
-
-  const listens = events.filter((e) => !e.skipped);
-  const logged = new Map<string, number>();
-  for (const e of listens) logged.set(e.trackId, (logged.get(e.trackId) ?? 0) + 1);
+  const names = new Map<string, string>();
+  for (const artist of input.artists ?? []) {
+    for (const id of artist.ids ?? [artist.id]) if (artist.name) names.set(id, artist.name);
+  }
+  const { logged, start: logStartMs } = logTotals(events);
 
   const artists = new Map<string, Acc>();
   const albums = new Map<string, Acc>();
@@ -337,6 +381,7 @@ export function yearReview(input: YearReviewInput): YearReview {
       track?.artistIds.length ? track.artistIds : fallback.artistIds,
       track?.artistName ?? fallback.artistName,
       track,
+      names,
     )) {
       bump(
         artists,
@@ -383,20 +428,18 @@ export function yearReview(input: YearReviewInput): YearReview {
 
   let serverPlays = 0;
   let serverSeconds = 0;
-  for (const track of library) {
-    const extra = serverExtra(track, logged);
-    if (!extra || !track.lastPlayed) continue;
-    const last = Date.parse(track.lastPlayed);
-    if (Number.isNaN(last) || last < from || last >= to) continue;
+  for (const { track, extra, at } of datedServerPlays(library, logged, logStartMs)) {
+    if (at < from || at >= to) continue;
     const seconds = extra * track.duration;
     serverPlays += extra;
     serverSeconds += seconds;
-    credit(track.id, 0, extra, seconds, new Date(last).toISOString(), track);
+    credit(track.id, 0, extra, seconds, new Date(at).toISOString(), track);
   }
 
   let newToYou = 0;
   for (const trackId of firstThisYear.keys()) {
     if (heardBefore.has(trackId)) continue;
+    // Jellyfin counted a play the log does not have: it may have come first, so not new for sure.
     const track = byId.get(trackId);
     if (track && serverExtra(track, logged) > 0) continue;
     newToYou += 1;
@@ -447,8 +490,8 @@ export function yearReview(input: YearReviewInput): YearReview {
 }
 
 /**
- * Years with something to show, newest first: a play in the log, or a song Jellyfin last played that
- * year with plays the log does not have. This year is always there.
+ * Years with something to show, newest first: a play in the log, or Jellyfin plays dated to that
+ * year (before the log began). This year is always there.
  */
 export function reviewYears(
   events: readonly ListenEvent[],
@@ -457,16 +500,10 @@ export function reviewYears(
 ): number[] {
   const { timeZone } = options;
   const years = new Set<number>([wallTime((options.now ?? new Date()).getTime(), timeZone).year]);
-  const logged = new Map<string, number>();
-  for (const e of events) {
-    if (e.skipped) continue;
-    logged.set(e.trackId, (logged.get(e.trackId) ?? 0) + 1);
-    years.add(wallTime(Date.parse(e.at), timeZone).year);
-  }
-  for (const track of library) {
-    if (!track.lastPlayed || !serverExtra(track, logged)) continue;
-    const last = Date.parse(track.lastPlayed);
-    if (!Number.isNaN(last)) years.add(wallTime(last, timeZone).year);
+  for (const e of events) if (!e.skipped) years.add(wallTime(Date.parse(e.at), timeZone).year);
+  const { logged, start } = logTotals(events);
+  for (const { at } of datedServerPlays(library, logged, start)) {
+    years.add(wallTime(at, timeZone).year);
   }
   return [...years].sort((a, b) => b - a);
 }

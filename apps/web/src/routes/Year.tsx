@@ -4,7 +4,7 @@ import type { YearTop } from '@renaissance/core/year-review';
 import { useMemo, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 
 import { playNow } from '../lib/actions';
 import { useMode } from '../lib/mode';
@@ -15,6 +15,7 @@ import { useYearReview, yearFromParam } from '../lib/year';
 import { Artwork } from '../components/Artwork';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { focusRing } from '../components/focus';
 import { Icon } from '../components/Icon';
 import { SignedOut } from '../components/SignedOut';
 
@@ -68,11 +69,11 @@ function TopList({
   title: string;
   items: YearTop[];
   art: boolean;
-  to?: (item: YearTop) => string;
+  /** Where a row links; `undefined` for an item the library no longer has. */
+  to?: (item: YearTop) => string | undefined;
 }) {
   const { t } = useTranslation();
   const advanced = useMode() === 'advanced';
-  const navigate = useNavigate();
   if (!items.length) return null;
   return (
     <section className="flex flex-col gap-2" aria-label={title}>
@@ -98,13 +99,12 @@ function TopList({
           return (
             <li key={item.id} className="border-b border-border last:border-b-0">
               {link ? (
-                <button
-                  type="button"
-                  onClick={() => void navigate(link)}
-                  className="flex w-full min-w-0 items-center gap-3 px-3 py-2 text-left hover:bg-muted"
+                <Link
+                  to={link}
+                  className={`flex min-w-0 items-center gap-3 px-3 py-2 hover:bg-muted ${focusRing}`}
                 >
                   {body}
-                </button>
+                </Link>
               ) : (
                 <div className="flex min-w-0 items-center gap-3 px-3 py-2">{body}</div>
               )}
@@ -132,8 +132,12 @@ export function Year({ now = new Date() }: { now?: Date }) {
   const params = useParams();
   const year = yearFromParam(params.year, now);
   const { ready, review, years, events } = useYearReview(year, now);
-  const { tracks } = useSnapshot();
+  const { tracks, albums, artists } = useSnapshot();
   const byId = useMemo(() => new Map(tracks.map((x) => [x.id, x])), [tracks]);
+  const known = useMemo(
+    () => new Set([...albums.map((a) => a.id), ...artists.flatMap((a) => a.ids ?? [a.id])]),
+    [albums, artists],
+  );
   const [saving, setSaving] = useState(false);
   const title = t('year.title', { year });
 
@@ -166,8 +170,9 @@ export function Year({ now = new Date() }: { now?: Date }) {
     }
   };
 
+  const choices = years.includes(year) ? years : [year, ...years].sort((a, b) => b - a);
   const switcher =
-    years.length > 1 ? (
+    choices.length > 1 ? (
       <label className="flex items-center gap-2 text-caption text-muted-foreground">
         {t('year.pick')}
         <select
@@ -175,7 +180,7 @@ export function Year({ now = new Date() }: { now?: Date }) {
           onChange={(e) => void navigate(`/year/${e.target.value}`)}
           className="min-h-6 rounded-sm border border-border bg-card px-2 py-1 text-body text-foreground"
         >
-          {(years.includes(year) ? years : [year, ...years]).map((y) => (
+          {choices.map((y) => (
             <option key={y} value={y}>
               {y}
             </option>
@@ -290,13 +295,13 @@ export function Year({ now = new Date() }: { now?: Date }) {
         title={t('year.topArtists')}
         items={review.topArtists}
         art={false}
-        to={(a) => `/artist/${a.id}`}
+        to={(a) => (known.has(a.id) ? `/artist/${a.id}` : undefined)}
       />
       <TopList
         title={t('year.topAlbums')}
         items={review.topAlbums}
         art
-        to={(a) => `/album/${a.id}`}
+        to={(a) => (known.has(a.id) ? `/album/${a.id}` : undefined)}
       />
       <TopList title={t('year.topSongs')} items={review.topTracks} art />
 

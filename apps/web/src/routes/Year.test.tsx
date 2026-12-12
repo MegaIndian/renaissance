@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { patchItems } from '../lib/library';
 import { historyDbName, recordListen, resetHistoryForTests, startHistory } from '../lib/history';
 import { setLanguage } from '../lib/i18n';
 import { updateSettings } from '../lib/settings';
@@ -14,15 +15,15 @@ const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).toISOS
 
 async function seed() {
   await startHistory(session);
-  for (const [i, day] of [3, 4, 5, 6].entries()) {
-    await recordListen(listen({ id: `a${i}`, trackId: 't1', at: at(2026, 3, day) }));
+  for (const [i, day] of [1, 2, 3, 4].entries()) {
+    await recordListen(listen({ id: `a${i}`, trackId: 't1', at: at(2026, 12, day) }));
   }
   await recordListen(
     listen({
       id: 'b',
       trackId: 't3',
       title: 'Fluffing a Duck',
-      at: at(2026, 3, 10),
+      at: at(2026, 12, 10),
       listened: 60,
       completed: false,
       endReason: 'next',
@@ -33,14 +34,13 @@ async function seed() {
       id: 'skip',
       trackId: 't4',
       title: 'Monkeys Spinning Monkeys',
-      at: at(2026, 3, 11),
+      at: at(2026, 12, 11),
       listened: 4,
       skipped: true,
       completed: false,
       endReason: 'next',
     }),
   );
-  await recordListen(listen({ id: 'old', trackId: 't1', at: at(2025, 6, 1) }));
 }
 
 describe('Year in review', () => {
@@ -86,10 +86,16 @@ describe('Year in review', () => {
     expect(screen.getByText('≈ 15 minutes')).toBeInTheDocument();
     expect(screen.getByText('9 in your listening log, about 6 from Jellyfin')).toBeInTheDocument();
     expect(screen.getByText('Days with music').parentElement).toHaveTextContent('5 days');
-    expect(screen.getByText('March')).toBeInTheDocument();
+    expect(screen.getByText('December')).toBeInTheDocument();
     expect(screen.getByText('Contemporary')).toBeInTheDocument();
-    // t3 is new; t1 was heard in 2025.
-    expect(screen.getByText('1 song first heard this year')).toBeInTheDocument();
+    // The log began on 1 December; Carefree's plays on Jellyfin came before, so they are dated.
+    expect(screen.getByText('2 songs first heard this year')).toBeInTheDocument();
+    // Rows link to what the library still has.
+    const albumsList = screen.getByRole('region', { name: 'Top albums' });
+    expect(within(albumsList).getByRole('link', { name: /Royalty Free/ })).toHaveAttribute(
+      'href',
+      '/album/al1',
+    );
     const sources = screen.getByRole('region', { name: 'Where these numbers come from' });
     expect(within(sources).getByText(/^Exact: this device's listening log/)).toBeInTheDocument();
     expect(within(sources).getByText(/^About: plays Jellyfin counted/)).toBeInTheDocument();
@@ -132,6 +138,10 @@ describe('Year in review', () => {
   it('switches to a past year with data', async () => {
     setLanguage('en');
     signInFake();
+    // Two plays only Jellyfin knows, last in 2025, before the log began.
+    patchItems('track', (item) =>
+      item.id === 't4' ? { ...item, playCount: 2, lastPlayed: '2025-06-01T12:00:00.000Z' } : item,
+    );
     await seed();
     renderApp('/year/2026');
     const user = userEvent.setup();
@@ -139,8 +149,9 @@ describe('Year in review', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Your 2025 in music' }),
     ).toBeInTheDocument();
-    const days = await screen.findByText('Days with music');
-    expect(days.parentElement).toHaveTextContent('1 day');
+    const songs = await screen.findByRole('region', { name: 'Top songs' });
+    expect(within(songs).getByRole('listitem')).toHaveTextContent('Monkeys Spinning Monkeys');
+    expect(screen.getByText('Days with music').parentElement).toHaveTextContent('0 days');
   });
 
   it('says so when a year has nothing', async () => {
@@ -149,6 +160,9 @@ describe('Year in review', () => {
     await startHistory(session);
     renderApp('/year/2019');
     expect(await screen.findByText('Nothing played in 2019')).toBeInTheDocument();
+    // The way back to a year with data is still there.
+    expect(screen.getByRole('combobox', { name: 'Year' })).toHaveValue('2019');
+    expect(screen.getByRole('option', { name: '2026' })).toBeInTheDocument();
   });
 
   it('is in Gujarati', async () => {

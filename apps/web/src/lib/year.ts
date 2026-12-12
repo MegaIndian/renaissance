@@ -44,17 +44,19 @@ export interface YearData {
 }
 
 export function useYearReview(year: number, now: Date = new Date()): YearData {
-  const { data: events, isSuccess } = useAllListens();
-  const { tracks } = useSnapshot();
+  const { data: events, isSuccess, isError } = useAllListens();
+  const { tracks, artists } = useSnapshot();
   const { tags } = useStoreValue(moodTagsStore);
   const thisYear = now.getFullYear();
+  // A log that cannot be read is an empty one: the year still shows Jellyfin's estimate.
+  const ready = isSuccess || isError;
   return useMemo(() => {
     const list = events ?? [];
     return {
-      ready: isSuccess,
+      ready,
       events: list,
       years: reviewYears(list, tracks, { now: new Date(thisYear, 6, 1) }),
-      review: isSuccess ? yearReview({ year, events: list, library: tracks, tags }) : null,
+      review: ready ? yearReview({ year, events: list, library: tracks, artists, tags }) : null,
     };
-  }, [events, isSuccess, tracks, tags, year, thisYear]);
+  }, [events, ready, tracks, artists, tags, year, thisYear]);
 }
