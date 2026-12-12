@@ -26,6 +26,7 @@ import enMood from './locales/en/mood.json';
 import enSettings from './locales/en/settings.json';
 import enDiscover from './locales/en/discover.json';
 import enRequests from './locales/en/requests.json';
+import enDesktop from './locales/en/desktop.json';
 import enSignIn from './locales/en/signIn.json';
 import guShell from './locales/gu/shell.json';
 import guHome from './locales/gu/home.json';
@@ -42,6 +43,7 @@ import guMood from './locales/gu/mood.json';
 import guSettings from './locales/gu/settings.json';
 import guDiscover from './locales/gu/discover.json';
 import guRequests from './locales/gu/requests.json';
+import guDesktop from './locales/gu/desktop.json';
 import guSignIn from './locales/gu/signIn.json';
 
 export const supportedLanguages = ['en', 'gu'] as const;
@@ -68,6 +70,7 @@ export const namespaces = [
   'discover',
   'requests',
   'signIn',
+  'desktop',
 ] as const;
 export type Namespace = (typeof namespaces)[number];
 
@@ -98,6 +101,7 @@ export const catalogs: Record<Language, Catalog> = {
     discover: enDiscover,
     requests: enRequests,
     signIn: enSignIn,
+    desktop: enDesktop,
   },
   gu: {
     shell: guShell,
@@ -116,6 +120,7 @@ export const catalogs: Record<Language, Catalog> = {
     discover: guDiscover,
     requests: guRequests,
     signIn: guSignIn,
+    desktop: guDesktop,
   },
 };
 

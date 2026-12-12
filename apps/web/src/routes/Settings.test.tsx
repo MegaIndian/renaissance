@@ -10,6 +10,7 @@ import { settingsStore, updateSettings } from '../lib/settings';
 import { renderApp } from '../test/render';
 import { signInFake } from '../test/fakes';
 import { setViewport } from '../test/setup';
+import { fakeDesktop, installDesktop } from '../test/desktop';
 
 describe('Settings', () => {
   afterEach(() => {
@@ -116,5 +117,58 @@ describe('Settings', () => {
     await waitFor(() => expect(settingsStore.get().language).toBe('gu'));
     await waitFor(() => expect(document.documentElement.lang).toBe('gu'));
     view.unmount();
+  });
+
+  it('the desktop section shows only in the desktop app: open at login and the download folder', async () => {
+    setLanguage('en');
+    signInFake();
+    const web = renderApp('/settings');
+    expect(await screen.findByRole('button', { name: 'Rebuild library' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Desktop app' })).not.toBeInTheDocument();
+    web.unmount();
+
+    const { bridge, state } = fakeDesktop();
+    const remove = installDesktop(bridge);
+    try {
+      renderApp('/settings');
+      const section = await screen.findByRole('region', { name: 'Desktop app' });
+      const box = within(section).getByRole('checkbox', { name: /Open at login/ });
+      await waitFor(() => expect(box).toBeEnabled());
+      expect(box).not.toBeChecked();
+      expect(
+        within(section).getByText('Not chosen yet. The first download asks where to save.'),
+      ).toBeInTheDocument();
+      const user = userEvent.setup();
+      await user.click(box);
+      expect(bridge.setAutostart).toHaveBeenCalledWith(true);
+      await waitFor(() => expect(box).toBeChecked());
+      expect(state.autostart).toBe(true);
+      await user.click(within(section).getByRole('button', { name: 'Choose folder' }));
+      expect(await within(section).findByText('/Users/me/Music/Renaissance')).toBeInTheDocument();
+      // A folder chosen elsewhere (the first download's dialog) shows when the window is back in focus.
+      state.folder = '/Volumes/Music';
+      window.dispatchEvent(new Event('focus'));
+      expect(await within(section).findByText('/Volumes/Music')).toBeInTheDocument();
+    } finally {
+      remove();
+    }
+  });
+
+  it('a refused open-at-login change puts the box back and says so', async () => {
+    setLanguage('en');
+    signInFake();
+    const { bridge } = fakeDesktop({ autostart: true });
+    bridge.setAutostart.mockImplementation(() => Promise.reject(new Error('autostart-failed')));
+    const remove = installDesktop(bridge);
+    try {
+      renderApp('/settings');
+      const box = await screen.findByRole('checkbox', { name: /Open at login/ });
+      await waitFor(() => expect(box).toBeChecked());
+      await userEvent.setup().click(box);
+      await waitFor(() => expect(box).toBeChecked());
+      expect(await screen.findByText('Open at login could not be changed')).toBeInTheDocument();
+    } finally {
+      remove();
+    }
   });
 });

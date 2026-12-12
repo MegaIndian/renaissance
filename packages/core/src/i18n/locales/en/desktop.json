@@ -1,0 +1,28 @@
+{
+  "desktop": {
+    "title": "Desktop app",
+    "openAtLogin": "Open at login",
+    "openAtLoginHelp": "Starts in the menu bar or the system tray when you sign in to this computer, so the media keys work straight away.",
+    "openAtLoginFailed": "Open at login could not be changed",
+    "downloadFolder": "Download folder",
+    "downloadFolderNone": "Not chosen yet. The first download asks where to save.",
+    "chooseFolder": "Choose folder",
+    "thisSong": "this song",
+    "saving": "Saving {{title}}…",
+    "saved": "Saved {{name}}",
+    "saveCancelled": "Nothing saved",
+    "saveFailed": "{{title}} could not be saved",
+    "removed": "Removed {{name}}",
+    "removeFailed": "{{name}} could not be removed",
+    "tray": {
+      "play": "Play",
+      "pause": "Pause",
+      "next": "Next",
+      "previous": "Previous",
+      "show": "Show Renaissance",
+      "hide": "Hide Renaissance",
+      "quit": "Quit Renaissance",
+      "nothingPlaying": "Nothing playing"
+    }
+  }
+}

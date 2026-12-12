@@ -153,6 +153,7 @@ export function fakeAdapter(options: FakeAdapterOptions = {}) {
     imageUrl: (_s: Session, id: string, width: number) =>
       `http://demo.local/Items/${id}/Images/Primary?fillWidth=${width}`,
     streamUrl: (_s: Session, t: Track) => `http://demo.local/Audio/${t.id}/universal`,
+    downloadUrl: (_s: Session, t: Track) => `http://demo.local/Items/${t.id}/Download`,
     reportPlayback: (_s: Session, report: PlaybackReport) => {
       calls.reports.push(report);
       return Promise.resolve();
