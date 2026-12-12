@@ -1,11 +1,11 @@
 import { formatDuration } from '@renaissance/core';
 import type { RemoteState } from '@renaissance/core/remote-sessions';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useIsDesktop } from '../../lib/media';
 import { useMode } from '../../lib/mode';
-import { playOn, release, remoteControl, startRemote } from '../../lib/remote';
+import { failed, playOn, rejoin, release, remoteControl, startRemote } from '../../lib/remote';
 import { toast } from '../../lib/toast';
 import { Artwork, colorIndex } from '../Artwork';
 import { Button } from '../Button';
@@ -59,7 +59,7 @@ export function PlayOnButton() {
               toast(t('remote.playingOn', { device: s.deviceName }), {
                 undo: () => void release(true),
               }),
-            () => toast(t('remote.failed', { device: s.deviceName }), { tone: 'danger' }),
+            () => failed(s.deviceName),
           );
         },
       }))
@@ -82,6 +82,38 @@ export function PlayOnButton() {
       <Menu label={t('remote.playOn')} icon="devices" items={items} placement="above" />
     </div>
   );
+}
+
+/** How long a slider rests before its value is sent: a drag sends once, not once per step. */
+export const SETTLE_MS = 250;
+
+/**
+ * A slider's value while it moves, sent once it rests (`SETTLE_MS`). The slider shows the value
+ * held here until then, and the remote state after.
+ */
+function useSettled(commit: (value: number) => void): [number | null, (value: number) => void] {
+  const [held, setHeld] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef(commit);
+  useEffect(() => {
+    latest.current = commit;
+  });
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const move = (value: number): void => {
+    setHeld(value);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setHeld(null);
+      latest.current(value);
+    }, SETTLE_MS);
+  };
+  return [held, move];
 }
 
 /** Re-render once a second while the other app plays, so the time moves. */
@@ -115,15 +147,18 @@ export function RemoteBar() {
   const lost = state.mode === 'lost';
   const wideFrom = mode === 'simple' ? 'xl' : 'lg';
   const send = (command: Parameters<NonNullable<typeof control>['send']>[0]) => {
-    control?.send(command).catch(() => toast(t('remote.failed', { device }), { tone: 'danger' }));
+    control?.send(command).catch(() => failed(device));
   };
+  const [seeking, seek] = useSettled((position) => send({ type: 'seek', position }));
+  const [leveling, level] = useSettled((volume) => send({ type: 'volume', volume: volume / 100 }));
+  const canLevel = !!session && session.volume !== null && session.commands.includes('SetVolume');
   const caption = lost
     ? t('remote.lost', { device })
     : [t('remote.onDevice', { device }), item?.artist].filter(Boolean).join(' · ');
   const control9 = `grid size-9 shrink-0 place-items-center rounded-pill text-foreground disabled:text-muted-foreground ${focusRing}`;
   const pct = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
   const max = Math.max(1, Math.round(duration));
-  const value = Math.min(max, Math.round(position));
+  const value = Math.min(max, Math.round(seeking ?? position));
   return (
     <footer
       aria-label={t('remote.playingOn', { device })}
@@ -196,7 +231,7 @@ export function RemoteBar() {
                 disabled={lost || !item}
                 aria-label={t('player.seek')}
                 aria-valuetext={`${formatDuration(value)} / ${formatDuration(max)}`}
-                onChange={(event) => send({ type: 'seek', position: Number(event.target.value) })}
+                onChange={(event) => seek(Number(event.target.value))}
                 className={`h-6 min-w-0 flex-1 accent-primary ${focusRing}`}
               />
               <span
@@ -208,7 +243,7 @@ export function RemoteBar() {
           ) : null}
         </div>
         <div className="flex shrink-0 flex-nowrap items-center gap-1">
-          {desktop && session && session.volume !== null ? (
+          {desktop && canLevel ? (
             <div
               className={`${wideFrom === 'xl' ? 'hidden xl:flex' : 'hidden lg:flex'} items-center gap-2`}
             >
@@ -218,12 +253,10 @@ export function RemoteBar() {
                 min={0}
                 max={100}
                 step={1}
-                value={Math.round((session.volume ?? 0) * 100)}
+                value={leveling ?? Math.round((session?.volume ?? 0) * 100)}
                 disabled={lost}
                 aria-label={t('player.volume')}
-                onChange={(event) =>
-                  send({ type: 'volume', volume: Number(event.target.value) / 100 })
-                }
+                onChange={(event) => level(Number(event.target.value))}
                 className={`h-6 w-24 accent-primary ${focusRing}`}
               />
             </div>
@@ -247,7 +280,7 @@ export function RemoteBar() {
                         }
                       : {}),
                   }),
-                () => toast(t('remote.failed', { device }), { tone: 'danger' }),
+                () => failed(device),
               );
             }}
           >
@@ -257,7 +290,12 @@ export function RemoteBar() {
             type="button"
             aria-label={t('remote.stop', { device })}
             onClick={() => {
-              void release(false).then(() => toast(t('remote.stopped', { device })));
+              const id = state.target?.id;
+              void release(false).then(() =>
+                toast(t('remote.stopped', { device }), {
+                  ...(id ? { undo: () => void rejoin(id) } : {}),
+                }),
+              );
             }}
             className={`hidden size-8 shrink-0 place-items-center rounded-pill text-muted-foreground hover:text-foreground sm:grid ${focusRing}`}
           >

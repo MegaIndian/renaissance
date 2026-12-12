@@ -5,7 +5,8 @@
  * - One control per signed-in user, rebuilt when the user changes; it lists the user's controllable
  *   sessions slowly while the tab is visible, quickly while one is controlled.
  * - `playOn` sends the queue and position, pauses here and flips the bar into remote mode.
- * - While remote, a song started here goes to the other app instead (the local player is paused).
+ * - While remote, this browser's audio is held (nothing loads or sounds); a different song started
+ *   here goes to the other app, and Play on the same song resumes it there.
  * - `playHere` pauses the other app and picks up here at its song and position.
  */
 import { jumpTo, playNext } from '@renaissance/core';
@@ -19,9 +20,11 @@ import type {
   RemoteTransport,
 } from '@renaissance/core/remote-sessions';
 
-import { getPlayer } from './player';
+import { i18n } from './i18n';
+import { getPlayer, holdLocalAudio } from './player';
 import { remoteModeStore } from './remote-mode';
-import { deviceId, sessionStore } from './session';
+import { deviceId, expireSession, sessionStore } from './session';
+import { toast } from './toast';
 
 const TIMEOUT_MS = 10_000;
 
@@ -30,6 +33,7 @@ export function transportFor(
   adapter: JellyfinAdapter,
   session: Session,
   fetchImpl: typeof fetch = (input, init) => fetch(input, init),
+  onUnauthorized: () => void = () => undefined,
 ): RemoteTransport {
   return async (request: RemoteRequest) => {
     const url = new URL(`${adapter.server.url}${request.path}`);
@@ -49,6 +53,8 @@ export function transportFor(
       init.signal = AbortSignal.timeout(TIMEOUT_MS);
     }
     const response = await fetchImpl(url, init);
+    // A revoked token ends the session, as for every other call that carries it (F86).
+    if (response.status === 401) onUnauthorized();
     if (!response.ok) throw new Error(`${request.path}: HTTP ${response.status}`);
     const text = await response.text();
     return text ? (JSON.parse(text) as unknown) : undefined;
@@ -76,7 +82,9 @@ export function remoteControl(): RemoteControl | null {
   controlKey = key;
   if (key && session && adapter) {
     control = new RemoteControl({
-      transport: transportFor(adapter, session),
+      transport: transportFor(adapter, session, undefined, () => {
+        if (sessionStore.get().adapter === adapter) expireSession();
+      }),
       userId: session.userId,
       ownDeviceId: deviceId(),
       visible,
@@ -86,38 +94,73 @@ export function remoteControl(): RemoteControl | null {
   return control;
 }
 
-/** Follow sign-outs and the local player; once per page. */
+/** Follow sign-outs, remote mode and the local player; once per page. */
 export function startRemote(): void {
   if (following) return;
   const offSession = sessionStore.subscribe(() => {
     remoteControl();
   });
+  // Nothing sounds here while another app plays.
+  const offMode = remoteModeStore.subscribe((remote) => holdLocalAudio(remote));
+  let queued = false;
   const offPlayer = getPlayer().subscribe((snapshot) => {
-    if (handing || !remoteModeStore.get()) return;
+    if (handing || queued || !remoteModeStore.get()) return;
     if (snapshot.status !== 'playing' && snapshot.status !== 'loading') return;
-    // A song started here while another app plays: it goes there instead.
-    const target = control?.state.target;
-    const known = control?.state.sessions.find((s) => s.id === target?.id);
-    if (!control || !target) return;
-    const queue = snapshot.queue;
-    handing = true;
-    getPlayer().pause();
-    handing = false;
-    const track = queue.items[queue.index];
-    void control
-      .start(
-        known ?? stub(target),
-        queue.items.map((t) => t.id),
-        queue.index,
-        0,
-        track && shownItem(track),
-      )
-      .catch(() => undefined);
+    // Handled once the player's own call has returned, not from inside its update.
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      void forward();
+    });
   });
   following = () => {
     offSession();
+    offMode();
     offPlayer();
   };
+}
+
+/** The queue and song last sent, so a Play here on the same song resumes the other app instead. */
+let lastSent: { items: readonly Track[]; key: number | undefined } | null = null;
+
+/**
+ * Play was pressed here while another app plays: the same song resumes there; a different song or
+ * queue is sent there from its start. This app stays paused either way.
+ */
+async function forward(): Promise<void> {
+  const remote = control;
+  const target = remote?.state.target;
+  if (!remote || !target || !remoteModeStore.get()) return;
+  const player = getPlayer();
+  const { queue, position } = player.snapshot;
+  const key = queue.keys[queue.index];
+  const same = !!lastSent && lastSent.items === queue.items && lastSent.key === key;
+  handing = true;
+  player.restore(queue, same ? position : 0);
+  handing = false;
+  try {
+    if (same) {
+      if (remote.state.session?.paused) await remote.send({ type: 'unpause' });
+      return;
+    }
+    const known = remote.state.sessions.find((s) => s.id === target.id);
+    const track = queue.items[queue.index];
+    await remote.start(
+      known ?? stub(target),
+      queue.items.map((t) => t.id),
+      queue.index,
+      0,
+      track && shownItem(track),
+    );
+    lastSent = { items: queue.items, key };
+  } catch {
+    failed(target.deviceName);
+  }
+}
+
+/** Says that the other app could not be reached. */
+export function failed(device: string): void {
+  toast(i18n.t('remote.failed', { device }), { tone: 'danger' });
 }
 
 /** A local song as the remote bar shows it until the other app reports. */
@@ -151,6 +194,7 @@ function stub(target: { id: string; deviceName: string }): RemoteSession {
 export async function playOn(target: RemoteSession): Promise<void> {
   const remote = remoteControl();
   if (!remote) throw new Error('signed out');
+  startRemote();
   const player = getPlayer();
   const { queue, position } = player.snapshot;
   const track = queue.items[queue.index];
@@ -161,10 +205,26 @@ export async function playOn(target: RemoteSession): Promise<void> {
     position,
     track && shownItem(track),
   );
+  lastSent = { items: queue.items, key: queue.keys[queue.index] };
   handing = true;
   player.pause();
   handing = false;
   remoteModeStore.set(true);
+}
+
+/** Control a session again that a release left playing (the undo of Stop controlling). */
+export function rejoin(targetId: string): boolean {
+  const remote = remoteControl();
+  const target = remote?.state.sessions.find((s) => s.id === targetId);
+  if (!remote || !target) return false;
+  startRemote();
+  handing = true;
+  getPlayer().pause();
+  handing = false;
+  lastSent = null;
+  remote.rejoin(target);
+  remoteModeStore.set(true);
+  return true;
 }
 
 /** Where the local queue picks up for a hand-back plan; exported for tests. */
@@ -223,5 +283,6 @@ export function resetRemoteForTests(): void {
   following?.();
   following = null;
   handing = false;
+  lastSent = null;
   remoteModeStore.set(false);
 }

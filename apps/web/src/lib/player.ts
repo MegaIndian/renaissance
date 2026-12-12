@@ -37,6 +37,11 @@ export class DomAudioPort implements AudioPort {
    */
   private deferredPreload: string | null = null;
   private currentPlaying = false;
+  /**
+   * While another Jellyfin app plays for this one (F57): nothing loads, buffers or sounds here; the
+   * Player keeps its queue and status, and the remote control pauses it.
+   */
+  held = false;
 
   constructor(create: () => HTMLAudioElement = () => new Audio()) {
     this.slots = [create(), create()];
@@ -115,6 +120,7 @@ export class DomAudioPort implements AudioPort {
   }
 
   load(url: string, position = 0): void {
+    if (this.held) return;
     this.currentPlaying = false;
     this.pendingSeek = position > 0 ? position : null;
     this.el.preload = 'auto';
@@ -123,6 +129,7 @@ export class DomAudioPort implements AudioPort {
   }
 
   play(): Promise<void> {
+    if (this.held) return Promise.resolve();
     stopPreview(); // one sound at a time: the song takes over from a catalogue sample
     return this.el.play();
   }
@@ -142,6 +149,7 @@ export class DomAudioPort implements AudioPort {
   }
 
   preload(url: string | null): void {
+    if (this.held) url = null;
     this.preloadedUrl = url;
     this.deferredPreload = null;
     if (url && !this.currentPlaying && this.spare.src !== url) {
@@ -171,6 +179,7 @@ export class DomAudioPort implements AudioPort {
   }
 
   takeOver(url: string): boolean {
+    if (this.held) return false;
     // A spare whose stream failed (refused while this one was refused too) is not adopted: the
     // caller loads the track afresh instead of inheriting the error.
     if (this.preloadedUrl !== url || this.spare.src !== url || this.spare.error) return false;
@@ -468,6 +477,17 @@ let domAudio: DomAudioPort | null = null;
 export function unlockAudio(): void {
   getPlayer();
   domAudio?.unlock();
+}
+
+/** Hold this browser's audio while another Jellyfin app plays (F57); see `DomAudioPort.held`. */
+export function holdLocalAudio(held: boolean): void {
+  getPlayer();
+  if (!domAudio) return;
+  domAudio.held = held;
+  if (held) {
+    domAudio.pause();
+    domAudio.preload(null);
+  }
 }
 
 /** The one Player for the page, created on first use and kept across sign-ins (the session is read live). */

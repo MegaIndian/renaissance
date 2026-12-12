@@ -1,4 +1,5 @@
 import { Suspense, lazy } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
@@ -28,8 +29,20 @@ import { focusRing } from './focus';
  * other app, in their own chunk with the `remote` strings, fetched once the bar holds a song.
  */
 const remoteChunk = withStrings(() => import('./remote/PlayOn'), ['remote', 'tracks']);
-const PlayOnButton = lazy(() => remoteChunk().then((m) => ({ default: m.PlayOnButton })));
-const RemoteBar = lazy(() => remoteChunk().then((m) => ({ default: m.RemoteBar })));
+/** A chunk that will not load (offline, a deploy since) leaves the button out, never the bar. */
+const Nothing = (): ReactNode => null;
+const PlayOnButton = lazy(() =>
+  remoteChunk().then(
+    (m) => ({ default: m.PlayOnButton }),
+    () => ({ default: Nothing }),
+  ),
+);
+const RemoteBar = lazy(() =>
+  remoteChunk().then(
+    (m) => ({ default: m.RemoteBar }),
+    () => ({ default: Nothing }),
+  ),
+);
 
 /**
  * Bottom player, on every screen (F24 bar form). Nothing queued: the Play button is muted, never a

@@ -106,12 +106,18 @@ describe('Play on another Jellyfin app (F57)', () => {
     expect(server.calls.at(-1)?.path).toBe('/Sessions/s-tv/Playing/PreviousTrack');
 
     const seek = within(bar).getByRole('slider', { name: 'Position' });
-    fireEvent.change(seek, { target: { value: '100' } });
-    expect(server.calls.at(-1)?.path).toBe('/Sessions/s-tv/Playing/Seek');
+    // A drag sends once, when the slider rests.
+    const sent = server.calls.length;
+    for (const value of ['40', '70', '100']) fireEvent.change(seek, { target: { value } });
+    expect(seek).toHaveValue('100');
+    await waitFor(() => expect(server.calls.at(-1)?.path).toBe('/Sessions/s-tv/Playing/Seek'));
+    expect(server.calls.slice(sent).filter((c) => c.path.endsWith('/Seek'))).toHaveLength(1);
+    expect(server.calls.at(-1)?.query).toEqual({ SeekPositionTicks: String(100 * 10_000_000) });
 
     const volume = within(bar).getByRole('slider', { name: 'Volume' });
     expect(volume).toHaveValue('60');
     fireEvent.change(volume, { target: { value: '0' } });
+    await waitFor(() => expect(server.calls.at(-1)?.path).toBe('/Sessions/s-tv/Command'));
     expect(server.calls.at(-1)).toMatchObject({
       path: '/Sessions/s-tv/Command',
       body: { Name: 'SetVolume', Arguments: { Volume: '0' } },
@@ -152,10 +158,62 @@ describe('Play on another Jellyfin app (F57)', () => {
       player.playTracks([tracks[2]!], 0);
       await Promise.resolve();
     });
-    expect(player.snapshot.status).not.toBe('playing');
     await waitFor(() =>
       expect(server.calls.at(-1)?.query).toMatchObject({ ItemIds: tracks[2]!.id }),
     );
+    expect(player.snapshot.status).toBe('paused');
+    // Sent once, even though the local player went through loading.
+    const sends = server.calls.filter((c) => c.path === '/Sessions/s-tv/Playing');
+    expect(sends).toHaveLength(2);
+  });
+
+  it('Play on the same song here resumes the TV instead of restarting it', async () => {
+    const { player, server } = setup();
+    player.playTracks(tracks.slice(0, 2), 0);
+    player.seek(30);
+    renderWithI18n(<NowPlayingBar />);
+    await waitFor(() => expect(remoteControl()?.state.listed).toBe(true));
+    const { playOn } = await import('../../lib/remote');
+    await act(() => playOn(remoteControl()!.state.sessions[0]!));
+    await act(() => remoteControl()!.send({ type: 'pause' }));
+    const before = server.calls.length;
+    await act(async () => {
+      await player.play();
+    });
+    await waitFor(() =>
+      expect(server.calls.slice(before).map((c) => c.path)).toEqual([
+        '/Sessions/s-tv/Playing/Unpause',
+      ]),
+    );
+    expect(player.snapshot.status).toBe('paused');
+    expect(Math.round(player.snapshot.position)).toBe(30);
+  });
+
+  it('a song that cannot be sent to the TV says so', async () => {
+    const { player, fetchMock } = setup();
+    player.playTracks(tracks.slice(0, 2), 0);
+    renderWithI18n(<NowPlayingBar />);
+    await waitFor(() => expect(remoteControl()?.state.listed).toBe(true));
+    const { playOn } = await import('../../lib/remote');
+    await act(() => playOn(remoteControl()!.state.sessions[0]!));
+    fetchMock.mockImplementation(async () => new Response(null, { status: 404 }));
+    await act(async () => {
+      player.playTracks([tracks[2]!], 0);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(toastStore.get()?.message).toBe('Could not reach Living room TV'));
+  });
+
+  it('shows the volume only for an app that takes SetVolume', async () => {
+    const { player, server } = setup();
+    server.tv()['SupportedCommands'] = ['Mute'];
+    player.playTracks(tracks.slice(0, 2), 0);
+    renderWithI18n(<NowPlayingBar />);
+    await waitFor(() => expect(remoteControl()?.state.listed).toBe(true));
+    const { playOn } = await import('../../lib/remote');
+    await act(() => playOn(remoteControl()!.state.sessions[0]!));
+    const bar = await screen.findByRole('contentinfo', { name: 'Playing on Living room TV' });
+    expect(within(bar).queryByRole('slider', { name: 'Volume' })).toBeNull();
   });
 
   it('closing leaves the other app playing; a lost app says so', async () => {
@@ -165,7 +223,7 @@ describe('Play on another Jellyfin app (F57)', () => {
     await waitFor(() => expect(remoteControl()?.state.listed).toBe(true));
     const { playOn } = await import('../../lib/remote');
     await act(() => playOn(remoteControl()!.state.sessions[0]!));
-    server.sessions.splice(0, 1);
+    const [removed] = server.sessions.splice(0, 1);
     await act(async () => {
       for (let i = 0; i < 3; i++) await remoteControl()!.refresh();
     });
@@ -177,6 +235,13 @@ describe('Play on another Jellyfin app (F57)', () => {
     await waitFor(() => expect(remoteModeStore.get()).toBe(false));
     expect(server.calls.slice(before).some((c) => c.method === 'POST')).toBe(false);
     expect(player.snapshot.status).toBe('paused');
+    // Undo takes control again, without sending the TV anything.
+    server.sessions.unshift(removed!);
+    await act(() => remoteControl()!.refresh());
+    expect(toastStore.get()?.message).toBe('Stopped controlling Living room TV');
+    act(() => toastStore.get()?.undo?.());
+    expect(remoteModeStore.get()).toBe(true);
+    expect(server.calls.slice(before).some((c) => c.method === 'POST')).toBe(false);
   });
 
   it('a TV that cannot be reached says so and keeps playing here', async () => {
@@ -223,6 +288,15 @@ describe('transportFor', () => {
       return Promise.resolve(new Response(seen.length === 1 ? '[1]' : null, { status: 200 }));
     });
     expect(await send({ method: 'GET', path: '/Sessions', params: { a: 'b c' } })).toEqual([1]);
+    let expired = 0;
+    const revoked = transportFor(
+      adapter,
+      session,
+      () => Promise.resolve(new Response(null, { status: 401 })),
+      () => expired++,
+    );
+    await expect(revoked({ method: 'GET', path: '/Sessions' })).rejects.toThrow('HTTP 401');
+    expect(expired).toBe(1);
     expect(seen[0]?.url).toBe('http://jf.test/base/Sessions?a=b+c');
     expect((seen[0]?.init?.headers as Record<string, string>)['Authorization']).toBe(
       `MediaBrowser Token="${session.token}"`,
