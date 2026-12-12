@@ -43,12 +43,12 @@ playing and one buffering the next song (F21).
 
 ## Consequences
 
-- With the equalizer (ADR 0020): the tap still runs, since AVPlayer renders the audio and the
-  session carries it to the receiver. Its per-output curves key on the route, and an AirPlay
-  target is a new output, so the receiver gets its own curve.
-- With crossfade (ADR 0021): the tail AVPlayer shares the app's audio session, so both players go
-  to the same AirPlay target. AirPlay 2 buffers about two seconds on the receiver for both, so the
-  overlap is heard as on the phone; a move during a fade may cut the tail short.
+- With the equalizer (ADR 0020): the tap should keep running, since AVPlayer renders the audio on
+  the phone and the session carries it to the receiver. Its curves are kept per output and name an
+  `airplay` kind, so a receiver gets its own curve. Not yet checked on a real target.
+- With crossfade (ADR 0021): the tail AVPlayer shares the app's audio session, so both players
+  should go to the same AirPlay target and the overlap reach it mixed. A route change in the middle
+  of a fade may cut the tail short. Not yet checked on a real target.
 - On the web, while on AirPlay the next song is not gapless (it loads into the playing element).
 - The Simulator has no AirPlay targets: the picker opens and lists only the Mac's output there. A
   real target needs a real iPhone or iPad, which needs the Apple developer membership.
