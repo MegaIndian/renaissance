@@ -434,6 +434,26 @@ describe('JellyfinAdapter calls', () => {
     expect(calls.at(-1)?.url.pathname).toBe('/Items/pl1');
   });
 
+  it('a portable copy for the watch: MP3 or AAC under the cap, and no token in the URL', () => {
+    const url = new URL(adapter.portableAudioUrl(session, track, 192_000));
+    expect(url.pathname).toBe('/Audio/abc/universal');
+    expect(url.searchParams.get('Container')).toBe('mp3,aac,m4a|aac,m4b|aac');
+    expect(url.searchParams.get('TranscodingContainer')).toBe('mp3');
+    expect(url.searchParams.get('MaxStreamingBitrate')).toBe('192000');
+    expect(url.searchParams.get('UserId')).toBe(session.userId);
+    expect(url.toString()).not.toContain(session.token);
+    expect(url.searchParams.has('ApiKey')).toBe(false);
+    expect(adapter.authorizationHeader(session.token)).toContain(`Token="${session.token}"`);
+  });
+
+  it('marks a play from an offline device with the time it happened', async () => {
+    const { adapter, calls } = make({ 'POST /UserPlayedItems/t1': () => ({}) });
+    await adapter.markPlayed(session, 't1', new Date('2026-12-11T20:15:00.000Z'));
+    expect(calls[0]?.method).toBe('POST');
+    expect(calls[0]?.url.searchParams.get('userId')).toBe(session.userId);
+    expect(calls[0]?.url.searchParams.get('datePlayed')).toBe('2026-12-11T20:15:00.000Z');
+  });
+
   it('reports started, progress and stopped with ticks and the play method', async () => {
     const { adapter, calls } = make({
       'POST /Sessions/Playing': () => undefined,

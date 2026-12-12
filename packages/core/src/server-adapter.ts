@@ -248,6 +248,20 @@ export interface ServerAdapter {
     direct?: boolean,
   ): string;
   downloadUrl(session: Session, track: Track): string;
+  /**
+   * A copy of the track any Apple device plays (MP3 or AAC, at most `maxBitrate` bits per second),
+   * for a device that keeps files (the Apple Watch, F55). The URL holds no token: the caller sends
+   * `authorizationHeader(token)` with the request, so the address can be handed to a downloader
+   * without the token in it.
+   */
+  portableAudioUrl(session: Session, track: Track, maxBitrate: number): string;
+  /** The `Authorization` header value for a request made outside the adapter (a native download). */
+  authorizationHeader(token?: string): string;
+  /**
+   * Count a play that happened at `playedAt` (a play on a device that was offline, F55): the play
+   * count goes up and the last played date is that time, not now.
+   */
+  markPlayed(session: Session, trackId: string, playedAt: Date): Promise<void>;
   imageUrl(session: Session, imageId: string, width?: number): string;
   lyrics(session: Session, trackId: string): Promise<Lyrics | null>;
   reportPlayback(session: Session, report: PlaybackReport): Promise<void>;

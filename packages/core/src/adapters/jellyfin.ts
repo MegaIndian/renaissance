@@ -65,6 +65,9 @@ export const CLIENT_NAME = 'Renaissance';
 export const UNIVERSAL_CONTAINERS =
   'opus,webm|opus,mp3,aac,m4a|aac,m4b|aac,flac,webma,webm|webma,wav,ogg';
 
+/** What an Apple Watch plays from a file: MP3 and AAC (F55). */
+export const PORTABLE_CONTAINERS = 'mp3,aac,m4a|aac,m4b|aac';
+
 const TICKS_PER_SECOND = 10_000_000;
 
 export class NotImplementedError extends Error {
@@ -967,6 +970,29 @@ export class JellyfinAdapter implements ServerAdapter {
     return this.url(`/Items/${encodeURIComponent(track.id)}/Download`, {
       ApiKey: session.token,
     }).toString();
+  }
+
+  /**
+   * The universal endpoint limited to MP3 and AAC: an MP3 or AAC file at or under the bitrate comes
+   * as it is, anything else is transcoded to MP3. No `ApiKey`: the caller sends the header.
+   */
+  portableAudioUrl(session: Session, track: Track, maxBitrate: number): string {
+    return this.url(`/Audio/${encodeURIComponent(track.id)}/universal`, {
+      UserId: session.userId,
+      DeviceId: this.options.deviceId,
+      Container: PORTABLE_CONTAINERS,
+      TranscodingContainer: 'mp3',
+      TranscodingProtocol: 'http',
+      AudioCodec: 'mp3',
+      MaxStreamingBitrate: Math.max(32_000, Math.round(maxBitrate)),
+    }).toString();
+  }
+
+  async markPlayed(session: Session, trackId: string, playedAt: Date): Promise<void> {
+    await this.request('POST', `/UserPlayedItems/${encodeURIComponent(trackId)}`, z.unknown(), {
+      token: session.token,
+      params: { userId: session.userId, datePlayed: playedAt.toISOString() },
+    });
   }
 
   /** Images are anonymous on Jellyfin, so the URL carries no token and can be cached by the browser. */
