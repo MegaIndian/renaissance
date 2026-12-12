@@ -20,9 +20,14 @@ import type { DailyMix as Mix } from '@renaissance/core';
 
 const FACETS: readonly FacetKind[] = ['language', 'mood', 'energy', 'decade', 'genre', 'artist'];
 
-/** Which features shaped the mix, for advanced mode: "language, mood, era". */
+/**
+ * Which features shaped the mix, for advanced mode: "language, mood, era". The artist counts only
+ * for an artist's mix; elsewhere it is just who the description names.
+ */
 function facetsOf(label: DailyMixLabel, t: TFunction): string {
-  return FACETS.filter((f) => label[f] !== undefined)
+  return FACETS.filter(
+    (f) => label[f] !== undefined && (f !== 'artist' || label.facet === 'artist'),
+  )
     .map((f) => t(`dailyMixes.facet.${f}`))
     .join(', ');
 }

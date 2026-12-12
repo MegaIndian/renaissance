@@ -143,7 +143,11 @@ const LANGUAGE_GENRES: Record<string, MixLanguage> = {
   arabic: 'ar',
 };
 
-/** Unicode blocks that name the language of a title (first match wins). */
+/**
+ * Unicode blocks that name the language of a title (first match wins). Only scripts one language
+ * mostly uses: Han (Chinese or Japanese) and Arabic (Arabic, Urdu or Persian) say nothing alone.
+ * Devanagari is read as Hindi, which is what most Devanagari song titles in a library are.
+ */
 const SCRIPTS: ReadonlyArray<readonly [RegExp, MixLanguage]> = [
   [/[઀-૿]/, 'gu'],
   [/[ऀ-ॿ]/, 'hi'],
@@ -155,8 +159,6 @@ const SCRIPTS: ReadonlyArray<readonly [RegExp, MixLanguage]> = [
   [/[ಀ-೿]/, 'kn'],
   [/[가-힯]/, 'ko'],
   [/[぀-ヿ]/, 'ja'],
-  [/[一-鿿]/, 'zh'],
-  [/[؀-ۿ]/, 'ar'],
 ];
 
 /** The language of a song when its genres or the script of its title say; never guessed. */
@@ -332,6 +334,7 @@ export interface DailyMixInput {
   day: string;
   /** Who the mixes are for (`server:user`), so two people on one device get their own. */
   seed: string;
+  /** The instant plays are read up to; the end of `day` when left out. */
   now?: Date;
 }
 
@@ -459,7 +462,7 @@ function labelOf(group: Group, profile: Profile, artists: string[]): DailyMixLab
  * Pure and seeded: the same input gives the same mixes.
  */
 export function buildDailyMixes(input: DailyMixInput): DailyMix[] {
-  const now = input.now ?? new Date(`${input.day}T12:00:00`);
+  const now = input.now ?? new Date(`${input.day}T23:59:59.999`);
   const random = seededRandom(hashSeed(`${input.seed}|${input.day}`));
   const byId = new Map(input.tracks.map((t) => [t.id, t]));
   const features: FeatureMap = new Map(
@@ -475,10 +478,11 @@ export function buildDailyMixes(input: DailyMixInput): DailyMix[] {
   const groups = groupsOf(liked, features, weight);
 
   // A song is familiar when the log or the server says it is played or it is a favourite; one the
-  // user mostly skips is never added again.
+  // log scores at or under zero (skipped as much as played, or more) is never added, as familiar or
+  // as new.
   const familiarity = (track: Track): number => {
     const a = affinity.get(track.id);
-    if (a && a.score <= 0 && a.skips > a.plays) return -1;
+    if (a && a.score <= 0) return -1;
     if (a && a.score > 0) return a.score;
     if (track.isFavorite) return FAVORITE_WEIGHT;
     return track.playCount >= 3 ? Math.log2(track.playCount) / 4 : 0;

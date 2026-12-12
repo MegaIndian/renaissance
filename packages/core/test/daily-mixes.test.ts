@@ -115,6 +115,9 @@ describe('features', () => {
     expect(languageOf({ genres: [], title: 'तुम ही हो' })).toBe('hi');
     expect(languageOf({ genres: [], title: '강남스타일' })).toBe('ko');
     expect(languageOf({ genres: ['Rock'], title: 'Yellow' })).toBeUndefined();
+    // Han and Arabic script are shared by several languages: not read alone.
+    expect(languageOf({ genres: [], title: '月光' })).toBeUndefined();
+    expect(languageOf({ genres: [], title: 'دل' })).toBeUndefined();
   });
 
   it('bands energy and rounds years to decades', () => {
@@ -244,6 +247,26 @@ describe('buildDailyMixes', () => {
       ids(build()),
     );
     expect(ids(build({ seed: 's1:u2' }))).not.toEqual(ids(build()));
+  });
+
+  it('without a now, reads every play of the day, the evening’s included', () => {
+    const tracks = Array.from({ length: 12 }, (_, i) => track(`e${i}`, { genres: ['Pop'] }));
+    const evening = new Date(`${DAY}T21:00:00`).toISOString();
+    const events = Array.from({ length: 6 }, (_, i) => listen(`e${i}`, { at: evening }));
+    expect(buildDailyMixes({ tracks, events, day: DAY, seed: 'x' })).toHaveLength(1);
+  });
+
+  it('never offers a played and skipped song as new', () => {
+    const tracks = Array.from({ length: 20 }, (_, i) =>
+      track(`k${i}`, { genres: ['Pop'], playCount: i === 19 ? 1 : 0 }),
+    );
+    const events = [
+      ...Array.from({ length: 8 }, (_, i) => listen(`k${i}`)),
+      listen('k19', { completed: false }),
+      listen('k19', { skipped: true, completed: false }),
+    ];
+    const mixes = buildDailyMixes({ tracks, events, day: DAY, seed: 'x', now: NOW });
+    expect(mixes.flatMap((m) => m.tracks.map((t) => t.id))).not.toContain('k19');
   });
 
   it('leaves out songs the user mostly skips', () => {

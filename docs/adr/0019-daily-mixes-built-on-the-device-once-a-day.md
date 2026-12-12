@@ -19,7 +19,8 @@ night or by the app when it first opens on a new day.
 2. **Once a day, the same all day.** Every random draw is seeded by `server:user` and the local day.
    The first open of the day (Home's row or a mix page) builds the mixes and keeps them in
    localStorage as song ids per server and user; later opens that day read them back against the
-   library. An empty result is not kept, so a new listener gets mixes as soon as they have plays.
+   library. An empty result is not kept, so a new listener gets mixes as soon as they have plays, and
+   neither is a build made while the hub's `/tags` failed, so the tags come in at the next open.
 3. **Tags through the contract, not the source.** The mixes read `/tags` as `SongTags` (mood words
    and energy). Tags the hub's model fills in (ADR 0018) arrive through the same answer with no
    change here.

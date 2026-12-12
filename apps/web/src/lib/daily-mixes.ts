@@ -19,7 +19,7 @@ import {
 import type { DailyMix, Session, SongTags } from '@renaissance/core';
 import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { addToQueue, playNow } from './actions';
 import { getListeningLog, useHistory } from './history';
@@ -36,20 +36,25 @@ export function dailyMixesStorageKey(serverId: string, userId: string): string {
   return `${PREFIX}${serverId}:${userId}`;
 }
 
+/** The day kept in this tab too, for a browser that refuses storage (a private window). */
+const memory = new Map<string, unknown>();
+
 function read(key: string): unknown {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? 'null') as unknown;
+    const raw = localStorage.getItem(key);
+    if (raw !== null) return JSON.parse(raw) as unknown;
   } catch {
-    return null;
+    // Refused or not ours: the tab's copy below.
   }
+  return memory.get(key) ?? null;
 }
 
 function write(key: string, value: unknown): void {
+  memory.set(key, value);
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Storage refused (a private window): the mixes are built again on the next open, the same
-    // ones, since the draw is seeded by the day.
+    // Storage refused (a private window): the tab keeps its copy until it closes.
   }
 }
 
@@ -74,49 +79,66 @@ export function useDailyMixes(now: Date = new Date()): DailyMixesState {
   const { snapshot, ready } = useLibrary();
   const hub = useStoreValue(hubStore);
   const day = localDay(now.toISOString());
-  const stored = useMemo(
-    () => (storageKey && ready ? restoreDailyMixes(read(storageKey), day, snapshot.tracks) : null),
-    [storageKey, ready, day, snapshot.tracks],
-  );
+  // Bumped when this hook stores a day, so the stored copy is read back and used from then on.
+  const [saved, setSaved] = useState(0);
+  const stored = useMemo(() => {
+    void saved; // Not read: a change says storage holds a new day.
+    return storageKey && ready ? restoreDailyMixes(read(storageKey), day, snapshot.tracks) : null;
+  }, [storageKey, ready, day, snapshot.tracks, saved]);
   const have = !!stored?.length;
+  // Nothing is fetched until the library cache is read and storage has said there is no day yet.
+  const wanted = ready && !!storageKey && !have;
   const logOpen = history.ready && history.key !== null && history.key === userKey;
   const events = useQuery({
-    queryKey: ['daily-mixes', 'log', history.key, day],
-    queryFn: () =>
-      getListeningLog()?.events({ from: lastDays(90, new Date(`${day}T23:59:59`)).from }) ??
-      Promise.resolve([]),
-    enabled: logOpen && !have,
+    // The log's version: until a day is stored, a new play is read (a first listener's mixes).
+    queryKey: ['daily-mixes', 'log', history.key, history.version, day],
+    queryFn: () => getListeningLog()?.events({ from: lastDays(90).from }) ?? Promise.resolve([]),
+    enabled: wanted && logOpen,
     staleTime: Number.POSITIVE_INFINITY,
+    placeholderData: (previous) => previous,
   });
   const tags = useQuery({
     queryKey: ['daily-mixes', 'tags', hub.userId, day],
     queryFn: () => hub.client!.tags(),
-    enabled: !!hub.client && !have,
+    enabled: wanted && !!hub.client,
     staleTime: Number.POSITIVE_INFINITY,
     retry: 1,
   });
-  const tagsSettled = !hub.client || tags.isSuccess || tags.isError;
+  const tagsFailed = !!hub.client && tags.isError;
+  const tagsSettled = !hub.client || tags.isSuccess || tagsFailed;
+  // A log that cannot be read builds from favourites alone rather than wait for ever.
+  const plays = events.isError ? [] : events.data;
+  const readAt = events.dataUpdatedAt || events.errorUpdatedAt;
   const built = useMemo(() => {
-    if (have || !userKey || !ready || !events.data || !tagsSettled) return null;
+    if (!wanted || !userKey || !plays || !tagsSettled) return null;
     const table: Record<string, SongTags> = tags.data?.tags ?? {};
     return buildDailyMixes({
       tracks: snapshot.tracks,
-      events: events.data,
+      events: plays,
       tags: (id) => table[id],
       day,
       seed: userKey,
+      // Every play up to the read counts, this afternoon's included.
+      ...(readAt ? { now: new Date(readAt) } : {}),
     });
-  }, [have, userKey, ready, events.data, tagsSettled, tags.data, snapshot.tracks, day]);
-  // Kept only when there is something: a new listener gets mixes the moment they have plays.
+  }, [wanted, userKey, plays, tagsSettled, tags.data, snapshot.tracks, day, readAt]);
+  // Kept only when there is something, and not when the hub's tags failed: a new listener gets
+  // mixes the moment they have plays, and a hub that was down gets its tags in at the next open.
   useEffect(() => {
-    if (storageKey && built?.length) write(storageKey, storeDailyMixes(day, built));
-  }, [storageKey, built, day]);
+    if (!storageKey || !built?.length || tagsFailed) return;
+    write(storageKey, storeDailyMixes(day, built));
+    setSaved((n) => n + 1);
+  }, [storageKey, built, day, tagsFailed]);
   if (have) return { status: 'ready', mixes: stored!, day };
   return { status: built ? 'ready' : 'loading', mixes: built ?? [], day };
 }
 
-/** For tests and sign-out: forget a user's stored day. */
+/**
+ * For tests: forget a user's stored day. A sign-out keeps it, as it keeps the listening log it was
+ * built from (ADR 0014): the next sign-in that day finds the same mixes.
+ */
 export function forgetDailyMixes(serverId: string, userId: string): void {
+  memory.delete(dailyMixesStorageKey(serverId, userId));
   try {
     localStorage.removeItem(dailyMixesStorageKey(serverId, userId));
   } catch {

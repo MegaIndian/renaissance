@@ -1,6 +1,6 @@
 import { LibraryIndex, buildSnapshot, localDay } from '@renaissance/core';
 import type { HubClient, SongTags, Track } from '@renaissance/core';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,6 +66,8 @@ async function seed(options: { hub?: boolean } = {}) {
 
 describe('Daily mixes', () => {
   afterEach(async () => {
+    // Unmounted first: a mounted row would build and store again once the hub is taken away.
+    cleanup();
     resetHistoryForTests();
     setHubForTests(null);
     forgetDailyMixes(session.server.id, session.userId);
@@ -123,7 +125,7 @@ describe('Daily mixes', () => {
     const { hub } = await seed();
     const first = renderApp('/mix/1');
     expect(
-      await screen.findByText(/Built from: language, mood, energy, era/, {}, { timeout: 5000 }),
+      await screen.findByText(/Built from: language, mood, energy, era$/, {}, { timeout: 5000 }),
     ).toBeInTheDocument();
     expect(screen.getAllByText(/^New to you · /).length).toBeGreaterThan(0);
     const stored = localStorage.getItem(dailyMixesStorageKey(session.server.id, session.userId));
@@ -165,5 +167,51 @@ describe('Daily mixes', () => {
       await screen.findByRole('heading', { level: 1, name: '90s હિન્દી' }, { timeout: 5000 }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'કતારમાં ઉમેરો' })).toBeInTheDocument();
+  });
+
+  it('when the hub’s tags fail, shows mixes without them and does not keep the day', async () => {
+    setLanguage('en');
+    const { hub } = await seed();
+    hub.tags.mockImplementation(() => Promise.reject(new Error('down')));
+    renderApp('/mix/1');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: '90s Hindi' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(
+      localStorage.getItem(dailyMixesStorageKey(session.server.id, session.userId)),
+    ).toBeNull();
+  });
+
+  it('a first listener’s mixes appear as they play, without a reload', async () => {
+    setLanguage('en');
+    updateSettings({ mode: 'advanced' });
+    signInFake();
+    const { tracks, tags } = hindiLibrary();
+    const snapshot = buildSnapshot(tracks, [], [], [], {
+      syncedAt: '2026-12-01T00:00:00.000Z',
+      albumArtistIds: [],
+    });
+    libraryStore.set({
+      snapshot,
+      index: new LibraryIndex(snapshot),
+      sync: { status: 'idle', progress: null, mode: 'delta', error: null },
+      ready: true,
+      persisted: true,
+    });
+    setHubForTests(
+      { tags: () => Promise.resolve({ tags, done: 30, total: 30 }) } as unknown as HubClient,
+      session.userId,
+    );
+    await startHistory(session);
+    renderApp('/');
+    expect(
+      await screen.findByText('No daily mixes yet', {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    for (let i = 0; i < 6; i++) {
+      await recordListen(listen({ trackId: `h${i}`, at: new Date().toISOString() }));
+    }
+    expect(
+      await screen.findByRole('link', { name: /Mellow 90s Hindi/ }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 });
