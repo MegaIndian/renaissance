@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -297,6 +297,8 @@ describe('Library: Mine (F86)', () => {
     expect(
       screen.queryByRole('button', { name: 'Add Royalty Free to my collection' }),
     ).not.toBeInTheDocument();
+    // Nothing is left over the art once the "+" has gone.
+    expect(document.querySelectorAll('[role="grid"] .absolute.right-3')).toHaveLength(0);
   });
 });
 
@@ -411,6 +413,33 @@ describe("Library: the whole house's collections (F86)", () => {
       '/album/al1',
     );
     expect(hub.client.collection).toHaveBeenCalledWith('house');
+    // An add here reads the house again.
+    const calls = vi.mocked(hub.client.collection).mock.calls.length;
+    act(() => collectionStore.put(entry('t3', { id: 9, title: 'Fluffing a Duck' })));
+    await waitFor(() =>
+      expect(vi.mocked(hub.client.collection).mock.calls.length).toBeGreaterThan(calls),
+    );
+    // Playlists, which Mine does not narrow, stay playlists.
+    await user.click(screen.getByRole('radio', { name: 'Playlists' }));
+    expect(screen.queryByRole('radiogroup', { name: 'Whose collection' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Mom' })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('main')).getByRole('link', { name: /Drive/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('turning Mine off leaves the whole house behind', async () => {
+    setLanguage('en');
+    updateSettings({ mode: 'advanced' });
+    signInFake();
+    houseHub('admin');
+    renderApp('/library?section=albums&mine=1&whose=house');
+    const user = userEvent.setup();
+    await screen.findByRole('region', { name: 'Mom' });
+    await user.click(screen.getByRole('button', { name: 'Mine' }));
+    await user.click(screen.getByRole('button', { name: 'Mine' }));
+    expect(screen.getByRole('radio', { name: 'Mine' })).toBeChecked();
+    expect(screen.queryByRole('region', { name: 'Mom' })).not.toBeInTheDocument();
   });
 
   it('a member, or simple mode, sees no switch', async () => {

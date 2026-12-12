@@ -53,7 +53,8 @@
     "toastUndoFailed": "તે પાછું કરી શકાયું નહીં",
     "previewFailed": "એ નમૂનો વાગ્યો નહીં",
     "mine": "તમારા સંગ્રહમાં",
-    "toastAddedMine": "{{title}} તમારા સંગ્રહમાં ઉમેર્યું"
+    "toastAddedMine": "{{title}} તમારા સંગ્રહમાં ઉમેર્યું",
+    "addMineLabel": "{{title}} મારા સંગ્રહમાં ઉમેરો"
   },
   "home": {
     "shuffleAll": "શફલ"

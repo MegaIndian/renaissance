@@ -2,10 +2,11 @@ import type { CatalogueSong } from '@renaissance/core';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
-import { addsStore, collectionStore, requestsStore, rowStatus } from '../lib/hub';
+import { addsStore, requestsStore, rowStatus } from '../lib/hub';
 import type { CatalogueRow } from '../lib/hub';
 import { useLibrary } from '../lib/queries';
-import { useStoreSlice, useStoreValue } from '../lib/useStore';
+import { useStoreValue } from '../lib/useStore';
+import { useCollectionIndex } from '../lib/useCollectionIndex';
 import { chooseCatalogue, localFor } from './AskBar';
 import { Button } from './Button';
 import { PreviewButton, RemoteArt, RowGlyph, rowHeading, rowSubtitle } from './CatalogueRow';
@@ -38,7 +39,7 @@ export function CatalogueListItem({
   const { index } = useLibrary();
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
-  const collection = useStoreSlice(collectionStore, (s) => s.index);
+  const collection = useCollectionIndex();
   const status = rowStatus(row, adds, requests, collection);
   const { title } = rowHeading(row);
   const canAdd = status.kind === 'none' || status.kind === 'failed';

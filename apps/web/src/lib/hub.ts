@@ -28,6 +28,7 @@ import type {
 import type { TFunction } from 'i18next';
 
 import { playNext, playNow } from './actions';
+import { expandedIndex, libraryThrough } from './collection-index';
 import { libraryStore, refreshLibrary } from './library';
 import { getPlayer, unlockAudio } from './player';
 import { setErrorSender } from './errors';
@@ -184,12 +185,14 @@ export function rowStatus(
   row: CatalogueRow,
   adds: ReadonlyMap<string, AddState>,
   requests: ReadonlyMap<string, MusicRequest>,
-  index: CollectionIndex | null = collectionStore.get().index,
+  index: CollectionIndex | null = expandedIndex(collectionStore.get().index),
 ): RowStatus {
+  const through = libraryThrough(row.item.libraryId);
   const added = adds.get(row.item.id);
   if (added?.kind === 'adding') return { kind: 'adding' };
   // Taken out of the collection since (on another screen): the row offers its "+" again.
-  const removed = added?.kind === 'already' && plusAction(row.item.libraryId, index) === 'add';
+  const removed =
+    added?.kind === 'already' && plusAction(row.item.libraryId, index, through) === 'add';
   if (added?.kind === 'already' && !removed) return { kind: 'already', mine: !!added.mine };
   if (added?.kind === 'failed')
     return added.code ? { kind: 'failed', code: added.code } : { kind: 'failed' };
@@ -197,7 +200,7 @@ export function rowStatus(
   if (!request) {
     // One "+" (F86): on the server and not this profile's is an instant add; not on the server is
     // a request; the collection still unknown keeps the plain "in your library".
-    const plus = plusAction(row.item.libraryId, index);
+    const plus = plusAction(row.item.libraryId, index, through);
     if (plus === 'mine') return { kind: 'already', mine: true };
     if (plus === 'unknown') return { kind: 'already' };
     return { kind: 'none' };
@@ -385,7 +388,8 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
   let state: AddState;
   try {
     const libraryId = row.item.libraryId;
-    if (libraryId && plusAction(libraryId, collectionStore.get().index) === 'add') {
+    const held = expandedIndex(collectionStore.get().index);
+    if (libraryId && plusAction(libraryId, held, libraryThrough(libraryId)) === 'add') {
       // On the server already: filed in this profile's collection at once, nothing fetched.
       const entry = await client.addToCollection(libraryId).catch((error: unknown) => {
         if (error instanceof HubClientError && error.code === 'not_in_library') return null;

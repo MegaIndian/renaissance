@@ -18,21 +18,13 @@ import type { NavigateFunction } from 'react-router';
 
 import { artistNameOf, playlistNameOf, titleOf } from '../lib/names';
 import { playNow } from '../lib/actions';
-import {
-  addLibraryItem,
-  addRow,
-  addsStore,
-  collectionStore,
-  hubStore,
-  requestsStore,
-  rowStatus,
-} from '../lib/hub';
+import { addLibraryItem, addRow, addsStore, hubStore, requestsStore, rowStatus } from '../lib/hub';
 import type { CatalogueRow, RowStatus } from '../lib/hub';
 import { useLibrary, useSession } from '../lib/queries';
 import { recentSearchesStore, rememberRecent, clearRecent } from '../lib/recent';
 import { useCatalogue } from '../lib/useCatalogue';
 import { useCollectionIndex } from '../lib/useCollectionIndex';
-import { useStoreSlice, useStoreValue } from '../lib/useStore';
+import { useStoreValue } from '../lib/useStore';
 import { shortcutKey } from '../lib/platform';
 import { Artwork, colorIndex } from './Artwork';
 import { PreviewButton, RemoteArt, RowGlyph, rowHeading, rowSubtitle } from './CatalogueRow';
@@ -104,7 +96,7 @@ export function AskBar({
   const hub = useStoreValue(hubStore);
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
-  const collection = useStoreSlice(collectionStore, (s) => s.index);
+  const collection = useCollectionIndex();
   const signedIn = session.status === 'signedIn';
   const hubOn = signedIn && hub.client !== null;
   const { result: catalogue, failed: catalogueFailed } = useCatalogue(hubOn ? value : '');
@@ -593,10 +585,7 @@ function ResultRow({
       {plus === 'add' && (hit.kind === 'track' || hit.kind === 'album') ? (
         <button
           type="button"
-          aria-label={t(hit.kind === 'album' ? 'catalogue.addAlbumLabel' : 'catalogue.addLabel', {
-            title,
-            artist: hit.item.artistName,
-          })}
+          aria-label={t('catalogue.addMineLabel', { title })}
           onMouseDown={(e) => e.preventDefault()}
           onClick={add}
           className={`grid size-8 shrink-0 place-items-center rounded-pill text-muted-foreground hover:text-foreground ${focusRing}`}

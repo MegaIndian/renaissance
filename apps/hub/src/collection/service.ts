@@ -75,10 +75,10 @@ export function createCollectionService(deps: {
     async list(profile: Profile, scope: 'mine' | 'house' = 'mine'): Promise<CollectionItem[]> {
       const house = scope === 'house' && profile.role === 'admin';
       await settle(house ? null : profile.id);
-      const rows = house ? stores.collection.listHouse() : stores.collection.list(profile.id);
-      // Who each row belongs to, by the name the hub knows from the profile's last `/me`.
+      if (!house) return stores.collection.list(profile.id);
+      // Whose each row is, by the profile's Jellyfin name (stored on every signed-in call).
       const names = new Map(stores.profiles.list().map((p) => [p.id, p.name]));
-      return rows.map((row) => {
+      return stores.collection.listHouse().map((row) => {
         const name = names.get(row.profile);
         return name ? { ...row, profileName: name } : row;
       });

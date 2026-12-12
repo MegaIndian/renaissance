@@ -3,22 +3,16 @@ import { Link, useLocation } from 'react-router';
 
 import type { CatalogueSong } from '@renaissance/core';
 
-import {
-  addRow,
-  addsStore,
-  collectionStore,
-  requestsStore,
-  rowStatus,
-  rowStatusText,
-} from '../lib/hub';
+import { addRow, addsStore, requestsStore, rowStatus, rowStatusText } from '../lib/hub';
 import { titleOf } from '../lib/names';
 import { nextSample, previousSample, sampleStore, stopPreview, toggleSample } from '../lib/preview';
 import type { SampleState } from '../lib/preview';
-import { useStoreSlice, useStoreValue } from '../lib/useStore';
+import { useStoreValue } from '../lib/useStore';
 import { useIsDesktop } from '../lib/media';
 import { useMode } from '../lib/mode';
 import { getPlayer } from '../lib/player';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
+import { useCollectionIndex } from '../lib/useCollectionIndex';
 import { Artwork, colorIndex } from './Artwork';
 import { Button } from './Button';
 import { RemoteArt } from './CatalogueRow';
@@ -166,7 +160,7 @@ function SampleBar({ sample, song }: { sample: SampleState; song: CatalogueSong 
   const mode = useMode();
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
-  const collection = useStoreSlice(collectionStore, (s) => s.index);
+  const collection = useCollectionIndex();
   const row = { kind: 'song', item: song } as const;
   const status = rowStatus(row, adds, requests, collection);
   const canAdd = status.kind === 'none' || status.kind === 'failed';

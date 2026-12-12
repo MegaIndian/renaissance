@@ -90,7 +90,7 @@ export function Library() {
     if (hub.client && hub.status === 'ready') loadMe(hub.client);
   }, [hub.client, hub.status]);
   const admin = !!hub.client && me.client === hub.client && me.profile?.role === 'admin';
-  const canSeeHouse = admin && mode === 'advanced' && mineOnly;
+  const canSeeHouse = admin && mode === 'advanced' && mineOnly && mineSections.includes(section);
   const house = canSeeHouse && params.get('whose') === 'house';
   const favoritesOnly = params.get('favorites') === '1';
   const genre = params.get('genre');
@@ -264,7 +264,11 @@ export function Library() {
             ? { view, onView: (v: View) => update({ view: v }) }
             : {})}
           {...(index && section !== 'playlists'
-            ? { mineOnly, onMineOnly: (v: boolean) => update({ mine: v ? '1' : null }) }
+            ? {
+                mineOnly,
+                onMineOnly: (v: boolean) =>
+                  update({ mine: v ? '1' : null, ...(v ? {} : { whose: null }) }),
+              }
             : {})}
           {...(section !== 'playlists'
             ? {
@@ -463,6 +467,9 @@ function useMineNote(album: Album): string | undefined {
   return usePlus(album.id, album.artistIds) === 'mine' ? t('catalogue.mine') : undefined;
 }
 
+/** Library sections Mine narrows; the whole house replaces only these. */
+const mineSections: readonly Section[] = ['tracks', 'albums', 'artists', 'albumArtists'];
+
 function AlbumListRow({ album }: { album: Album }) {
   const { t } = useTranslation();
   const note = useMineNote(album);
@@ -491,12 +498,16 @@ function AlbumListRow({ album }: { album: Album }) {
 
 function LibraryAlbumCard({ album }: { album: Album }) {
   const { t } = useTranslation();
-  const note = useMineNote(album);
+  const plus = usePlus(album.id, album.artistIds);
   return (
     <AlbumCard
       album={album}
-      {...(note ? { note } : {})}
-      action={<AddToMine id={album.id} title={titleOf(album, t)} through={album.artistIds} />}
+      {...(plus === 'mine' ? { note: t('catalogue.mine') } : {})}
+      {...(plus === 'add'
+        ? {
+            action: <AddToMine id={album.id} title={titleOf(album, t)} through={album.artistIds} />,
+          }
+        : {})}
     />
   );
 }

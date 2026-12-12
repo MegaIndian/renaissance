@@ -1,9 +1,10 @@
 import { useTranslation } from 'react-i18next';
 
-import { addsStore, collectionStore, hubStore, requestsStore, rowStatus } from '../lib/hub';
+import { addsStore, hubStore, requestsStore, rowStatus } from '../lib/hub';
 import type { CatalogueRow } from '../lib/hub';
 import { useCatalogue } from '../lib/useCatalogue';
-import { useStoreSlice, useStoreValue } from '../lib/useStore';
+import { useStoreValue } from '../lib/useStore';
+import { useCollectionIndex } from '../lib/useCollectionIndex';
 import { CatalogueListItem } from './CatalogueListItem';
 
 /**
@@ -17,7 +18,7 @@ export function CatalogueResults({ term }: { term: string }) {
   const hub = useStoreValue(hubStore);
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
-  const collection = useStoreSlice(collectionStore, (s) => s.index);
+  const collection = useCollectionIndex();
   const { result, loading, failed } = useCatalogue(hub.client ? term : '', { full: true });
   if (!hub.client || term.trim().length < 2) return null;
 

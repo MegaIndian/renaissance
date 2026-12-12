@@ -174,7 +174,7 @@ describe('AskBar: the catalogue under the library hits (F61)', () => {
     const user = userEvent.setup();
     await user.type(screen.getByRole('combobox'), 'carefree');
     const option = await screen.findByRole('option', { name: /Carefree/ });
-    await user.click(within(option).getByRole('button', { name: 'Add Carefree by Kevin MacLeod' }));
+    await user.click(within(option).getByRole('button', { name: 'Add Carefree to my collection' }));
     expect(hub.client.addToCollection).toHaveBeenCalledWith('t2');
     expect(hub.created).toEqual([]);
     expect(player.snapshot.queue.items[0]?.id).toBe('t2');
@@ -188,7 +188,7 @@ describe('AskBar: the catalogue under the library hits (F61)', () => {
     await waitFor(() =>
       expect(
         within(screen.getByRole('option', { name: /Carefree/ })).getByRole('button', {
-          name: 'Add Carefree by Kevin MacLeod',
+          name: 'Add Carefree to my collection',
         }),
       ).toBeInTheDocument(),
     );
@@ -204,7 +204,7 @@ describe('AskBar: the catalogue under the library hits (F61)', () => {
     await user.type(screen.getByRole('combobox'), 'royalty');
     const album = await screen.findByRole('option', { name: /Royalty Free/ });
     await user.click(
-      within(album).getByRole('button', { name: 'Add the album Royalty Free by Kevin MacLeod' }),
+      within(album).getByRole('button', { name: 'Add Royalty Free to my collection' }),
     );
     expect(hub.client.addToCollection).toHaveBeenCalledWith('al1');
     await user.clear(screen.getByRole('combobox'));
@@ -212,6 +212,27 @@ describe('AskBar: the catalogue under the library hits (F61)', () => {
     const held = await screen.findByRole('option', { name: /Sneaky Snitch/ });
     expect(held).toHaveTextContent('In your collection');
     expect(within(held).queryByRole('button')).toBeNull();
+  });
+
+  it('a catalogue song by an artist held is in your collection, with no "+" (F86)', async () => {
+    setLanguage('en');
+    signInFake();
+    useFakeHub({
+      collection: [],
+      search: (q) =>
+        answer(q, {
+          songs: [
+            { id: 'mb:recording:x', title: 'Carefree', artist: 'Kevin MacLeod', libraryId: 't2' },
+          ],
+        }),
+    });
+    collectionStore.load([entry('a1', { kind: 'artist', title: 'Kevin MacLeod' })]);
+    renderWithI18n(<AskBar />);
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('combobox'), 'zz carefree');
+    const row = await screen.findByRole('option', { name: /Carefree/ });
+    expect(row).toHaveTextContent('In your collection');
+    expect(screen.queryByRole('option', { name: /^Add Carefree/ })).toBeNull();
   });
 
   it('reads in Gujarati', async () => {

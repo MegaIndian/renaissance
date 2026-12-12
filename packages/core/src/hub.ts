@@ -233,7 +233,7 @@ export const CollectionItem = z.object({
   addedBy: z.string().min(1),
   addedAt: z.iso.datetime(),
   source: CollectionSource,
-  /** The profile's display name, as the hub knows it from `/me` (F86's whole-house list). */
+  /** The profile's Jellyfin name, on `?scope=house` rows only (F86's whole-house list). */
   profileName: z.string().optional(),
 });
 export type CollectionItem = z.infer<typeof CollectionItem>;

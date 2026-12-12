@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
+import { collectionStore } from '../lib/hub';
 import { swallow } from '../lib/log';
+import { useStoreSlice } from '../lib/useStore';
 import { EmptyState } from './EmptyState';
 import { focusRing } from './focus';
 
@@ -49,6 +51,8 @@ export function HouseCollection({ client }: { client: HubClient }) {
   // Kept with the client it came from: another hub's answer is never shown for this one.
   const [answer, setAnswer] = useState<{ client: HubClient; state: State } | null>(null);
   const state: State = answer?.client === client ? answer.state : { status: 'loading' };
+  // Read again when this profile's own collection changes (an add, an Undo), keeping the last list.
+  const mine = useStoreSlice(collectionStore, (s) => s.items);
 
   useEffect(() => {
     let live = true;
@@ -64,7 +68,7 @@ export function HouseCollection({ client }: { client: HubClient }) {
     return () => {
       live = false;
     };
-  }, [client]);
+  }, [client, mine]);
 
   if (state.status === 'loading')
     return (

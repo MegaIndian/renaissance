@@ -53,7 +53,8 @@
     "toastUndoFailed": "Could not undo that",
     "previewFailed": "That sample would not play",
     "mine": "In your collection",
-    "toastAddedMine": "Added {{title}} to your collection"
+    "toastAddedMine": "Added {{title}} to your collection",
+    "addMineLabel": "Add {{title}} to my collection"
   },
   "home": {
     "shuffleAll": "Shuffle"
