@@ -70,8 +70,18 @@ test('the page ships a Content-Security-Policy that allows no inline script, and
     .locator('meta[http-equiv="Content-Security-Policy"]')
     .getAttribute('content');
   expect(policy).toContain("default-src 'self'");
-  expect(policy).toContain("script-src 'self'");
-  expect(policy).not.toMatch(/script-src[^;]*unsafe-inline/);
+  // Scripts: this site, and only the three files of Google's Cast sender (cast.spec.ts).
+  const scriptSrc = /script-src ([^;]*)/
+    .exec(policy ?? '')?.[1]
+    ?.trim()
+    .split(/\s+/);
+  expect(scriptSrc).toEqual([
+    "'self'",
+    'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js',
+    'https://www.gstatic.com/cast/sdk/libs/sender/1.0/cast_framework.js',
+    'https://www.gstatic.com/eureka/clank/',
+  ]);
+  expect(policy).not.toMatch(/script-src[^;]*unsafe-/);
   expect(policy).toContain("object-src 'none'");
   expect(policy).toContain("base-uri 'self'");
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
