@@ -84,7 +84,9 @@ export function fakeFetch(
       typeof input === 'string' ? input : input instanceof URL ? input : input.url,
     );
     const method = init?.method ?? 'GET';
-    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    const raw = typeof init?.body === 'string' ? init.body : undefined;
+    const json = (init?.headers as Record<string, string> | undefined)?.['Content-Type'];
+    const body = raw !== undefined && json !== 'text/plain' ? JSON.parse(raw) : raw;
     const call: Call = { method, url, body };
     calls.push(call);
     const handler = routes[`${method} ${url.pathname}`] ?? routes[`* ${url.pathname}`];

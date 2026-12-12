@@ -482,6 +482,27 @@ describe('JellyfinAdapter calls', () => {
     expect(calls[2]?.body).toMatchObject({ PositionTicks: 600_000_000 });
   });
 
+  it('saves a lyrics file as plain text and deletes it again (F41)', async () => {
+    const { adapter, calls } = make({
+      'POST /Audio/t1/Lyrics': () => ({ Lyrics: [] }),
+      'DELETE /Audio/t1/Lyrics': () => undefined,
+    });
+    await adapter.saveLyrics(session, 't1', '[00:01.00]la', 'lyrics.lrc');
+    await adapter.deleteLyrics(session, 't1');
+    expect(calls[0]?.body).toBe('[00:01.00]la');
+    expect(calls[0]?.url.searchParams.get('fileName')).toBe('lyrics.lrc');
+    expect(calls.map((c) => c.method)).toEqual(['POST', 'DELETE']);
+  });
+
+  it('a refused save is a ServerError with the status', async () => {
+    const { adapter } = make({
+      'POST /Audio/t1/Lyrics': () => new Response('', { status: 403 }),
+    });
+    await expect(adapter.saveLyrics(session, 't1', 'la', 'lyrics.txt')).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+
   it('lyrics: synced, unsynced and none', async () => {
     const { adapter } = make({
       'GET /Audio/t1/Lyrics': () => ({

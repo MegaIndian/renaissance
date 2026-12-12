@@ -350,12 +350,15 @@ export class JellyfinAdapter implements ServerAdapter {
       token,
       params,
       body,
+      text,
       timeout = 'request',
       signal,
     }: {
       token?: string | undefined;
       params?: Params;
       body?: unknown;
+      /** A plain-text body (a lyrics file), sent as it is. */
+      text?: string;
       timeout?: keyof RequestTimeouts;
       signal?: AbortSignal | undefined;
     } = {},
@@ -366,8 +369,10 @@ export class JellyfinAdapter implements ServerAdapter {
       Authorization: this.authorizationHeader(token),
     };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (text !== undefined) headers['Content-Type'] = 'text/plain';
     const init: RequestInit = { method, headers };
     if (body !== undefined) init.body = JSON.stringify(body);
+    if (text !== undefined) init.body = text;
     // The timeout and the caller's signal together where the runtime can combine them (Safari
     // 17.4 and up); the timeout alone before that, when the caller's is still checked between pages.
     const timer =
@@ -986,6 +991,25 @@ export class JellyfinAdapter implements ServerAdapter {
       if (error instanceof ServerError && error.status === 404) return null;
       throw error;
     }
+  }
+
+  async saveLyrics(
+    session: Session,
+    trackId: string,
+    text: string,
+    fileName: string,
+  ): Promise<void> {
+    await this.fetchRaw('POST', `/Audio/${encodeURIComponent(trackId)}/Lyrics`, {
+      token: session.token,
+      params: { fileName },
+      text,
+    });
+  }
+
+  async deleteLyrics(session: Session, trackId: string): Promise<void> {
+    await this.fetchRaw('DELETE', `/Audio/${encodeURIComponent(trackId)}/Lyrics`, {
+      token: session.token,
+    });
   }
 
   async reportPlayback(session: Session, report: PlaybackReport): Promise<void> {
