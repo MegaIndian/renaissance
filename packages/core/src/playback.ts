@@ -119,6 +119,11 @@ export class Player {
     this.stopListening = deps.audio.on((event) => this.onAudio(event));
   }
 
+  /** True while the sound is on the device's own output, not cast elsewhere. */
+  get onDevice(): boolean {
+    return this.out === this.deps;
+  }
+
   /**
    * Move the sound to another output (casting starts), or back to the device's own with `null`
    * (casting stops). The old output is paused and forgotten; the current song carries on from the

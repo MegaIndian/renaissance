@@ -1,5 +1,6 @@
 import { playbackSettingsFrom } from '@renaissance/core';
-import { Suspense } from 'react';
+import { Component, Suspense } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { CastHost } from '../lib/cast/session';
@@ -83,12 +84,25 @@ function CastControl({ variant }: { variant: 'icon' | 'action' }) {
   );
 }
 
+/** A `cast` catalog that would not load (offline, a stale tab) hides the button, not the app. */
+class HideOnError extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  override render(): ReactNode {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 /** The cast button where casting works (Chrome or Edge on a secure page), nothing elsewhere. */
 export function CastButton({ variant }: { variant: 'icon' | 'action' }) {
   if (!castSupported()) return null;
   return (
-    <Suspense fallback={null}>
-      <CastControl variant={variant} />
-    </Suspense>
+    <HideOnError>
+      <Suspense fallback={null}>
+        <CastControl variant={variant} />
+      </Suspense>
+    </HideOnError>
   );
 }

@@ -32,6 +32,8 @@ function absolute(url: string, base: string): string {
 }
 
 export interface CastControl extends RemoteControl {
+  /** The TV's volume as it changes (from the app or its own remote). */
+  onVolume(listener: (volume: number) => void): () => void;
   /** Stop listening to the receiver (casting ended). */
   dispose(): void;
 }
@@ -44,9 +46,20 @@ export function createCastControl(
   const remote: RemotePlayerLike = new sdk.framework.RemotePlayer();
   const controller: RemotePlayerControllerLike = new sdk.framework.RemotePlayerController(remote);
   const listeners = new Set<(change: RemoteChange) => void>();
+  const volumeListeners = new Set<(volume: number) => void>();
   const anyChange = sdk.framework.RemotePlayerEventType.ANY_CHANGE;
+  /**
+   * The song's media session, kept: by the time the player says idle, the session may have dropped
+   * it, and the idle reason (finished or stopped) is only on it.
+   */
+  let media: { idleReason?: string | null } | null = null;
 
   const onChange = (event: { field: string; value: unknown }): void => {
+    media = context.getCurrentSession()?.getMediaSession() ?? media;
+    if (event.field === 'volumeLevel' && typeof event.value === 'number') {
+      for (const listener of volumeListeners) listener(event.value);
+      return;
+    }
     let change: RemoteChange | null = null;
     if (event.field === 'currentTime' && typeof event.value === 'number') {
       change = { type: 'time', position: event.value };
@@ -55,7 +68,7 @@ export function createCastControl(
     } else if (event.field === 'playerState' && typeof event.value === 'string') {
       const state = STATES[event.value];
       if (!state) return;
-      const reason = context.getCurrentSession()?.getMediaSession()?.idleReason;
+      const reason = media?.idleReason;
       change = {
         type: 'state',
         state,
@@ -106,9 +119,14 @@ export function createCastControl(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    onVolume(listener) {
+      volumeListeners.add(listener);
+      return () => volumeListeners.delete(listener);
+    },
     dispose() {
       controller.removeEventListener(anyChange, onChange);
       listeners.clear();
+      volumeListeners.clear();
     },
   };
 }

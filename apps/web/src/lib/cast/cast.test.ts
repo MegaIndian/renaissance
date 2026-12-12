@@ -11,7 +11,7 @@ import type { CastSdk } from './sdk';
 import { resetCastForTests, startCasting, stopCasting } from './session';
 import type { CastHost } from './session';
 import type { CastState } from './state';
-import { castSupported } from './support';
+import { castSupport, castSupported } from './support';
 
 const castStore = createStore<CastState>({ status: 'off', device: null });
 let castHost: CastHost;
@@ -23,12 +23,13 @@ function fakeSdk(options: { device?: string; refuseLoad?: boolean } = {}) {
   const changeHandlers = new Set<(e: { field: string; value: unknown }) => void>();
   let sessionHandler: ((e: { sessionState: string }) => void) | null = null;
   let idleReason: string | null = null;
+  let mediaGone = false;
   const castSession = {
     loadMedia: (request: (typeof loads)[number]) => {
       loads.push(request);
       return Promise.resolve(options.refuseLoad ? 'LOAD_FAILED' : undefined);
     },
-    getMediaSession: () => ({ idleReason }),
+    getMediaSession: () => (mediaGone ? null : { idleReason }),
     getCastDevice: () => ({ friendlyName: options.device ?? 'Living Room TV' }),
   };
   let current: typeof castSession | null = null;
@@ -126,6 +127,10 @@ function fakeSdk(options: { device?: string; refuseLoad?: boolean } = {}) {
     loads,
     remote,
     fire,
+    /** The session drops its media, as the sender does once a song is over. */
+    dropMedia() {
+      mediaGone = true;
+    },
     change(field: string, value: unknown, reason: string | null = null) {
       idleReason = reason;
       for (const h of changeHandlers) h({ field, value });
@@ -189,18 +194,18 @@ afterEach(() => {
   delete win.__onGCastApiAvailable;
 });
 
-describe('castSupported', () => {
+describe('castSupport', () => {
   const chrome = { chrome: {}, isSecureContext: true };
-  it('is true in Chrome and Edge on a secure page only', () => {
+  it('is yes in Chrome and Edge on a secure page, and says why not elsewhere', () => {
     const desktop =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
-    expect(castSupported(desktop, chrome)).toBe(true);
-    expect(castSupported(`${desktop} Edg/140.0`, chrome)).toBe(true);
-    expect(castSupported(desktop, { chrome: {}, isSecureContext: false })).toBe(false);
-    expect(castSupported(desktop, { isSecureContext: true })).toBe(false);
-    expect(castSupported('Mozilla/5.0 (iPhone) CriOS/140.0 Mobile', chrome)).toBe(false);
-    expect(castSupported('Mozilla/5.0 Firefox/140.0', chrome)).toBe(false);
-    expect(castSupported('Mozilla/5.0 Safari/605.1', chrome)).toBe(false);
+    expect(castSupport(desktop, chrome)).toBe('yes');
+    expect(castSupport(`${desktop} Edg/140.0`, chrome)).toBe('yes');
+    expect(castSupport(desktop, { chrome: {}, isSecureContext: false })).toBe('insecure');
+    expect(castSupport(desktop, { isSecureContext: true })).toBe('browser');
+    expect(castSupport('Mozilla/5.0 (iPhone) CriOS/140.0 Mobile', chrome)).toBe('browser');
+    expect(castSupport('Mozilla/5.0 Firefox/140.0', chrome)).toBe('browser');
+    expect(castSupport('Mozilla/5.0 Safari/605.1', chrome)).toBe('browser');
     expect(castSupported()).toBe(false); // jsdom
   });
 });
@@ -291,6 +296,28 @@ describe('createCastControl', () => {
     expect(fake.listening).toBe(0);
   });
 
+  it('reads the idle reason from the song’s media session after the session drops it, and reports the volume', () => {
+    const fake = fakeSdk();
+    fake.context.requestSession();
+    const control = createCastControl(fake.sdk, fake.context);
+    const changes: RemoteChange[] = [];
+    const volumes: number[] = [];
+    control.on((c) => changes.push(c));
+    const stop = control.onVolume((v) => volumes.push(v));
+    fake.change('playerState', 'PLAYING', 'FINISHED');
+    fake.dropMedia();
+    fake.change('playerState', 'IDLE');
+    expect(changes.at(-1)).toEqual({ type: 'state', state: 'idle', idleReason: 'finished' });
+    fake.change('volumeLevel', 0.7);
+    stop();
+    fake.change('volumeLevel', 0.2);
+    expect(volumes).toEqual([0.7]);
+    control.onVolume((v) => volumes.push(v));
+    control.dispose();
+    fake.change('volumeLevel', 0.1);
+    expect(volumes).toEqual([0.7]);
+  });
+
   it('a load with no session, or one the receiver refuses, rejects', async () => {
     const fake = fakeSdk({ refuseLoad: true });
     const control = createCastControl(fake.sdk, fake.context);
@@ -337,6 +364,12 @@ describe('casting session', () => {
     player.seek(50);
     player.setVolume(0.2);
     expect(fake.log).toEqual(['pause', 'seek 50', 'volume 0.2']);
+    // The TV's own remote changes the volume: the slider follows, and its echo sends nothing.
+    fake.change('volumeLevel', 0.45);
+    expect(player.snapshot.volume).toBe(0.45);
+    expect(fake.log.at(-1)).toBe('volume 0.45');
+    fake.change('volumeLevel', 0.45);
+    expect(fake.log.filter((l) => l === 'volume 0.45')).toHaveLength(1);
     void player.play();
     fake.change('playerState', 'PLAYING');
     // The song ends on the TV: the next one goes there.

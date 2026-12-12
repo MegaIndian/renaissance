@@ -58,6 +58,10 @@ function connect(h: CastHost, sdk: CastSdk, ctx: CastContextLike): void {
   const port = new RemoteAudioPort(control, { describe: (track) => describe(h, track) });
   const { status, volume } = h.player.snapshot;
   active = { control, port, localVolume: volume };
+  // The slider shows the TV's volume while casting, whichever remote changed it.
+  control.onVolume((level) => {
+    if (Math.abs(level - h.player.snapshot.volume) > 0.005) h.player.setVolume(level);
+  });
   h.player.setOutput(
     {
       audio: port,

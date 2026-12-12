@@ -6,6 +6,7 @@
     "lyricsLater": "Lyrics arrive in phase 6",
     "cast": "Cast",
     "castLater": "Casting works in Chrome or Edge",
+    "castInsecure": "Casting needs a secure (https) address",
     "unlock": "Press play to resume where you left off"
   },
   "mood": {

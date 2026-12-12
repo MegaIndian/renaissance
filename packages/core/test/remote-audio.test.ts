@@ -128,22 +128,85 @@ describe('RemoteAudioPort', () => {
     ]);
   });
 
-  it('ignores the idle of a song being replaced, and reports a receiver error', async () => {
+  it('ignores the old song’s reports while the next loads, and reports a receiver error', async () => {
     const { control, port, events } = setup();
-    port.load('http://h/a', 0);
+    port.load('http://h/a', 0, { track: song, method: 'direct' });
     await port.play();
+    control.emit({ type: 'time', position: 150 });
     control.hold = true;
     port.load('http://h/b', 0);
     const second = port.play();
     events.length = 0;
+    control.emit({ type: 'time', position: 151 });
+    control.emit({ type: 'duration', duration: 400 });
     control.emit({ type: 'state', state: 'idle', idleReason: 'interrupted' });
     control.emit({ type: 'state', state: 'idle', idleReason: 'finished' });
     expect(events).toEqual([]);
     control.release();
     await second;
-    control.emit({ type: 'state', state: 'idle', idleReason: 'cancelled' });
+    expect(port.position()).toBe(0);
+    control.emit({ type: 'state', state: 'idle', idleReason: 'error' });
     control.emit({ type: 'state', state: 'idle', idleReason: 'error' });
     expect(events).toEqual([{ type: 'playing' }, { type: 'error', message: 'cast' }]);
+  });
+
+  it('a song stopped on the TV pauses, and the next play sends it again from that spot', async () => {
+    const { control, port, events } = setup();
+    port.load('http://h/a', 0, { track: song, method: 'direct' });
+    await port.play();
+    control.emit({ type: 'time', position: 60 });
+    events.length = 0;
+    control.emit({ type: 'state', state: 'idle', idleReason: 'cancelled' });
+    expect(events).toEqual([{ type: 'paused' }]);
+    port.pause(); // nothing on the receiver to pause
+    port.seek(70); // kept for the next send
+    expect(control.log).toEqual([]);
+    await port.play();
+    expect(control.loads).toHaveLength(2);
+    expect(control.loads[1]).toMatchObject({ url: 'http://h/a', position: 70 });
+    // A later play just resumes.
+    await port.play();
+    expect(control.log).toEqual(['play']);
+  });
+
+  it('with no reason, an idle at the end is the end and one midway is a stop', async () => {
+    const { control, port, events } = setup();
+    port.load('http://h/a', 0, { track: song, method: 'direct' });
+    await port.play();
+    control.emit({ type: 'time', position: 199 });
+    control.emit({ type: 'state', state: 'idle', idleReason: null });
+    expect(events.at(-1)).toEqual({ type: 'ended' });
+    port.load('http://h/b', 0, { track: song, method: 'direct' });
+    await port.play();
+    control.emit({ type: 'time', position: 20 });
+    control.emit({ type: 'state', state: 'idle' });
+    expect(events.at(-1)).toEqual({ type: 'paused' });
+    control.emit({ type: 'state', state: 'playing' }); // resumed on the TV
+    port.pause();
+    expect(control.log).toEqual(['pause']);
+  });
+
+  it('a pause or seek pressed during a load applies to the new song', async () => {
+    const { control, port, events } = setup();
+    control.hold = true;
+    port.load('http://h/a', 0);
+    const loaded = port.play();
+    port.pause();
+    port.seek(15);
+    expect(control.log).toEqual([]);
+    control.release();
+    await loaded;
+    expect(control.log).toEqual(['seek 15', 'pause']);
+    expect(port.position()).toBe(15);
+    expect(events).toEqual([{ type: 'paused' }]);
+    // Play during a load cancels a pause pressed before it.
+    port.load('http://h/b', 0);
+    const again = port.play();
+    port.pause();
+    await port.play();
+    control.release();
+    await again;
+    expect(events.at(-1)).toEqual({ type: 'playing' });
   });
 
   it('an idle before anything played is not an end', () => {

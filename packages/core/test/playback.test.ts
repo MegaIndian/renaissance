@@ -480,6 +480,7 @@ describe('Player.setOutput (casting, F51)', () => {
       true,
     );
     expect(audio.log).toEqual(['pause', 'preload none']);
+    expect(player.onDevice).toBe(false);
     expect(cast.log[0]).toBe('load /Audio/1/universal@42');
     expect(cast.log).toContain('play');
     expect(player.snapshot.status).toBe('playing');
@@ -512,6 +513,7 @@ describe('Player.setOutput (casting, F51)', () => {
     cast.tick(70);
     audio.log = [];
     player.setOutput(null);
+    expect(player.onDevice).toBe(true);
     expect(cast.log.slice(-2)).toEqual(['pause', 'preload none']);
     expect(player.snapshot.status).toBe('paused');
     expect(player.snapshot.position).toBe(70);

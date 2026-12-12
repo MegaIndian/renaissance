@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { castStore } from '../lib/cast/state';
+import { catalogSource, i18n } from '../lib/i18n';
 import { getPlayer } from '../lib/player';
 import { renderWithI18n } from '../test/render';
 import { CastButton } from './CastButton';
@@ -44,6 +45,29 @@ describe('CastButton', () => {
     expect(stop).toHaveAttribute('aria-pressed', 'true');
     await user.click(stop);
     await vi.waitFor(() => expect(session.stopCasting).toHaveBeenCalledOnce());
+  });
+
+  it('a cast catalog that will not load hides the button and nothing else', async () => {
+    const load = catalogSource.load;
+    const bundle = i18n.getResourceBundle('en', 'cast') as Record<string, unknown>;
+    i18n.removeResourceBundle('en', 'cast');
+    catalogSource.load = () => Promise.reject(new Error('offline'));
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      renderWithI18n(
+        <div>
+          <p>Frame</p>
+          <CastButton variant="icon" />
+        </div>,
+      );
+      await vi.waitFor(() => expect(quiet).toHaveBeenCalled());
+      expect(screen.getByText('Frame')).toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    } finally {
+      quiet.mockRestore();
+      catalogSource.load = load;
+      i18n.addResourceBundle('en', 'cast', bundle);
+    }
   });
 
   it('the action form shows a label, then the TV’s name', async () => {

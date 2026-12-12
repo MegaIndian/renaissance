@@ -89,15 +89,31 @@ export interface RemoteAudioPortOptions {
   describe?: (track: Track) => RemoteMetadata;
 }
 
+interface Song {
+  url: string;
+  position: number;
+  source: AudioSource | undefined;
+}
+
 export class RemoteAudioPort implements AudioPort {
   private readonly control: RemoteControl;
   private readonly options: RemoteAudioPortOptions;
   private readonly listeners = new Set<(event: AudioEvent) => void>();
   private readonly stop: () => void;
   /** A song loaded but not yet sent: `play()` sends it, so a paused hand-over costs nothing. */
-  private pending: { url: string; position: number; source: AudioSource | undefined } | null = null;
-  /** A load is on its way: the receiver's idle for the song it replaces is not this one's end. */
+  private pending: Song | null = null;
+  /** The song last sent to the receiver. */
+  private last: Song | null = null;
+  /**
+   * The receiver dropped the song without finishing it (stopped from the TV's remote or another
+   * phone): the next `play()` sends it again from where it was.
+   */
+  private stale = false;
+  /** A load is on its way: the receiver's reports about the song it replaces are not this one's. */
   private loading = false;
+  /** Pressed during a load: applied to the new song once the receiver has it. */
+  private pauseAfterLoad = false;
+  private seekAfterLoad: number | null = null;
   /** Set when the song on the receiver started; its `finished` is reported once. */
   private live = false;
   private pos = 0;
@@ -114,6 +130,8 @@ export class RemoteAudioPort implements AudioPort {
   }
 
   private onChange(change: RemoteChange): void {
+    // Until the new song is on the receiver, its times and states are the old song's.
+    if (this.loading) return;
     switch (change.type) {
       case 'time':
         this.pos = change.position;
@@ -130,10 +148,10 @@ export class RemoteAudioPort implements AudioPort {
   }
 
   private onState(state: RemoteState, idleReason: RemoteIdleReason): void {
-    if (this.loading) return;
     switch (state) {
       case 'playing':
         this.live = true;
+        this.stale = false;
         this.emit({ type: 'playing' });
         return;
       case 'paused':
@@ -144,46 +162,55 @@ export class RemoteAudioPort implements AudioPort {
         return;
       case 'idle':
         if (!this.live) return;
-        if (idleReason === 'finished') {
-          this.live = false;
+        this.live = false;
+        // A receiver that no longer says why counts a song within two seconds of its end as done.
+        if (
+          idleReason === 'finished' ||
+          (idleReason === null && this.dur > 0 && this.pos >= this.dur - 2)
+        ) {
           this.emit({ type: 'ended' });
         } else if (idleReason === 'error') {
-          this.live = false;
           this.emit({ type: 'error', message: 'cast' });
+        } else {
+          this.stale = true;
+          this.emit({ type: 'paused' });
         }
         return;
     }
   }
 
-  load(url: string, position = 0, source?: AudioSource): void {
-    this.pending = { url, position, source };
-    this.live = false;
-    this.pos = position;
-    this.dur = source?.track.duration ?? 0;
-  }
-
-  play(): Promise<void> {
-    const pending = this.pending;
-    if (!pending) {
-      this.control.play();
-      return Promise.resolve();
-    }
-    this.pending = null;
-    const track = pending.source?.track;
+  private send(song: Song): Promise<void> {
+    const track = song.source?.track;
     const request: RemoteLoadRequest = {
-      url: pending.url,
-      contentType: castContentType(track, pending.source?.method),
-      position: pending.position,
+      url: song.url,
+      contentType: castContentType(track, song.source?.method),
+      position: song.position,
       duration: track?.duration || null,
       autoplay: true,
       metadata: track && this.options.describe ? this.options.describe(track) : null,
     };
+    this.last = song;
+    this.stale = false;
     this.loading = true;
+    this.pauseAfterLoad = false;
+    this.seekAfterLoad = null;
     return this.control.load(request).then(
       () => {
         this.loading = false;
         this.live = true;
-        this.emit({ type: 'playing' });
+        this.pos = song.position;
+        if (this.seekAfterLoad !== null) {
+          this.pos = this.seekAfterLoad;
+          this.control.seek(this.seekAfterLoad);
+          this.seekAfterLoad = null;
+        }
+        if (this.pauseAfterLoad) {
+          this.pauseAfterLoad = false;
+          this.control.pause();
+          this.emit({ type: 'paused' });
+        } else {
+          this.emit({ type: 'playing' });
+        }
       },
       (error: unknown) => {
         this.loading = false;
@@ -192,14 +219,37 @@ export class RemoteAudioPort implements AudioPort {
     );
   }
 
+  load(url: string, position = 0, source?: AudioSource): void {
+    this.pending = { url, position, source };
+    this.live = false;
+    this.stale = false;
+    this.pos = position;
+    this.dur = source?.track.duration ?? 0;
+  }
+
+  play(): Promise<void> {
+    const pending = this.pending;
+    if (pending) {
+      this.pending = null;
+      return this.send(pending);
+    }
+    if (this.stale && this.last) return this.send({ ...this.last, position: this.pos });
+    if (this.loading) this.pauseAfterLoad = false;
+    else this.control.play();
+    return Promise.resolve();
+  }
+
   pause(): void {
-    if (!this.pending) this.control.pause();
+    if (this.pending || this.stale) return;
+    if (this.loading) this.pauseAfterLoad = true;
+    else this.control.pause();
   }
 
   seek(seconds: number): void {
     this.pos = seconds;
     if (this.pending) this.pending.position = seconds;
-    else this.control.seek(seconds);
+    else if (this.loading) this.seekAfterLoad = seconds;
+    else if (!this.stale) this.control.seek(seconds);
   }
 
   setVolume(volume: number): void {
