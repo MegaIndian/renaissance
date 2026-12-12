@@ -10,7 +10,8 @@ const FALLBACK_RECT = { width: 1024, height: 1200 };
 
 /**
  * A list that renders only the rows in view, scrolling with the shell's `main` (F14: 20,000 songs
- * scroll smoothly). Rows are fixed-height on the token grid; `columns` turns it into a grid.
+ * scroll smoothly). `rowHeight` is each row's height on the token grid and its least; a row whose
+ * text wraps (large text on a phone) is measured and grows. `columns` turns it into a grid.
  *
  * Keyboard (F68): the list is one Tab stop, the row last used. ↑ and ↓ move a row (← and → an item
  * in a grid), Home and End go to the ends, Page Up and Page Down ten rows, landing on the same
@@ -63,6 +64,13 @@ export function VirtualList<T>({
     count: rows,
     getScrollElement: () => container?.current ?? null,
     estimateSize: () => rowHeight + gap,
+    // Rows are measured once rendered: text that wraps makes them taller than the estimate. A row
+    // that measures zero (no layout yet, or a test DOM) keeps the estimate.
+    indexAttribute: 'data-row',
+    measureElement: (element) => {
+      const height = element.getBoundingClientRect().height;
+      return height > 0 ? height : rowHeight + gap;
+    },
     overscan: 6,
     scrollMargin: margin,
     initialRect: FALLBACK_RECT,
@@ -154,11 +162,14 @@ export function VirtualList<T>({
         return (
           <div
             key={row.key}
+            ref={virtualizer.measureElement}
+            data-row={row.index}
             role={role === 'grid' ? 'row' : undefined}
             className={columns > 1 ? 'absolute left-0 grid w-full' : 'absolute left-0 w-full'}
             style={{
               top: row.start - margin,
-              height: rowHeight,
+              minHeight: rowHeight + gap,
+              paddingBottom: gap,
               ...(columns > 1
                 ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, columnGap: gap }
                 : {}),

@@ -1,9 +1,10 @@
 /**
  * Player shortcuts on a keyboard (F68): Space plays or pauses, ← and → seek 10 seconds, Shift ↑ and
  * Shift ↓ change the volume (plain ↑ and ↓ keep scrolling the page), N and P skip, M mutes, ? lists
- * them. They never fire while typing in a box, on a control that uses the same key itself (Space on
- * a button, arrows in a menu, a radio group, a slider or a list that moves focus with arrows), with
- * Ctrl, ⌘ or Alt held, or while a dialog is open. `shortcutFor` decides; `runShortcut` acts.
+ * them. None of them fires while a menu, a list box or a dialog is open or holds focus, or while
+ * typing in a box: those own every key. Elsewhere they stand aside for a control that uses the same
+ * key itself (Space on a button, arrows in a radio group, a slider or a list that moves focus with
+ * arrows) and for Ctrl, ⌘ or Alt. `shortcutFor` decides; `runShortcut` acts.
  */
 import { createStore } from '@renaissance/core';
 import type { Player } from '@renaissance/core';
@@ -40,7 +41,7 @@ const PRESSABLE =
  * plain ↑ and ↓ only, which are not shortcuts, so ← and → still seek inside it.
  */
 const ARROWS_OWNED =
-  '[role="menu"], [role="listbox"], [role="radiogroup"], [role="tablist"], [role="slider"], [role="grid"], [role="tree"], [data-roving="grid"]';
+  '[role="radiogroup"], [role="tablist"], [role="slider"], [role="grid"], [role="tree"], [data-roving="grid"]';
 
 function asElement(target: EventTarget | null): Element | null {
   return target && typeof (target as Element).closest === 'function' ? (target as Element) : null;
@@ -58,10 +59,18 @@ export function dialogOpen(doc: Document = document): boolean {
   return !!doc.querySelector('[aria-modal="true"]');
 }
 
+/** Popups that own every key while they are open or focused: menus, list boxes and dialogs. */
+const POPUPS = '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]';
+
+/** A menu, a list box or a dialog is open on the page, or focus is inside one. */
+export function popupOpen(target: EventTarget | null, doc: Document = document): boolean {
+  return dialogOpen(doc) || !!doc.querySelector(POPUPS) || !!asElement(target)?.closest(POPUPS);
+}
+
 export function shortcutFor(event: KeyEventLike, doc: Document = document): ShortcutAction | null {
   if (event.defaultPrevented || event.isComposing) return null;
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
-  if (isTypingTarget(event.target) || dialogOpen(doc)) return null;
+  if (isTypingTarget(event.target) || popupOpen(event.target, doc)) return null;
   const el = asElement(event.target);
   const key = event.key;
   if (key === '?') return 'help';

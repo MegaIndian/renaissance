@@ -69,7 +69,7 @@ export function QueueList() {
         />
       </section>
       <section className="flex flex-col gap-2" aria-label={t('queue.upNext')}>
-        <div className="flex items-baseline justify-between gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <h2 className="text-label font-medium text-muted-foreground">
             {t('queue.upNext')} · {t('queue.count', { count: next.length })}
           </h2>

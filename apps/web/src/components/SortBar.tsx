@@ -63,7 +63,8 @@ export function SortBar({
       aria-label={t('library.sort')}
     >
       <Menu
-        label={t('library.sortBy')}
+        // The name holds the sort the button shows (WCAG 2.5.3).
+        label={t('library.sortByCurrent', { sort: t(sortLabelKey[sort]) })}
         icon="sort"
         align="start"
         trigger={

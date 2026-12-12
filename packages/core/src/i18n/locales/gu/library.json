@@ -15,6 +15,7 @@
     "viewList": "યાદી",
     "sort": "ક્રમ",
     "sortBy": "ક્રમ પ્રમાણે",
+    "sortByCurrent": "ક્રમ: {{sort}}",
     "sortName": "નામ",
     "sortDateAdded": "ઉમેર્યાની તારીખ",
     "sortYear": "વર્ષ",

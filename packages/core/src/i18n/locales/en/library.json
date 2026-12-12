@@ -15,6 +15,7 @@
     "viewList": "List",
     "sort": "Sort",
     "sortBy": "Sort by",
+    "sortByCurrent": "Sort by {{sort}}",
     "sortName": "Name",
     "sortDateAdded": "Date added",
     "sortYear": "Year",

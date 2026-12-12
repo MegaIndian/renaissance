@@ -115,6 +115,50 @@ body {
     display: none;
   }
 }
+/*
+ * The title keeps at least 6 rem (or the whole row): with less, the row wraps and its menu button
+ * takes a line of its own under the title. Narrower still (the text at 200 % on a phone), the art or
+ * the track number goes too, so the title keeps the room.
+ */
+.row-play {
+  min-width: min(100%, 6rem);
+}
+@container (max-width: 12rem) {
+  .row-art {
+    display: none;
+  }
+}
+
+/*
+ * Large text on a phone (F68): a screen under 22 em wide, so the browser's text at 125 % or more on
+ * a 390 px phone, or any 320 px one. No title, name or label is cut to an ellipsis there: every
+ * `truncate` wraps onto more lines instead, breaking inside a word only when the word alone is
+ * wider than its box. Rows and cards grow to fit (VirtualList measures them); the tab bar has its
+ * own rule (TabBar.tsx), since a one-word label cannot wrap.
+ */
+@media (max-width: 22em) {
+  .truncate {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+  /* A dialog takes the whole width: its margins would leave a word less room than it needs. */
+  .dialog-overlay {
+    padding: 0;
+  }
+}
+
+/*
+ * Menus (F68): a popover is never wider than the screen less 8 px a side, and the sheet a narrow
+ * screen gets instead (Menu.tsx) takes at most 70 % of the height, scrolling beyond that.
+ */
+.menu-popover {
+  max-width: min(18rem, calc(100vw - 1rem));
+}
+.menu-sheet {
+  max-height: 70vh;
+}
 
 /* A placeholder's label is a picture of the title beside it (PlaceholderArt): generated content. */
 .placeholder-label::before {

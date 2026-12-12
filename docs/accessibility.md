@@ -42,9 +42,10 @@ screens too. A new screen joins that suite and follows the list below.
   an input uses `focusWithin`). A screen's `h1` takes focus without a ring.
 - A list that can be long renders through `VirtualList`: it is one Tab stop and ↑ ↓ Home End
   Page Up and Page Down move between rows (`rovingTarget`). A widget that uses the arrows itself
-  carries its ARIA role (`menu`, `radiogroup`, `grid`) so the player shortcuts stand aside.
+  carries its ARIA role (`menu`, `listbox`, `radiogroup`, `grid`) so the player shortcuts stand aside.
 - The player shortcuts (`lib/shortcuts.ts`) are global: Space, ← →, Shift ↑ ↓, N, P, M and ?. A new
-  key goes there, in `shortcutFor` with its test, and in the list in `ShortcutsDialog`.
+  key goes there, in `shortcutFor` with its test, and in the list in `ShortcutsDialog`. None of them
+  fires while a menu, a list box or a dialog is open or holds focus, or while typing in a box.
 - A modal is a `Dialog`: labelled, Escape closes it, Tab stays inside (`trapTab`), and focus goes
   back to what opened it.
 
@@ -53,9 +54,37 @@ screens too. A new screen joins that suite and follows the list below.
 - Sizes, gaps and type are in rem through the tokens, so the browser's text setting scales them.
   Containers wrap rather than overflow (`flex-wrap`, `basis-*` only at the breakpoint that makes a
   row); fixed widths carry `max-w-full`.
-- At 320 px with normal text, and on a 390 px phone with the text at 200 %, nothing scrolls sideways
-  and `main` clips nothing. On a short screen for the text size (`useIsShort`), the phone's header
-  and Ask bar scroll with the content.
+- At 320 px with normal text, and on a 390 px or 320 px phone with the text at 200 %, nothing scrolls
+  sideways and `main` clips nothing: every box, inside `main` and inside an open menu too, stays
+  within the screen. Only a row built to scroll sideways carries `data-scroll-x`, and only its
+  contents may run past the edge. On a short screen for the text size (`useIsShort`), the phone's
+  header and Ask bar scroll with the content.
+
+## Large text
+
+The suite measures every main screen on a 390 px and a 320 px phone with the text at 200 %, in
+both modes, and fails on any title, name or label whose text is wider than its box (cut to an
+ellipsis, clipped, or squeezed to 0 px).
+
+- Under 22 em of screen width (the text at 125 % or more on a 390 px phone, or any 320 px one)
+  `truncate` wraps instead of ending in an ellipsis (`styles.css`). Use `truncate` for a line that
+  shortens at normal sizes; it grows into more lines at large ones. A box that holds such text never
+  has a fixed height: give it a `min-height` instead. `VirtualList` measures its rows, so a song row
+  or a card that grows pushes the next one down.
+- A song row gives up, in order: the heart (the menu has Add to favourites), then the art or track
+  number, then the menu button's place beside the title (it takes a line of its own below). The
+  title and the artist line are never shortened.
+- The phone's player bar keeps 11 rem for the title and artist; with less, its buttons move to a
+  second line under them rather than squeeze the words.
+- The phone's tab bar shows icons over whole labels. When a label is wider than its tab (the text at
+  200 %, a long Gujarati word), the tabs show their icons only, each still named by its full label,
+  and a More tab opens a sheet listing every place with its icon and whole label. One-word labels
+  cannot wrap, and two rows of tabs would take a fifth of the screen at that size.
+- A menu stays inside the screen: it moves sideways to keep 8 px from either edge, and a screen
+  narrower than its 12 rem minimum gets a sheet along the bottom edge instead. Item labels wrap.
+- A `Dialog` spans the whole width at large text on a phone.
+- A label that sits beside an icon in a row goes under the icon when the row is too narrow
+  (`flex-wrap`), never cut.
 - On a touch screen every control is at least 44 × 44 px (`styles.css`, `pointer: coarse`); inline
   links in text and a checkbox inside its label row are the exceptions. With a pointer the floor is
   24 px in advanced mode and 30 px in simple mode (DESIGN.md rule 12).

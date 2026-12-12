@@ -72,10 +72,9 @@ describe('shortcutFor', () => {
     }
   });
 
-  it('leaves Space to a button or link, and the arrows to menus, radio groups and grids', () => {
+  it('leaves Space to a button or link, and the arrows to radio groups and grids', () => {
     const host = mount(`
       <button id="b">Play</button><a id="a" href="/x">x</a>
-      <div role="menu"><button role="menuitem" id="mi">Play next</button></div>
       <div role="radiogroup"><button role="radio" id="r">Simple</button></div>
       <div data-roving="grid"><a id="card" href="/album/1">Album</a></div>
       <div data-roving="rows"><button id="row">Song</button></div>
@@ -86,11 +85,32 @@ describe('shortcutFor', () => {
     // Letters still work on a focused button: it has no use for them.
     expect(shortcutFor(key('n', at('b')))).toBe('next');
     expect(shortcutFor(key('ArrowRight', at('b')))).toBe('seekForward');
-    expect(shortcutFor(key('ArrowRight', at('mi')))).toBeNull();
     expect(shortcutFor(key('ArrowLeft', at('r')))).toBeNull();
     expect(shortcutFor(key('ArrowLeft', at('card')))).toBeNull();
     // A one-column list owns ↑ and ↓ only: ← and → still seek there.
     expect(shortcutFor(key('ArrowLeft', at('row')))).toBe('seekBack');
+  });
+
+  it('gives every key to an open menu, list box or dialog, focused or not', () => {
+    const keys = [' ', 'n', 'p', 'm', '?', 'ArrowLeft', 'ArrowRight'];
+    for (const popup of [
+      '<div role="menu"><button role="menuitem" id="in">Play next</button></div>',
+      '<div role="listbox"><div role="option" id="in" tabindex="-1">Song</div></div>',
+      '<div role="dialog"><button id="in">OK</button></div>',
+    ]) {
+      const host = mount(`<button id="out">More options</button>${popup}`);
+      for (const id of ['in', 'out']) {
+        for (const k of keys) {
+          expect(
+            shortcutFor(key(k, host.querySelector(`#${id}`))),
+            `${k} on #${id} with ${popup}`,
+          ).toBeNull();
+        }
+      }
+      host.remove();
+      // Closed again: the keys are the player's.
+      expect(shortcutFor(key('n'))).toBe('next');
+    }
   });
 
   it('stands aside for modifiers, a handled key, an input method, a held key and an open dialog', () => {

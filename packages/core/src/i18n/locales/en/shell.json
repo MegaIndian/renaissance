@@ -73,7 +73,9 @@
     "primary": "Navigation",
     "back": "Back",
     "discover": "Discover",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "more": "More places",
+    "places": "Go to"
   },
   "player": {
     "play": "Play",

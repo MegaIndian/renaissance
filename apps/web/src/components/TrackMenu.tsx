@@ -14,12 +14,14 @@ export function TrackMenu({
   extra = [],
   hideAlbumLink = false,
   hideArtistLink = false,
+  className,
 }: {
   track: Track;
   /** Context items, for example "Remove from playlist" or "Remove from queue". */
   extra?: MenuItem[];
   hideAlbumLink?: boolean;
   hideArtistLink?: boolean;
+  className?: string;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -66,5 +68,11 @@ export function TrackMenu({
       : []),
     ...extra,
   ];
-  return <Menu label={t('track.menu', { title: titleOf(track, t) })} items={items} />;
+  return (
+    <Menu
+      label={t('track.menu', { title: titleOf(track, t) })}
+      items={items}
+      {...(className ? { className } : {})}
+    />
+  );
 }

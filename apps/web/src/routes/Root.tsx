@@ -72,7 +72,7 @@ export function Root({ children }: { children?: ReactNode }) {
   const short = useIsShort();
   const roomy = desktop || !short;
   const phoneHeader = desktop ? null : (
-    <header className="brand-header flex items-center gap-3 border-b border-border bg-card px-4 py-2">
+    <header className="brand-header flex flex-wrap items-center gap-3 border-b border-border bg-card px-4 py-2">
       <span aria-hidden className="inline-block size-3.5 rounded-sm bg-primary" />
       <span className="brand-name min-w-0 flex-1 truncate text-body font-semibold">
         {t('app.name')}

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setLanguage } from '../lib/i18n';
 import { renderWithI18n } from '../test/render';
-import { Menu, flipsAbove } from './Menu';
+import { Menu, flipsAbove, shiftInside } from './Menu';
 import { ScrollContainerContext } from './ScrollContainer';
 
 const items = [
@@ -116,5 +116,44 @@ describe('Menu placement', () => {
     // A trigger at the very top of a short viewport: no room either way, so stay below (the main scrolls).
     expect(flipsAbove(el(10, 32), el(0, 240), el(0, 200))).toBe(false);
     expect(flipsAbove(null, el(0, 240), null)).toBe(false);
+  });
+
+  it('shiftInside moves a list that would cross either edge of the screen back inside it, 8 px clear', () => {
+    const trigger = (left: number, width = 32) =>
+      ({
+        getBoundingClientRect: () => ({ left, right: left + width }) as DOMRect,
+      }) as HTMLElement;
+    const menu = (width: number) => ({ offsetWidth: width }) as HTMLElement;
+    window.innerWidth = 390;
+    // An end-aligned list of 384 px (12 rem at 200 % text) under a trigger near the left edge
+    // started 150 px off screen: it moves right until its left edge is 8 px in.
+    expect(shiftInside(trigger(200), menu(384), 'end')).toBe(8 - (232 - 384));
+    // A start-aligned list near the right edge moves left.
+    expect(shiftInside(trigger(300), menu(200), 'start')).toBe(390 - 8 - 500);
+    // One that fits stays where it is.
+    expect(shiftInside(trigger(300), menu(200), 'end')).toBe(0);
+    expect(shiftInside(null, menu(200), 'end')).toBe(0);
+  });
+
+  it('a screen narrower than the list gets a sheet along the bottom edge, inside the landmark, every item whole', async () => {
+    setLanguage('en');
+    const width = window.innerWidth;
+    window.innerWidth = 360;
+    document.documentElement.style.fontSize = '32px';
+    try {
+      renderMenu();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'More for Carefree' }));
+      const menu = screen.getByRole('menu');
+      expect(menu).toHaveAttribute('data-placement', 'sheet');
+      expect(menu.className).toContain('fixed');
+      expect(menu.closest('main')).not.toBeNull();
+      expect(screen.getAllByRole('menuitem')).toHaveLength(6);
+      for (const item of screen.getAllByRole('menuitem'))
+        expect(item.querySelector('.truncate')).toBeNull();
+      expect(screen.getAllByRole('menuitem')[0]).toHaveFocus();
+    } finally {
+      window.innerWidth = width;
+      document.documentElement.style.fontSize = '';
+    }
   });
 });

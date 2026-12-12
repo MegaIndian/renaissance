@@ -51,12 +51,13 @@ describe('Library', () => {
     expect(screen.getByText('1 song')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByText('4 songs')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Sort by' }));
+    // The sort button is named by the sort it shows (label in name).
+    await user.click(screen.getByRole('button', { name: /^Sort by / }));
     await user.click(screen.getByRole('menuitem', { name: 'Name' }));
     expect(within(screen.getByRole('list')).getAllByRole('listitem')[0]).toHaveTextContent(
       'Carefree',
     );
-    await user.click(screen.getByRole('button', { name: 'Sort by' }));
+    await user.click(screen.getByRole('button', { name: 'Sort by Name' }));
     await user.click(screen.getByRole('menuitem', { name: 'Descending' }));
     expect(within(screen.getByRole('list')).getAllByRole('listitem')[0]).toHaveTextContent(
       'Sneaky Snitch',

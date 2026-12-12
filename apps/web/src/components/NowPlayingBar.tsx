@@ -28,8 +28,10 @@ import { focusRing } from './focus';
  * least 160 px beside a 12.5 rem sidebar at every width in both modes. The times and the volume
  * slider show from `lg` in advanced mode and from `xl` in simple mode, where everything is 1.25×
  * and a 1024 to 1279 px bar has no room for them. The phone keeps art, title, play and next, and
- * tapping the title opens the now-playing screen. Hidden on the now-playing route on phones; shown
- * there on wider screens, where it owns the transport.
+ * tapping the title opens the now-playing screen. The phone's title block keeps at least 11 rem: when
+ * the buttons leave it less (large text), they move to a second line under it rather than squeeze
+ * the words. Hidden on the now-playing route on phones; shown there on wider screens, where it owns
+ * the transport.
  */
 export function NowPlayingBar() {
   const { t } = useTranslation();
@@ -79,7 +81,7 @@ export function NowPlayingBar() {
       aria-label={t('player.bar')}
       className="flex flex-col border-t border-border bg-card text-body"
     >
-      <div className="flex items-center gap-3 px-3 py-2 md:px-4">
+      <div className={`flex items-center gap-3 px-3 py-2 md:px-4 ${desktop ? '' : 'flex-wrap'}`}>
         <Link
           to="/now-playing"
           // The name holds the words the link shows (WCAG 2.5.3), then where it goes.
@@ -91,7 +93,7 @@ export function NowPlayingBar() {
                 })
               : t('player.openNowPlayingTitle', { title: titleOf(track, t) })
           }
-          className={`flex min-w-0 flex-1 items-center gap-3 rounded-sm md:w-44 md:flex-none lg:w-56 xl:w-64 ${focusRing}`}
+          className={`flex min-w-0 flex-1 items-center gap-3 rounded-sm md:w-44 md:flex-none lg:w-56 xl:w-64 ${desktop ? '' : 'basis-44'} ${focusRing}`}
         >
           <Artwork
             imageId={track.imageId}
@@ -112,7 +114,7 @@ export function NowPlayingBar() {
             <Scrubber className="max-w-xl" timesFrom={wideFrom} />
           </div>
         ) : null}
-        <div className="flex shrink-0 flex-nowrap items-center gap-1">
+        <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-1">
           {desktop ? <FavoriteButton kind="track" item={track} /> : null}
           {desktop ? <VolumeControl from={wideFrom} /> : null}
           {desktop ? (
@@ -186,15 +188,15 @@ function SampleBar({ sample, song }: { sample: SampleState; song: CatalogueSong 
       aria-label={t('sample.bar', { title: song.title })}
       className="flex flex-col border-t border-border bg-card text-body"
     >
-      <div className="flex items-center gap-3 px-3 py-2 md:px-4">
+      <div className={`flex items-center gap-3 px-3 py-2 md:px-4 ${desktop ? '' : 'flex-wrap'}`}>
         <RemoteArt src={song.art} index={colorIndex(song.id)} />
-        <span className="flex min-w-0 flex-1 flex-col">
+        <span className={`flex min-w-0 flex-1 flex-col ${desktop ? '' : 'basis-44'}`}>
           <span className="truncate font-medium text-foreground">{song.title}</span>
           <span className="truncate text-caption text-muted-foreground">
             {[t('sample.label'), song.artist, said].filter(Boolean).join(' · ')}
           </span>
         </span>
-        <div className="flex shrink-0 flex-nowrap items-center gap-1">
+        <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-1">
           <button
             type="button"
             aria-label={t('player.previous')}

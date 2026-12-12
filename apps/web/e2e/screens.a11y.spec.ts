@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { signInFake } from './lib/fake-jellyfin';
 
@@ -59,6 +59,14 @@ async function visit(page: Page, path: string): Promise<void> {
   await page.waitForTimeout(400);
 }
 
+/**
+ * The path with the mode override kept: the override is read from the URL on every render, so a
+ * path without it would show simple mode's screens at advanced mode's text size.
+ */
+function inMode(path: string, mode: 'simple' | 'advanced'): string {
+  return `${path}${path.includes('?') ? '&' : '?'}mode=${mode}`;
+}
+
 async function axe(page: Page, where: string): Promise<string[]> {
   const result = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
   return result.violations.map(
@@ -86,7 +94,11 @@ async function textSize(page: Page, percent: number): Promise<void> {
   });
 }
 
-/** Content wider than the viewport, outside the rows built to scroll sideways: page, main, or any box. */
+/**
+ * Content past the viewport's left or right edge: the page, `main`, and every visible box, inside
+ * `main` and inside an open menu too. Only a row built to scroll sideways (`data-scroll-x`) may hold
+ * boxes past the edge, and only while the row itself stays inside it.
+ */
 async function overflow(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const root = document.documentElement;
@@ -101,18 +113,40 @@ async function overflow(page: Page): Promise<string[]> {
       const box = el.getBoundingClientRect();
       if (!box.width || (box.right <= width + 1 && box.left >= -1)) continue;
       if (el.closest('.sr-only')) continue;
-      let scroller = false;
-      for (let p = el.parentElement; p; p = p.parentElement) {
-        const style = getComputedStyle(p);
-        if (/auto|scroll/.test(style.overflowX) || style.position === 'fixed') {
-          scroller = true;
-          break;
-        }
-      }
-      if (!scroller)
-        out.push(`${el.tagName.toLowerCase()} "${(el.textContent ?? '').trim().slice(0, 30)}"`);
+      if (el.parentElement?.closest('[data-scroll-x]')) continue;
+      out.push(
+        `${el.tagName.toLowerCase()} "${(el.textContent ?? '').trim().slice(0, 30)}" spans ${Math.round(box.left)} to ${Math.round(box.right)}`,
+      );
     }
     return out.slice(0, 5);
+  });
+}
+
+/**
+ * Words cut off: a visible element holding text of its own (a title, a name, a label, a menu item)
+ * whose text is wider than its box, so the end is clipped or an ellipsis. A box squeezed to 0 px
+ * counts too.
+ */
+async function clipped(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+      if (el.closest('.sr-only, [aria-hidden="true"]')) continue;
+      const own = [...el.childNodes]
+        .filter((n) => n.nodeType === Node.TEXT_NODE)
+        .map((n) => n.textContent ?? '')
+        .join('')
+        .trim();
+      if (!own || el.getClientRects().length === 0) continue;
+      const style = getComputedStyle(el);
+      if (style.visibility === 'hidden' || style.overflowX === 'visible') continue;
+      // Visually hidden on purpose (the sr-only pattern: clipped to nothing, read by screen readers).
+      if (style.clipPath !== 'none' || (style.position === 'absolute' && el.clientWidth <= 1))
+        continue;
+      if (el.scrollWidth > el.clientWidth + 1)
+        out.push(`"${own.slice(0, 30)}" shows ${el.clientWidth} of ${el.scrollWidth} px`);
+    }
+    return out.slice(0, 12);
   });
 }
 
@@ -154,7 +188,7 @@ for (const theme of ['dark', 'light'] as const) {
 }
 
 for (const mode of ['simple', 'advanced'] as const) {
-  test(`${mode}: on a phone with the text at 200 %, axe finds nothing and nothing spills sideways`, async ({
+  test(`${mode}: on a phone with the text at 200 %, axe finds nothing, nothing spills sideways and no word is cut off`, async ({
     page,
   }) => {
     await textSize(page, 200);
@@ -162,9 +196,23 @@ for (const mode of ['simple', 'advanced'] as const) {
     await signInPlaying(page, `mode=${mode}&theme=${mode === 'simple' ? 'light' : 'dark'}`);
     const found: string[] = [];
     for (const path of SIGNED_IN) {
-      await visit(page, path);
-      found.push(...(await axe(page, path)), ...(await overflow(page)).map((o) => `${path}: ${o}`));
+      await visit(page, inMode(path, mode));
+      found.push(
+        ...(await axe(page, path)),
+        ...(await overflow(page)).map((o) => `${path}: ${o}`),
+        ...(await clipped(page)).map((o) => `${path}: ${o}`),
+      );
     }
+    // An open song menu is measured too: its items are inside the screen and whole.
+    await visit(page, inMode('/album/al1', mode));
+    await page.getByRole('button', { name: 'More options for Sneaky Snitch' }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    found.push(
+      ...(await axe(page, 'song menu')),
+      ...(await overflow(page)).map((o) => `song menu: ${o}`),
+      ...(await clipped(page)).map((o) => `song menu: ${o}`),
+    );
+    await page.keyboard.press('Escape');
     expect(found).toEqual([]);
     // The header and the Ask bar scroll with the screen, so the screen keeps room for itself.
     await expect(page.getByRole('main').getByRole('search')).toHaveCount(1);
@@ -177,13 +225,21 @@ for (const mode of ['simple', 'advanced'] as const) {
     await signInPlaying(page, `mode=${mode}`);
     const found: string[] = [];
     for (const path of SIGNED_IN) {
-      await visit(page, path);
+      await visit(page, inMode(path, mode));
       found.push(...(await overflow(page)).map((o) => `320 ${path}: ${o}`));
     }
+    // 320 px with the text at 200 % as well: the narrowest phone a reader zooms on.
     await textSize(page, 200);
+    for (const path of SIGNED_IN) {
+      await visit(page, inMode(path, mode));
+      found.push(
+        ...(await overflow(page)).map((o) => `320 at 200 % ${path}: ${o}`),
+        ...(await clipped(page)).map((o) => `320 at 200 % ${path}: ${o}`),
+      );
+    }
     await page.setViewportSize({ width: 1280, height: 800 });
     for (const path of SIGNED_IN) {
-      await visit(page, path);
+      await visit(page, inMode(path, mode));
       found.push(...(await overflow(page)).map((o) => `1280 at 200 % ${path}: ${o}`));
     }
     expect(found).toEqual([]);
@@ -375,4 +431,153 @@ test('reduced motion: nothing pulses or spins when the system asks for less moti
   const reduced = await probe();
   expect(reduced.count).toBe('1');
   expect(reduced.duration).toBeLessThan(0.001);
+});
+
+/** The visible text of an element is all there: no ellipsis, no clipped end, not squeezed to 0. */
+async function whole(locator: Locator): Promise<{ text: string; shown: number; needs: number }> {
+  return locator.evaluate((el) => {
+    // An inline box has no clientWidth and cannot clip its own text: measure the box it draws.
+    const inline = getComputedStyle(el).display === 'inline';
+    const drawn = Math.round(el.getBoundingClientRect().width);
+    return {
+      text: (el.textContent ?? '').trim(),
+      shown: inline ? drawn : el.clientWidth,
+      needs: inline ? drawn : el.scrollWidth,
+    };
+  });
+}
+
+for (const width of [390, 320] as const) {
+  for (const mode of ['simple', 'advanced'] as const) {
+    test(`${mode}, ${width} px, text at 200 %: song titles, the player bar and the tabs show every word, with complete names`, async ({
+      page,
+    }) => {
+      await textSize(page, 200);
+      await page.setViewportSize({ width, height: 844 });
+      await signInPlaying(page, `mode=${mode}`);
+      await visit(page, '/album/al1');
+      const cut: string[] = [];
+      // Song rows: the title and the artist line are whole; the row's name still says both.
+      // Song rows, on an album (numbers) and an artist (art, artist line): every line of every
+      // row's Play button is whole, and the name still says every word the row shows.
+      for (const path of ['/artist/ar1', '/album/al1']) {
+        await visit(page, inMode(path, mode));
+        const rows = page
+          .getByRole('main')
+          .getByRole('listitem')
+          .getByRole('button', { name: /^(Play|Pause) / });
+        await expect(rows).toHaveCount(3);
+        for (const row of await rows.all()) {
+          for (const line of await row.locator('span').all()) {
+            const w = await whole(line);
+            if (w.shown < w.needs || w.shown === 0)
+              cut.push(`${path} row "${w.text}" ${w.shown}/${w.needs}`);
+          }
+        }
+        if (path === '/artist/ar1')
+          await expect(
+            page.getByRole('button', {
+              name: 'Play Sneaky Snitch, Kevin MacLeod · Monkeys and Other Things',
+            }),
+          ).toBeVisible();
+      }
+      // The player bar: the title and the artist are whole and at least a few words wide.
+      const bar = page.getByRole('contentinfo', { name: 'Player' });
+      for (const name of ['Fluffing a Duck', 'Kevin MacLeod']) {
+        const w = await whole(bar.getByText(name, { exact: true }));
+        if (w.shown < w.needs || w.shown < 80) cut.push(`bar "${w.text}" ${w.shown}/${w.needs}`);
+      }
+      await expect(
+        bar.getByRole('link', { name: /^Fluffing a Duck, Kevin MacLeod/ }),
+      ).toBeVisible();
+      // The tabs: every label shown is whole, and every tab's name is its full label.
+      const nav = page.getByRole('navigation', { name: 'Navigation' });
+      const labels =
+        mode === 'advanced'
+          ? ['Home', 'Search', 'Library', 'Discover', 'Requests']
+          : ['Home', 'Library', 'Discover', 'Requests'];
+      for (const label of labels)
+        await expect(nav.getByRole('link', { name: label })).toHaveCount(1);
+      for (const label of labels) {
+        const shown = nav.getByRole('link', { name: label }).getByText(label, { exact: true });
+        // A compact bar names its icons with visually hidden labels; the sheet shows the words.
+        if (await shown.evaluate((el) => el.classList.contains('sr-only'))) continue;
+        const w = await whole(shown);
+        if (w.shown < w.needs) cut.push(`tab "${w.text}" ${w.shown}/${w.needs}`);
+      }
+      expect(await overflow(page)).toEqual([]);
+      // At this size the labels do not fit their tabs: More lists every place, in whole words.
+      await nav.getByRole('button', { name: 'More places' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Go to' });
+      for (const label of labels) {
+        const w = await whole(sheet.getByRole('link', { name: label }).getByText(label));
+        if (w.shown < w.needs || w.shown === 0) cut.push(`sheet "${w.text}" ${w.shown}/${w.needs}`);
+      }
+      expect(await overflow(page)).toEqual([]);
+      expect(cut).toEqual([]);
+      await sheet.getByRole('link', { name: 'Library' }).click();
+      await expect(sheet).toBeHidden();
+      await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+    });
+
+    test(`${mode}, ${width} px, text at 200 %: a song menu opens inside the screen with every item whole and reachable`, async ({
+      page,
+    }) => {
+      await textSize(page, 200);
+      await page.setViewportSize({ width, height: 844 });
+      await signInPlaying(page, `mode=${mode}`);
+      await visit(page, inMode('/album/al1', mode));
+      await page.getByRole('button', { name: 'More options for Sneaky Snitch' }).click();
+      const menu = page.getByRole('menu', { name: 'More options for Sneaky Snitch' });
+      await expect(menu).toBeVisible();
+      const box = await menu.boundingBox();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+      const items = menu.getByRole('menuitem');
+      const names = await items.allInnerTexts();
+      expect(names.map((n) => n.trim())).toEqual([
+        'Play next',
+        'Add to queue',
+        'Add to playlist',
+        'Add to favourites',
+        'Go to artist',
+      ]);
+      for (const item of await items.all()) {
+        await item.scrollIntoViewIfNeeded();
+        const b = await item.boundingBox();
+        expect(b?.x ?? -1, await item.innerText()).toBeGreaterThanOrEqual(0);
+        expect((b?.x ?? 0) + (b?.width ?? 0)).toBeLessThanOrEqual(width);
+        // The icon is drawn inside the item.
+        expect(await item.locator('svg').boundingBox()).not.toBeNull();
+      }
+      expect(await clipped(page)).toEqual([]);
+      // The last item is reachable and does its job.
+      await items.last().click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Kevin MacLeod' })).toBeVisible();
+    });
+  }
+}
+
+test('no single-key player shortcut fires while a song menu is open', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signInPlaying(page);
+  const bar = page.getByRole('contentinfo', { name: 'Player' });
+  const volume = bar.getByRole('slider', { name: 'Volume' });
+  const before = await volume.inputValue();
+  await visit(page, '/album/al1');
+  await page.getByRole('button', { name: 'More options for Sneaky Snitch' }).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  for (const key of ['n', 'p', 'm', 'ArrowRight', 'ArrowLeft', '?']) {
+    await page.keyboard.press(key);
+    await expect(page.getByRole('menu')).toBeVisible();
+  }
+  await expect(bar).toContainText('Fluffing a Duck');
+  await expect(volume).toHaveValue(before);
+  await expect(bar.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  // With the menu closed they work again.
+  await page.keyboard.press('n');
+  await expect(bar).toContainText('Sneaky Snitch');
 });

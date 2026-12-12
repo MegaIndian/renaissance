@@ -28,7 +28,10 @@ export function trackRowHeightPx(): number {
  * the pause glyph, the muted fill and a `primary` hairline on its left edge. Mirrored on mobile by
  * name, and reused as is by any list of songs (the Library's "Mine" rows included): pass the
  * `track`, an `onPlay`, and whatever `menuExtra` the context adds. A row too narrow for its title
- * (large text on a phone) drops the heart; the menu has Add to favourites too (styles.css).
+ * (large text on a phone) drops the heart, then the art or number; the menu has Add to favourites
+ * too. The title and the artist line wrap instead of ending in an ellipsis, and when even then the
+ * title would get under 6 rem the menu button moves to a line of its own below, so the row grows
+ * (styles.css).
  */
 export function TrackRow({
   track,
@@ -70,10 +73,10 @@ export function TrackRow({
     [track.artistName || t('library.unknownArtist'), track.albumTitle].filter(Boolean).join(' · ');
   return (
     <div
-      className={`track-row group flex items-center gap-3 border-b border-border px-2 ${
+      className={`track-row group flex flex-wrap items-center gap-3 border-b border-border px-2 ${
         playing ? 'bg-muted/60 row-playing' : 'hover:bg-muted/40'
       }`}
-      style={{ height: `${TRACK_ROW_HEIGHT_REM}rem` }}
+      style={{ minHeight: `${TRACK_ROW_HEIGHT_REM}rem` }}
       data-playing={playing || undefined}
     >
       {leading}
@@ -87,7 +90,7 @@ export function TrackRow({
       ) : null}
       {showNumber ? (
         <span
-          className={`w-6 shrink-0 text-center font-mono text-caption ${playing ? 'text-foreground' : 'text-muted-foreground'}`}
+          className={`row-art w-6 shrink-0 text-center font-mono text-caption ${playing ? 'text-foreground' : 'text-muted-foreground'}`}
           aria-hidden
         >
           {playing ? (
@@ -97,7 +100,7 @@ export function TrackRow({
           )}
         </span>
       ) : showArt ? (
-        <span className="relative shrink-0">
+        <span className="row-art relative shrink-0">
           <Artwork imageId={track.imageId} label={title} index={colorIndex(track.id)} size="xs" />
           {playing ? (
             <span
@@ -124,7 +127,7 @@ export function TrackRow({
               : t('actions.play', { title })
         }
         aria-current={playing ? 'true' : undefined}
-        className={`flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-sm py-1 text-left ${focusRing}`}
+        className={`row-play flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-sm py-1 text-left ${focusRing}`}
       >
         <span className="w-full truncate text-body font-medium text-foreground">{title}</span>
         {/* A space between the lines, so the text reads as words and matches the name. */}{' '}
@@ -137,6 +140,7 @@ export function TrackRow({
       </span>
       <FavoriteButton kind="track" item={track} className="row-heart" />
       <TrackMenu
+        className="ml-auto"
         track={track}
         extra={menuExtra ?? []}
         hideAlbumLink={hideAlbumLink ?? false}

@@ -8,7 +8,8 @@ import { focusRing } from './focus';
 
 /**
  * A small modal card: labelled, Escape and the close button dismiss it, Tab stays inside it, focus
- * moves in and back to what opened it.
+ * moves in and back to what opened it. With large text on a phone it spans the screen's width
+ * (styles.css), so its words keep the room.
  */
 export function Dialog({
   title,
@@ -48,7 +49,7 @@ export function Dialog({
   }, [onClose, t]);
   return (
     <div
-      className="fixed inset-0 z-30 grid place-items-end bg-background/60 p-4 sm:place-items-center"
+      className="dialog-overlay fixed inset-0 z-30 grid place-items-end bg-background/60 p-4 sm:place-items-center"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
