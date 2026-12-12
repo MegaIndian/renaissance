@@ -126,7 +126,8 @@ export const migrations: readonly string[] = [
    CREATE INDEX error_log_by_at ON error_log (at);`,
   // Model tag fill-in (F77, ADR 0018): what the model guessed per song, kept apart from the website
   // tags so a guess never overwrites them; every Message Batch sent, so a restart resumes polling
-  // instead of paying twice; and new songs from Ready waiting for the next run.
+  // instead of paying twice; songs sent without a usable answer (given up after three); and new
+  // songs from Ready waiting for the next run.
   `CREATE TABLE model_tags (
      item_id TEXT PRIMARY KEY,
      tags TEXT NOT NULL,
@@ -143,6 +144,11 @@ export const migrations: readonly string[] = [
      submitted_at TEXT NOT NULL,
      ended_at TEXT,
      result TEXT
+   );
+   CREATE TABLE tag_attempts (
+     item_id TEXT PRIMARY KEY,
+     tries INTEGER NOT NULL,
+     last_at TEXT NOT NULL
    );
    CREATE TABLE tag_queue (
      key TEXT PRIMARY KEY,

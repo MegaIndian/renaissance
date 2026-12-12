@@ -7,15 +7,18 @@
  *
  * - Off with no `ANTHROPIC_API_KEY` (no source): nothing is sent and the status says so.
  * - A cap per run and per month, priced before sending; songs past it wait for the next run.
- * - The batch id is stored before polling, so a restart reads that batch back instead of paying
- *   for a second one.
+ * - The batch id is stored as soon as Anthropic answers with it, before polling, so a restart
+ *   reads that batch back instead of paying for a second one. A batch that cannot be read back (the
+ *   source changed, Anthropic no longer has it, three failed tries) is closed as failed so new songs
+ *   are not held up behind it.
+ * - A song sent three times without a usable answer is not sent again.
  * - New songs from Ready are queued and go first in the next run.
  */
+import { songKey } from '@renaissance/core';
 import type { SongTags, TagField, TagsAnswer, TagStatus } from '@renaissance/core';
 import { z } from 'zod';
 
 import type { JellyfinItem } from '../jellyfin/library.js';
-import { normalize } from '../text.js';
 import type { EnrichSong } from './prompt.js';
 import { batchParams, costUsd, estimateUsd, ModelAnswer, toTags } from './prompt.js';
 import type { BatchRequest, BatchSource } from './source.js';
@@ -24,6 +27,8 @@ import type { BatchResult, BatchRow, EnrichStore, ModelTags, QueuedSong } from '
 export const POLL_MS = 60_000;
 /** Queued songs that never reach the library are let go after this long. */
 export const QUEUE_TTL_MS = 30 * 24 * 60 * 60_000;
+/** Sends without a usable answer before a song is left alone, and failed read-backs of one batch. */
+export const MAX_TRIES = 3;
 
 type Song = JellyfinItem & { Genres?: string[]; ProductionYear?: number };
 
@@ -46,8 +51,8 @@ const ResultLine = z.object({
   }),
 });
 
-export const songKey = (artist: string, title: string): string =>
-  `song:${normalize(artist)} - ${normalize(title)}`;
+/** The queue's key for a song: its own name and first artist, as core matches songs. */
+export const queueKey = (artist: string, title: string): string => `song:${songKey(title, artist)}`;
 
 /**
  * Website tags first; a model guess fills only what they left empty, and the fields it filled are
@@ -121,6 +126,8 @@ export function enrichJob(deps: {
   let ids: string[] | null = null;
   let lastRun: TagStatus['lastRun'] = null;
   let saidOff = false;
+  /** Failed read-backs per open batch, since the hub started. */
+  const readFailures = new Map<string, number>();
 
   const none = (outcome: 'off' | 'capped' | 'nothing'): TagStatus['lastRun'] => ({
     at: now().toISOString(),
@@ -143,9 +150,10 @@ export function enrichJob(deps: {
       : null;
 
   const isQueued = (song: Song, queued: QueuedSong[]): QueuedSong | undefined => {
+    // The recording id first: MusicBrainzTrack can be a release-track id (as in tags/service.ts).
     const rec =
-      song.ProviderIds?.['MusicBrainzTrack'] ?? song.ProviderIds?.['MusicBrainzRecording'];
-    const key = songKey(song.Artists?.[0] ?? song.AlbumArtist ?? '', song.Name);
+      song.ProviderIds?.['MusicBrainzRecording'] ?? song.ProviderIds?.['MusicBrainzTrack'];
+    const key = queueKey(song.Artists?.[0] ?? song.AlbumArtist ?? '', song.Name);
     return queued.find((q) => (q.recordingId && q.recordingId === rec) || q.key === key);
   };
 
@@ -229,6 +237,8 @@ export function enrichJob(deps: {
       result.stored += 1;
     }
     result.missing = batch.items.length - seen.size;
+    const tagged = deps.store.tags();
+    for (const id of batch.items) if (!tagged.has(id)) deps.store.tried(id, at);
     if (calls)
       deps.store.spend(batch.mode, at.slice(0, 10), {
         calls,
@@ -237,8 +247,8 @@ export function enrichJob(deps: {
         costUsd: result.costUsd,
       });
     deps.store.endBatch(batch.id, 'ended', result, at);
+    readFailures.delete(batch.id);
     lastRun = fromBatch({ ...batch, status: 'ended', endedAt: at, result });
-    const tagged = deps.store.tags();
     const queued = deps.store.queued();
     for (const s of songs) {
       if (!tagged.has(s.Id)) continue;
@@ -246,6 +256,36 @@ export function enrichJob(deps: {
       if (q) deps.store.unqueue(q.key);
     }
     deps.log?.info({ batch: batch.id, ...result }, 'model tagging read back');
+  }
+
+  /** Closes a batch that will never be read back, so the next run can send again. */
+  function giveUp(batch: BatchRow, why: string): void {
+    const at = now().toISOString();
+    const result: BatchResult = {
+      sent: batch.items.length,
+      stored: 0,
+      malformed: 0,
+      failed: 0,
+      missing: batch.items.length,
+      costUsd: 0,
+    };
+    deps.store.endBatch(batch.id, 'failed', result, at);
+    readFailures.delete(batch.id);
+    lastRun = fromBatch({ ...batch, status: 'failed', endedAt: at, result });
+    deps.log?.warn({ batch: batch.id, why }, 'model tagging gave up on a batch');
+  }
+
+  /** `readBack`, counting failures: the third, or Anthropic not knowing the batch, closes it. */
+  async function readOrGiveUp(batch: BatchRow, songs: Song[], sent?: BatchRequest[]) {
+    try {
+      await readBack(batch, songs, sent);
+    } catch (error) {
+      const tries = (readFailures.get(batch.id) ?? 0) + 1;
+      readFailures.set(batch.id, tries);
+      const gone = (error as { status?: unknown } | null)?.status === 404;
+      if (gone || tries >= MAX_TRIES) giveUp(batch, gone ? 'not found' : 'read back failed');
+      throw error;
+    }
   }
 
   async function pass(): Promise<void> {
@@ -261,16 +301,19 @@ export function enrichJob(deps: {
     deps.store.prune(new Date(now().getTime() - QUEUE_TTL_MS).toISOString());
 
     const open = deps.store.openBatch();
-    if (open) {
+    // A batch sent through the other source (recorded then live, or back) cannot be read here.
+    if (open && open.mode !== deps.source.mode) giveUp(open, `sent in ${open.mode} mode`);
+    else if (open) {
       deps.log?.info({ batch: open.id }, 'model tagging resumes a batch sent before a restart');
-      await readBack(open, songs);
+      await readOrGiveUp(open, songs);
       return;
     }
 
     const tagged = deps.store.tags();
     const queued = deps.store.queued();
+    const tries = deps.store.attempts();
     const todo = songs
-      .filter((s) => !tagged.has(s.Id))
+      .filter((s) => !tagged.has(s.Id) && (tries.get(s.Id) ?? 0) < MAX_TRIES)
       .map((s, i) => ({ s, first: isQueued(s, queued) ? 0 : 1, i }))
       .sort((a, b) => a.first - b.first || a.i - b.i)
       .map((x) => x.s);
@@ -310,19 +353,27 @@ export function enrichJob(deps: {
       endedAt: null,
       result: null,
     };
-    deps.store.addBatch({
-      id,
-      mode: batch.mode,
-      items: batch.items,
-      estimateUsd: estimate,
-      at: batch.submittedAt,
-    });
+    try {
+      deps.store.addBatch({
+        id,
+        mode: batch.mode,
+        items: batch.items,
+        estimateUsd: estimate,
+        at: batch.submittedAt,
+      });
+    } catch (error) {
+      // Anthropic has the batch: read it back now rather than lose what it cost.
+      deps.log?.warn(
+        { batch: id, error: error instanceof Error ? error.message : String(error) },
+        'model tagging could not record its batch; reading it back anyway',
+      );
+    }
     lastRun = { ...none('nothing')!, outcome: 'submitted', sent: picked.length };
     deps.log?.info(
       { batch: id, songs: picked.length, estimateUsd: Number(estimate.toFixed(4)) },
       'model tagging sent a batch',
     );
-    await readBack(batch, songs, requests);
+    await readOrGiveUp(batch, songs, requests);
   }
 
   return {
@@ -346,7 +397,7 @@ export function enrichJob(deps: {
     queue(song: { title: string; artist: string; recordingId?: string | undefined }): void {
       deps.store.queue(
         {
-          key: songKey(song.artist, song.title),
+          key: queueKey(song.artist, song.title),
           title: song.title,
           artist: song.artist,
           recordingId: song.recordingId ?? null,
@@ -361,7 +412,9 @@ export function enrichJob(deps: {
       const live = ids ? new Set(ids) : null;
       const out: Record<string, SongTags> = {};
       for (const id of new Set([...Object.keys(site.tags), ...model.keys()])) {
-        if (live && !live.has(id)) continue;
+        // The website answer is already the live library; a guess alone is dropped once the song
+        // has left it.
+        if (!site.tags[id] && live && !live.has(id)) continue;
         const tags = mergeTags(site.tags[id], model.get(id));
         if (tags.moods.length || tags.energy !== null || tags.guessed) out[id] = tags;
       }

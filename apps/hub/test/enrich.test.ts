@@ -188,6 +188,24 @@ describe('the tag fill-in job', () => {
     expect(merged.tags['song-c']).toBeUndefined();
   });
 
+  it('a song the websites tagged after the last listing still shows in GET /tags', async () => {
+    const stores = memoryStores();
+    const job = enrichJob({
+      library: library().library,
+      website: () => ({
+        tags: { ...websiteAnswer().tags, 'song-new': { moods: ['dark'], energy: 0.7 } },
+        done: 6,
+        total: 6,
+      }),
+      store: enrichStore(stores.db),
+      source: recordedSource(FIXTURES),
+      model: 'claude-haiku-5-5',
+      caps: { runUsd: 1, monthUsd: 5, maxSongs: 100 },
+    });
+    await job.run();
+    expect(job.merged().tags['song-new']).toEqual({ moods: ['dark'], energy: 0.7 });
+  });
+
   it('the next run sends only the songs still without a guess', async () => {
     const { job, sent } = setup();
     await job.run();
@@ -267,9 +285,69 @@ describe('the tag fill-in job', () => {
     expect(store.tags().size).toBe(2);
   });
 
+  it('a batch from the other mode, or one Anthropic no longer has, is closed and sending goes on', async () => {
+    const other = setup();
+    other.store.addBatch({
+      id: 'msgbatch_live',
+      mode: 'live',
+      items: ['song-a'],
+      estimateUsd: 0.001,
+      at: '2026-12-12T09:00:00Z',
+    });
+    await other.job.run();
+    expect(other.store.openBatch()).toBeUndefined();
+    expect(other.sent).toHaveLength(1);
+
+    const base = recordedSource(FIXTURES);
+    const gone = setup({
+      source: {
+        ...base,
+        ended: async () => {
+          throw Object.assign(new Error('not found'), { status: 404 });
+        },
+      },
+    });
+    gone.store.addBatch({
+      id: 'msgbatch_expired',
+      mode: 'recorded',
+      items: ['song-a'],
+      estimateUsd: 0.001,
+      at: '2026-12-12T09:00:00Z',
+    });
+    await gone.job.run();
+    expect(gone.store.openBatch()).toBeUndefined();
+    expect(gone.job.status().lastRun).toMatchObject({ outcome: 'failed' });
+  });
+
+  it('three failed read-backs close the batch', async () => {
+    const base = recordedSource(FIXTURES);
+    const { job, store } = setup({
+      source: {
+        ...base,
+        ended: async () => {
+          throw new Error('anthropic down');
+        },
+      },
+    });
+    await job.run();
+    await job.run();
+    expect(store.openBatch()).toBeDefined();
+    await job.run();
+    expect(store.openBatch()).toBeUndefined();
+  });
+
+  it('a song sent three times without a usable answer is left alone', async () => {
+    const { job, sent } = setup();
+    for (let i = 0; i < 3; i++) await job.run();
+    expect(sent.map((b) => b.length)).toEqual([5, 3, 3]);
+    await job.run();
+    expect(sent).toHaveLength(3);
+    expect(job.status().lastRun?.outcome).toBe('nothing');
+  });
+
   it('new songs from Ready go first and leave the queue once tagged', async () => {
     const { job, sent, store } = setup({ caps: { maxSongs: 1 } });
-    job.queue({ title: 'City Lights', artist: 'Night Owls' });
+    job.queue({ title: 'City Lights (feat. Somebody)', artist: 'Night Owls feat. Somebody' });
     expect(job.status().queued).toBe(1);
     await job.run();
     expect(sent[0]!.map((r) => r.custom_id)).toEqual(['song-b']);

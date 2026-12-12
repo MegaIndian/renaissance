@@ -89,6 +89,11 @@ export function enrichStore(db: DatabaseSync) {
     `INSERT INTO tag_queue (key, title, artist, recording_id, added_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (key) DO NOTHING`,
   );
+  const tried = db.prepare(
+    `INSERT INTO tag_attempts (item_id, tries, last_at) VALUES (?, 1, ?)
+     ON CONFLICT (item_id) DO UPDATE SET tries = tries + 1, last_at = excluded.last_at`,
+  );
+  const attempts = db.prepare('SELECT item_id, tries FROM tag_attempts');
   const queued = db.prepare('SELECT key, title, artist, recording_id FROM tag_queue');
   const unqueue = db.prepare('DELETE FROM tag_queue WHERE key = ?');
   const spend = db.prepare(
@@ -103,14 +108,32 @@ export function enrichStore(db: DatabaseSync) {
     'SELECT COALESCE(SUM(cost_usd), 0) AS total FROM usage WHERE profile = ? AND day LIKE ?',
   );
 
+  /** Read once, then kept in step with every write: GET /tags reads no database. */
+  let known: Map<string, ModelTags> | null = null;
+
   return {
     setTags(itemId: string, tags: ModelTags, model: string, batchId: string, at: string): void {
       putTags.run(itemId, JSON.stringify(tags), model, batchId, at);
+      known?.set(itemId, tags);
     },
-    tags(): Map<string, ModelTags> {
-      const out = new Map<string, ModelTags>();
-      for (const row of allTags.all() as unknown as { item_id: string; tags: string }[])
-        out.set(row.item_id, JSON.parse(row.tags) as ModelTags);
+    /** Every guess by item id. The map is the store's own: read it, do not change it. */
+    tags(): ReadonlyMap<string, ModelTags> {
+      if (!known) {
+        known = new Map();
+        for (const row of allTags.all() as unknown as { item_id: string; tags: string }[])
+          known.set(row.item_id, JSON.parse(row.tags) as ModelTags);
+      }
+      return known;
+    },
+    /** A song was sent and came back with nothing usable. */
+    tried(itemId: string, at: string): void {
+      tried.run(itemId, at);
+    },
+    /** How often each song came back with nothing usable. */
+    attempts(): Map<string, number> {
+      const out = new Map<string, number>();
+      for (const row of attempts.all() as unknown as { item_id: string; tries: number }[])
+        out.set(row.item_id, row.tries);
       return out;
     },
     addBatch(row: {

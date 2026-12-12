@@ -11,12 +11,14 @@ import type { ModelTags } from './store.js';
 
 /** Lyrics sent per song, in characters: enough for language, mood and explicitness. */
 export const LYRICS_CHARS = 1_500;
-export const MAX_TOKENS = 2_000;
+/**
+ * The answer is about 60 tokens and thinking is off, so this is room to spare; it is also the
+ * ceiling the price before sending assumes, so a run can never cost more than its estimate's output.
+ */
+export const MAX_TOKENS = 400;
 
 /** Claude Haiku 5.5 through the Batch API (half the standard price), US dollars per token. */
 export const BATCH_PRICE = { input: 0.05 / 1_000_000, output: 0.25 / 1_000_000 };
-/** Output tokens assumed per song when estimating before sending (the answer plus a little thinking). */
-export const ESTIMATED_OUTPUT_TOKENS = 400;
 
 /** What the model answers for one song; anything else is counted as malformed. */
 export const ModelAnswer = z
@@ -72,11 +74,15 @@ export function songPrompt(song: EnrichSong): string {
   return lines.filter(Boolean).join('\n');
 }
 
-/** The `params` of one batch request: Haiku, low effort, a strict JSON answer. */
+/**
+ * The `params` of one batch request: Haiku, thinking off (a lookup, not a puzzle, and thinking
+ * tokens would be billed past the cap's estimate), low effort, a strict JSON answer.
+ */
 export function batchParams(model: string, song: EnrichSong) {
   return {
     model,
     max_tokens: MAX_TOKENS,
+    thinking: { type: 'disabled' as const },
     system: ENRICH_SYSTEM,
     messages: [{ role: 'user' as const, content: songPrompt(song) }],
     output_config: {
@@ -86,10 +92,13 @@ export function batchParams(model: string, song: EnrichSong) {
   };
 }
 
-/** A cautious price for one request before it is sent (about 3.5 characters a token). */
+/**
+ * A cautious price for one request before it is sent: about 3 characters a token in, and every
+ * output token `MAX_TOKENS` allows, the most the request can be billed for.
+ */
 export function estimateUsd(song: EnrichSong): number {
-  const input = Math.ceil((ENRICH_SYSTEM.length + songPrompt(song).length) / 3.5);
-  return input * BATCH_PRICE.input + ESTIMATED_OUTPUT_TOKENS * BATCH_PRICE.output;
+  const input = Math.ceil((ENRICH_SYSTEM.length + songPrompt(song).length) / 3);
+  return input * BATCH_PRICE.input + MAX_TOKENS * BATCH_PRICE.output;
 }
 
 export function costUsd(usage: {

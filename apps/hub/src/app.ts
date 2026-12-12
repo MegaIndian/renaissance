@@ -376,6 +376,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
       discoverTimer.unref();
     });
   }
+  const tagTickMs = options.tagTickMs ?? 6 * 60 * 60_000;
   let tagTimer: NodeJS.Timeout | undefined;
   let arrivalTimer: NodeJS.Timeout | undefined;
   // A song reached Ready: queue it for the fill-in, and run the websites then the model once the
@@ -384,12 +385,12 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     if (req.kind !== 'track') return;
     enrich.queue({ title: req.title, artist: req.artist, recordingId: req.recordingId });
     const wait = options.enrichArrivalMs ?? 15 * 60_000;
-    if (wait <= 0) return;
+    // Background runs are off (tests, embedding): the song stays queued for whoever runs next.
+    if (wait <= 0 || !(options.startRunner ?? true) || tagTickMs <= 0) return;
     if (arrivalTimer) clearTimeout(arrivalTimer);
     arrivalTimer = setTimeout(() => void tags.run().then(() => enrich.run()), wait);
     arrivalTimer.unref();
   };
-  const tagTickMs = options.tagTickMs ?? 6 * 60 * 60_000;
   if ((options.startRunner ?? true) && tagTickMs > 0) {
     app.addHook('onReady', async () => {
       const both = () => void tags.run().then(() => enrich.run());

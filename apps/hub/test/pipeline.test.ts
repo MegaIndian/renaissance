@@ -268,6 +268,24 @@ describe('pipeline: a single', () => {
     expect(result?.steps.some((s) => s.detail === 'Importing 03 - Fireman.flac')).toBe(true);
   });
 
+  it('a tagger that cannot queue the new song does not fail the download', async () => {
+    const t = setup({
+      downloadTimeoutMs: 60_000,
+      tracksTimeoutMs: 60_000,
+      transfers: { [FLAC]: [{ state: 'Completed, Succeeded' }] },
+      onReady: () => {
+        throw new Error('database is locked');
+      },
+    });
+    const req = t.stores.requests.create(
+      { kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
+      sahil.id,
+    );
+    const result = await t.pipeline.run(req.id);
+    expect(result?.status).toBe('ready');
+    expect(t.stores.requests.get(req.id)?.status).toBe('ready');
+  });
+
   it('drops the leading Lil when the first query returns nothing', async () => {
     const t = setup({
       slskdResults: {

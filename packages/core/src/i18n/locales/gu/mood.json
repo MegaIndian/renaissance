@@ -33,9 +33,10 @@
     },
     "thisSong": "આ ગીત",
     "guessedField": "{{value}} (અનુમાન)",
-    "guessedCount": "મૉડલે અનુમાનથી ટૅગ આપ્યા: {{count}} ગીતો",
     "vocal": "ગાયન",
     "instrumental": "વાદ્ય",
-    "explicit": "સ્પષ્ટ શબ્દો"
+    "explicit": "સ્પષ્ટ શબ્દો",
+    "guessedCount_one": "મૉડલે અનુમાનથી ટૅગ આપ્યા: {{count}} ગીત",
+    "guessedCount_other": "મૉડલે અનુમાનથી ટૅગ આપ્યા: {{count}} ગીતો"
   }
 }

@@ -33,9 +33,10 @@
     },
     "thisSong": "This song",
     "guessedField": "{{value}} (guessed)",
-    "guessedCount": "Tags guessed by the model: {{count}} songs",
     "vocal": "vocals",
     "instrumental": "instrumental",
-    "explicit": "explicit"
+    "explicit": "explicit",
+    "guessedCount_one": "Tags guessed by the model: {{count}} song",
+    "guessedCount_other": "Tags guessed by the model: {{count}} songs"
   }
 }
