@@ -58,7 +58,7 @@
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
     "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own.",
-    "importSpotify": "Import from Spotify",
-    "importSpotifyBody": "Bring a Spotify playlist over from an Exportify CSV file."
+    "importSpotify": "Import a playlist",
+    "importSpotifyBody": "Bring a playlist over from a picture, a pasted list, a Spotify or Apple Music link, or an Exportify CSV file."
   }
 }

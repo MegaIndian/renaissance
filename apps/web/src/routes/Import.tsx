@@ -13,7 +13,18 @@ import { SignedOut } from '../components/SignedOut';
 import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { focusRing } from '../components/focus';
+import {
+  AnythingImportError,
+  isImageFile,
+  matchExtraction,
+  readSource,
+  requestMissing,
+  requestableCount,
+} from '../lib/import-anything';
+import type { AnythingError } from '../lib/import-anything';
+import { hubStore } from '../lib/hub';
 import { swallow } from '../lib/log';
+import { useStoreSlice } from '../lib/useStore';
 import {
   ImportFileError,
   createImportedPlaylist,
@@ -21,22 +32,24 @@ import {
   withChoices,
 } from '../lib/playlist-import';
 import type { ImportError, ImportResult } from '../lib/playlist-import';
+import { MAX_REQUESTS } from '../lib/import-anything';
 import { useLibrary, useSession } from '../lib/queries';
 
 type Group = 'matched' | 'uncertain' | 'missing';
 
 type State =
-  | { phase: 'idle'; error?: ImportError }
+  | { phase: 'idle'; error?: ImportError; anything?: AnythingError }
   | { phase: 'matching'; done: number; total: number }
+  | { phase: 'reading'; what: 'image' | 'text' | 'link' }
   | { phase: 'review'; result: ImportResult };
 
 /** Rows a group shows before "Show more", so a 5,000-row import stays a light page. */
 const PAGE = 100;
 
 /**
- * Import a Spotify playlist from an Exportify CSV (F58): drop or pick the file, see what matched,
- * check the uncertain ones, name the playlist and make it. Missing songs stay listed for the
- * request service (Q16, F62).
+ * Import a playlist (F58, F79): an Exportify CSV, a picture of a playlist or a CD shelf, a pasted
+ * list, or a public Spotify or Apple Music link. See what matched, check the uncertain ones, name
+ * the playlist and make it; the missing songs can be requested from the hub.
  */
 export function ImportPage() {
   const { t } = useTranslation();
@@ -55,7 +68,39 @@ export function ImportPage() {
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
 
+  const read = (source: { file: File } | { text: string }): void => {
+    run.current?.abort();
+    const controller = new AbortController();
+    run.current = controller;
+    const what =
+      'file' in source
+        ? 'image'
+        : /^(?:https?:|spotify:)/i.test(source.text.trim())
+          ? 'link'
+          : 'text';
+    setState({ phase: 'reading', what });
+    readSource(source, controller.signal).then(
+      (extraction) => {
+        if (!controller.signal.aborted)
+          setState({ phase: 'review', result: matchExtraction(extraction) });
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof AnythingImportError)
+          setState({ phase: 'idle', anything: error.reason });
+        else {
+          swallow('import from anything failed')(error);
+          setState({ phase: 'idle', anything: 'offline' });
+        }
+      },
+    );
+  };
+
   const start = (file: File): void => {
+    if (isImageFile(file)) {
+      read({ file });
+      return;
+    }
     run.current?.abort();
     const controller = new AbortController();
     run.current = controller;
@@ -95,10 +140,19 @@ export function ImportPage() {
           <p className="text-body text-muted-foreground">{t('import.intro')}</p>
           {state.phase === 'matching' ? (
             <Progress done={state.done} total={state.total} onCancel={cancel} />
+          ) : state.phase === 'reading' ? (
+            <Reading what={state.what} onCancel={cancel} />
           ) : firstSync ? (
             <EmptyState title={t('import.waitLibrary')} quiet />
           ) : (
-            <DropZone onFile={start} error={state.error} />
+            <>
+              <AnythingBox
+                onText={(text) => read({ text })}
+                onFile={start}
+                error={state.anything}
+              />
+              <DropZone onFile={start} error={state.error} />
+            </>
           )}
         </>
       )}
@@ -145,7 +199,7 @@ function DropZone({
         <input
           ref={input}
           type="file"
-          accept=".csv,text/csv"
+          accept=".csv,text/csv,image/png,image/jpeg,image/webp,image/gif"
           aria-label={t('import.fileLabel')}
           aria-describedby={error ? errorId : undefined}
           className="sr-only"
@@ -162,6 +216,72 @@ function DropZone({
           {t(`import.error.${error}`)}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** The paste box: a list, a link, or a picture pasted from the clipboard. */
+function AnythingBox({
+  onText,
+  onFile,
+  error,
+}: {
+  onText: (text: string) => void;
+  onFile: (file: File) => void;
+  error?: AnythingError | undefined;
+}) {
+  const { t } = useTranslation();
+  const [text, setText] = useState('');
+  const boxId = useId();
+  const errorId = useId();
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-border bg-card p-3">
+      <label htmlFor={boxId} className="text-label font-medium">
+        {t('import.anything.label')}
+      </label>
+      <textarea
+        id={boxId}
+        value={text}
+        rows={4}
+        placeholder={t('import.anything.placeholder')}
+        aria-describedby={error ? errorId : undefined}
+        onChange={(event) => setText(event.currentTarget.value)}
+        onPaste={(event) => {
+          const file = [...event.clipboardData.files].find(isImageFile);
+          if (file) {
+            event.preventDefault();
+            onFile(file);
+          }
+        }}
+        className={`min-h-6 resize-y rounded-sm border border-input-border bg-background px-2.5 py-1.5 text-body text-foreground ${focusRing}`}
+      />
+      <p className="text-caption text-muted-foreground">{t('import.anything.body')}</p>
+      <div>
+        <Button tone="secondary" disabled={!text.trim()} onClick={() => onText(text)}>
+          {t('import.anything.read')}
+        </Button>
+      </div>
+      {error ? (
+        <p id={errorId} role="alert" className="text-body text-danger">
+          {t(`import.anything.error.${error}`)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function Reading({ what, onCancel }: { what: 'image' | 'text' | 'link'; onCancel: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-border bg-card p-4">
+      <p className="text-body" role="status" aria-live="polite">
+        {t(`import.anything.reading.${what}`)}
+      </p>
+      <div>
+        <Button tone="ghost" onClick={onCancel}>
+          {t('import.cancel')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -205,7 +325,9 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
   const { t } = useTranslation();
   const navigate = useNavigate();
   const nameId = useId();
-  const [name, setName] = useState(result.name);
+  const [name, setName] = useState(result.name || t('import.anything.defaultName'));
+  const hubReady = useStoreSlice(hubStore, (h) => h.status === 'ready');
+  const [requesting, setRequesting] = useState<'idle' | 'busy' | 'done'>('idle');
   const [choices, setChoices] = useState<ReadonlyMap<number, string | null>>(new Map());
   const [creating, setCreating] = useState(false);
   const rows = useMemo(() => withChoices(result.rows, choices), [result.rows, choices]);
@@ -217,6 +339,13 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
     [rows],
   );
 
+  const requestable = useMemo(() => requestableCount(rows, result.albums), [rows, result.albums]);
+  const request = (): void => {
+    setRequesting('busy');
+    void requestMissing(rows, result.albums, t).then(({ requested }) =>
+      setRequesting(requested > 0 ? 'done' : 'idle'),
+    );
+  };
   const choose = (index: number, trackId: string | null): void =>
     setChoices((current) => new Map(current).set(index, trackId));
   const pickClosest = (): void =>
@@ -249,6 +378,7 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
         row={row}
         choice={choices.get(row.source.index)}
         onChoose={(id) => choose(row.source.index, id)}
+        fromList={result.origin !== undefined}
       />
     ) : null;
 
@@ -258,6 +388,8 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
         {[
           t('import.summary', { matched: summary.matched, total: rows.length }),
           result.skipped ? t('import.skipped', { count: result.skipped }) : '',
+          result.unclear ? t('import.anything.unclear', { count: result.unclear }) : '',
+          result.dropped ? t('import.anything.dropped', { count: result.dropped }) : '',
         ]
           .filter(Boolean)
           .join(' · ')}
@@ -318,15 +450,31 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
               {t('import.missingBody')}
             </p>
             <span className="flex items-center gap-2">
-              <Button tone="secondary" disabled aria-describedby="import-coming-next">
-                {t('import.requestMissing')}
+              <Button
+                tone="secondary"
+                disabled={!hubReady || requestable === 0 || requesting !== 'idle'}
+                aria-describedby="import-request-note"
+                onClick={request}
+              >
+                {requesting === 'done'
+                  ? t('import.request.sent')
+                  : t('import.requestMissing', { count: requestable })}
               </Button>
-              <span id="import-coming-next" className="text-caption text-muted-foreground">
-                {t('import.comingNext')}
+              <span id="import-request-note" className="text-caption text-muted-foreground">
+                {!hubReady
+                  ? t('import.request.noHub')
+                  : requestable > MAX_REQUESTS
+                    ? t('import.request.first', { count: MAX_REQUESTS })
+                    : ''}
               </span>
             </span>
           </div>
-          <RowList rows={groupRows.missing} render={(row) => <SourceLine row={row} />} />
+          <RowList
+            rows={groupRows.missing}
+            render={(row) => (
+              <SourceLine row={row} album={result.albums?.has(row.source.index) ?? false} />
+            )}
+          />
         </>
       )}
       <div className="flex flex-col gap-2 border-t border-border pt-3">
@@ -406,11 +554,14 @@ function MatchedRow({ row }: { row: Extract<ImportRow, { status: 'matched' }> })
   );
 }
 
-function SourceLine({ row }: { row: ImportRow }) {
+function SourceLine({ row, album = false }: { row: ImportRow; album?: boolean }) {
+  const { t } = useTranslation();
   const { source } = row;
   return (
     <div className="flex min-w-0 flex-col">
-      <span className="truncate font-medium">{source.title}</span>
+      <span className="truncate font-medium">
+        {album ? t('import.anything.album', { title: source.title }) : source.title}
+      </span>
       <span className="truncate text-caption text-muted-foreground">
         {[
           source.artists.join(', '),
@@ -428,10 +579,13 @@ function UncertainRow({
   row,
   choice,
   onChoose,
+  fromList,
 }: {
   row: Extract<ImportRow, { status: 'uncertain' }>;
   choice: string | null | undefined;
   onChoose: (trackId: string | null) => void;
+  /** True for a picture, pasted list or link (F79); false for a Spotify CSV. */
+  fromList: boolean;
 }) {
   const { t } = useTranslation();
   const name = `import-choice-${row.source.index}`;
@@ -451,7 +605,10 @@ function UncertainRow({
     <fieldset className="flex min-w-0 flex-col gap-1">
       <legend className="sr-only">{t('import.choices', { title: row.source.title })}</legend>
       <p className="truncate text-caption text-muted-foreground">
-        {t('import.spotify', { title: row.source.title, artist: row.source.artists.join(', ') })}
+        {t(fromList ? 'import.anything.source' : 'import.spotify', {
+          title: row.source.title,
+          artist: row.source.artists.join(', '),
+        })}
         {row.source.durationMs ? ` · ${formatDuration(row.source.durationMs / 1000)}` : ''}
       </p>
       {row.candidates.map((candidate) =>

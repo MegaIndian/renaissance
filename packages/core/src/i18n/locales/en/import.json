@@ -1,11 +1,11 @@
 {
   "import": {
-    "title": "Import a Spotify playlist",
-    "intro": "Export the playlist with Exportify (exportify.net), then drop its CSV file here. The songs are matched against your library; nothing is downloaded.",
-    "drop": "Drop the CSV file here",
+    "title": "Import a playlist",
+    "intro": "Paste a list of songs or a public Spotify or Apple Music link, paste or drop a picture of a playlist or a CD shelf, or drop a CSV exported with Exportify (exportify.net). The songs are matched against your library; nothing is downloaded until you request it.",
+    "drop": "Drop a CSV file or a picture here",
     "dropActive": "Drop to import",
     "choose": "Choose file",
-    "fileLabel": "Spotify playlist CSV file",
+    "fileLabel": "Playlist CSV file or picture",
     "waitLibrary": "Your library is still loading. The import works once it has finished.",
     "matching": "Matching {{done, number}} of {{total, number}} songs",
     "progress": "Matching progress",
@@ -41,14 +41,62 @@
     "checked": "Checked {{count, number}}",
     "toCheck_one": "{{count, number}} song to check is left out until you pick",
     "toCheck_other": "{{count, number}} songs to check are left out until you pick",
-    "missingBody": "These songs are not in your library. The list stays here so they can be requested.",
-    "requestMissing": "Request missing",
-    "comingNext": "Coming next",
+    "missingBody": "These songs are not in your library. Request them and the hub fetches them.",
     "empty": "Nothing in this group",
     "create_one": "Create playlist with {{count, number}} song",
     "create_other": "Create playlist with {{count, number}} songs",
     "nothingToCreate": "No songs are matched yet, so there is nothing to put in a playlist.",
-    "another": "Import another file",
-    "more": "Show {{count, number}} more"
+    "another": "Import another",
+    "more": "Show {{count, number}} more",
+    "requestMissing_one": "Request {{count, number}} missing",
+    "requestMissing_other": "Request {{count, number}} missing",
+    "anything": {
+      "label": "Paste a list, a link or a picture",
+      "placeholder": "Kevin MacLeod - Carefree\nhttps://open.spotify.com/playlist/…",
+      "body": "One song per line (Artist - Title, or Title by Artist), a public Spotify or Apple Music playlist or album link, or a picture pasted from the clipboard. Pictures and messy lists are read by the hub's assistant; only what is in them is listed.",
+      "read": "Read",
+      "defaultName": "Imported playlist",
+      "source": "In your list: {{title}} · {{artist}}",
+      "album": "Album: {{title}}",
+      "unclear_one": "{{count, number}} entry too unclear to read was left out",
+      "unclear_other": "{{count, number}} entries too unclear to read were left out",
+      "dropped_one": "{{count, number}} song not in the source was left out",
+      "dropped_other": "{{count, number}} songs not in the source were left out",
+      "reading": {
+        "image": "Reading the picture…",
+        "text": "Reading the list…",
+        "link": "Reading the playlist page…"
+      },
+      "error": {
+        "off": "The assistant is off, so pictures and messy lists cannot be read. A list with one song per line and links still work.",
+        "budget": "The assistant's budget for this month is spent. Lists with one song per line and links still work.",
+        "daily_limit": "You have used today's assistant calls. Lists with one song per line and links still work.",
+        "not_recorded": "The hub replays recorded answers and has none for this picture or list.",
+        "model_failed": "The assistant could not read it. Try again in a minute.",
+        "refused": "The assistant would not read that.",
+        "nothing": "No songs or albums were found in it.",
+        "link_unsupported": "That link is not a Spotify or Apple Music playlist or album. Song, artist and short links are not read.",
+        "link_not_found": "That page has no songs to read. It may be private or removed.",
+        "link_failed": "The page could not be read. Try again in a minute.",
+        "bad_image": "That picture could not be read. Use a PNG, JPEG, WebP or GIF.",
+        "noHub": "Reading pictures and links needs the hub, and it is not reachable.",
+        "imageType": "That picture type cannot be read. Use a PNG, JPEG, WebP or GIF.",
+        "imageTooLarge": "That picture is too large to send.",
+        "unreadableText": "Write one song per line, as Artist - Title or Title by Artist. Messier lists need the hub, and it is not reachable.",
+        "rateLimited": "Too many imports this minute. Try again in a minute.",
+        "offline": "The hub did not answer. Try again in a minute."
+      }
+    },
+    "request": {
+      "done_one": "Requested {{count, number}} song.",
+      "done_other": "Requested {{count, number}} songs.",
+      "failed_one": "{{count, number}} could not be requested.",
+      "failed_other": "{{count, number}} could not be requested.",
+      "undone_one": "Cancelled {{count, number}} request.",
+      "undone_other": "Cancelled {{count, number}} requests.",
+      "sent": "Requested",
+      "noHub": "Requests need the hub, and it is not reachable.",
+      "first": "The first {{count, number}} are requested per tap."
+    }
   }
 }

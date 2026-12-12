@@ -29,6 +29,15 @@ export interface ImportResult {
   rows: ImportRow[];
   /** CSV rows left out because they had no title. */
   skipped: number;
+  /** Where the list came from (F79); absent for an Exportify CSV. */
+  origin?: 'image' | 'text' | 'link';
+  service?: 'spotify' | 'apple';
+  /** Row indexes that stand for a whole album (a CD on a shelf). */
+  albums?: ReadonlySet<number>;
+  /** Entries left out because they could not be read clearly. */
+  unclear?: number;
+  /** Entries the model named that the source does not: dropped by the no-invention check. */
+  dropped?: number;
 }
 
 /** How long the ISRC read may take before the import goes on by artist and title alone. */

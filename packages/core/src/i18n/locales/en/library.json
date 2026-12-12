@@ -35,7 +35,7 @@
     "everythingOnServer": "Everything on the server",
     "genreTracks": "Songs in {{genre}}",
     "yearTracks": "Songs from {{year}}",
-    "importSpotify": "Import from Spotify"
+    "importSpotify": "Import a playlist"
   },
   "playlist": {
     "empty": "No playlists yet",

@@ -127,8 +127,9 @@ export const catalogs: Record<Language, Catalog> = {
     answer: guAnswer,
     // Spotify import (F58). Gujarati that wants a native speaker's ear: "હરોળ" / "હરોળો" for a CSV
     // row (`import.skipped`), "સરખામણી" / "સરખાવ્યાં" for matching (`import.progress`,
-    // `import.matching`), "ટૂંક સમયમાં" ("soon") for `import.comingNext`, "તપાસવાનાં" / "તપાસેલાં" for
-    // To check / Checked (`import.group.uncertain`, `import.checked`).
+    // `import.matching`), "તપાસવાનાં" / "તપાસેલાં" for To check / Checked (`import.group.uncertain`,
+    // `import.checked`). Import from anything (F79): "એન્ટ્રી" for a list entry (`import.anything.unclear`),
+    // "મંગાવો" for Request (`import.requestMissing`), "છાજલી" for a CD shelf (`import.intro`).
     import: guImport,
   },
 };
