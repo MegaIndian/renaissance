@@ -1,0 +1,29 @@
+{
+  "rediscover": {
+    "title": "Rediscover",
+    "intro": "Songs, albums and artists you loved or played a lot, and have not heard for about a year.",
+    "about": "Picked from your favourites and play counts on the server and this device's history. Anything played in the last 11 months, here or on another device, is left out.",
+    "logSince": "This device's history starts in {{date}}; older plays come from the server.",
+    "seeAll": "See all",
+    "songs": "Songs",
+    "albums": "Albums",
+    "artists": "Artists",
+    "playAll": "Play all",
+    "queueAll": "Add all to queue",
+    "play": "Play {{title}}",
+    "queue": "Add {{title}} to queue",
+    "notNow": "Not now",
+    "notNowItem": "Not now: {{title}}",
+    "hiddenToast": "Hidden {{title}} for now",
+    "hiddenCount_one": "{{count, number}} hidden for now",
+    "hiddenCount_other": "{{count, number}} hidden for now",
+    "showHidden": "Show them again",
+    "shownAgain": "Hidden items are back",
+    "favorite": "Favourite",
+    "plays_one": "{{count, number}} play",
+    "plays_other": "{{count, number}} plays",
+    "lastPlayed": "last played {{date}}",
+    "empty": "Nothing to rediscover yet",
+    "emptyBody": "Songs you loved or played a lot show up here once they have been quiet for about a year."
+  }
+}
