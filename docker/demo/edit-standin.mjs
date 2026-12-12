@@ -7,9 +7,10 @@
  *
  * Reads (and sign-in) pass through to the Jellyfin at RENAISSANCE_DEMO_URL. The hub's key
  * (`standin`) is swapped for a session the stand-in signs in with (the demo user), so the hub reads
- * the demo library too. Item updates (`POST /Items/{id}`) and covers (upload, remote download,
- * removal) are kept here, in memory, and laid over every JSON answer that carries the item, so a
- * reload reads them back. Every other write is answered here and never sent on, and the socket is
+ * the demo library too. Item updates (`POST /Items/{id}`) and covers (an upload, a removal, and
+ * a picked cover, kept as a placeholder picture since nothing is fetched from a named address)
+ * are kept here, in memory, and laid over every JSON answer that carries the item, so a reload
+ * reads them back. Every other write is answered here and never sent on, and the socket is
  * refused. Like Jellyfin, a write from a user who is not an administrator is refused with 403: the
  * token `member` is always a member, and `EDIT_STANDIN_ROLE=member` makes every signed-in user one.
  * Each write is printed; the address and the tokens never are.
@@ -62,6 +63,10 @@ export function coverUrl(text) {
   // Cover Art Archive's redirects to its mirrors are followed.
   return `https://${host}/${parsed.pathname.replace(/^\/+/, '')}${parsed.search}`;
 }
+
+/** What a picked cover looks like here: a plain square with a note, never the picture itself. */
+export const PICKED_COVER =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><rect width="600" height="600" fill="#2f5fd0"/><text x="300" y="310" font-family="sans-serif" font-size="40" fill="#fff" text-anchor="middle">picked cover</text></svg>';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -264,17 +269,14 @@ export function createEditStandin({
         const id = decodeURIComponent(download[1]);
         const from = coverUrl(url.searchParams.get('ImageUrl') ?? '');
         if (!from) return send(res, 400, { error: 'ImageUrl must be a cover host' });
-        let picture;
-        try {
-          picture = await doFetch(from);
-        } catch {
-          return send(res, 502, { error: 'the picture could not be fetched' });
-        }
-        if (!picture.ok) return send(res, 502, { error: 'the picture could not be fetched' });
-        const bytes = Buffer.from(await picture.arrayBuffer());
-        const type = (picture.headers.get('content-type') ?? 'image/jpeg').split(';')[0].trim();
-        covers.set(id, { type, bytes, tag: `standin-${Date.now().toString(36)}-${saved++}` });
-        log(`cover downloaded for ${id} from ${new URL(from).hostname}`);
+        // Nothing is fetched from an address a caller named: the stand-in keeps a placeholder
+        // picture in its place, and Undo puts back what was there before.
+        covers.set(id, {
+          type: 'image/svg+xml',
+          bytes: Buffer.from(PICKED_COVER),
+          tag: `standin-${Date.now().toString(36)}-${saved++}`,
+        });
+        log(`cover picked for ${id} from ${new URL(from).hostname} (a placeholder is kept here)`);
         return send(res, 204);
       }
       // Sign-in and Quick Connect are the only writes sent on; anything else stays here.

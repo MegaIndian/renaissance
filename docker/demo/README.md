@@ -31,7 +31,8 @@ leaves it alone. The audio files and the Jellyfin `config/` folder are ignored b
 `edit-standin.mjs` is a Jellyfin stand-in for trying tag and metadata editing (F19) on the demo
 library without writing to it. Reads and sign-in pass through to `RENAISSANCE_DEMO_URL`; the hub's
 key `standin` is swapped for a session the stand-in opens as the demo user. Item updates and covers
-are kept in memory and laid over every answer, other writes are answered and dropped, and the socket
+(a picked cover as a placeholder picture: it fetches nothing from an address a caller names) are
+kept in memory and laid over every answer, other writes are answered and dropped, and the socket
 is refused. Like Jellyfin, it refuses an update from a user who is not an administrator (403): the
 token `member` is always a member, and `EDIT_STANDIN_ROLE=member` makes every signed-in user one.
 

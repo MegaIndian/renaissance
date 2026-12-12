@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
-import { STANDIN_KEY, coverUrl, createEditStandin } from './edit-standin.mjs';
+import { PICKED_COVER, STANDIN_KEY, coverUrl, createEditStandin } from './edit-standin.mjs';
 
 /** A fake demo Jellyfin: one song, and a list of every non-GET it was sent. */
 function fakeDemo() {
@@ -107,7 +107,11 @@ describe('edit stand-in', () => {
       { method: 'POST', headers: auth(STANDIN_KEY) },
     );
     assert.equal(res.status, 204);
-    assert.equal(await (await fetch(`${base}/Items/album-1/Images/Primary`)).text(), 'jpeg!');
+    // A picked cover is kept as a placeholder; nothing is fetched from the address.
+    const picked = await fetch(`${base}/Items/album-1/Images/Primary`);
+    assert.equal(picked.headers.get('content-type'), 'image/svg+xml');
+    assert.equal(await picked.text(), PICKED_COVER);
+    assert.ok(!demo.seen.some((s) => s.path.includes('release-group')));
 
     res = await fetch(`${base}/Items/album-1/Images/Primary`, {
       method: 'DELETE',

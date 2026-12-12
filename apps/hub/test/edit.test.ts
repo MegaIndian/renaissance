@@ -489,7 +489,7 @@ describe('covers', () => {
       },
     });
     expect(res.statusCode).toBe(200);
-    expect(standin.covers.get('album-1')?.bytes.toString()).toBe('caa cover');
+    expect(standin.covers.get('album-1')?.type).toBe('image/svg+xml');
     const { undoId } = res.json() as EditResult;
     const undo = await app.inject({ method: 'POST', url: `/edit/undo/${undoId}`, headers: ADMIN });
     expect(undo.statusCode).toBe(200);
