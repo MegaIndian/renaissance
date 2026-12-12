@@ -37,3 +37,5 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000
 jest.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'en' }] }));
 
 jest.mock('react-native-track-player', () => jest.requireActual('./src/test/track-player-mock'));
+
+jest.mock('react-native-google-cast', () => jest.requireActual('./src/test/google-cast-mock'));

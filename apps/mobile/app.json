@@ -14,7 +14,8 @@
         "UIBackgroundModes": ["audio"],
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
-        }
+        },
+        "NSLocalNetworkUsageDescription": "Renaissance looks for Chromecasts and Google TVs on your Wi-Fi so it can play music on them."
       }
     },
     "android": {
@@ -55,6 +56,13 @@
           "android": {
             "usesCleartextTraffic": true
           }
+        }
+      ],
+      [
+        "react-native-google-cast",
+        {
+          "iosStartDiscoveryAfterFirstTapOnCastButton": true,
+          "expandedController": false
         }
       ]
     ],

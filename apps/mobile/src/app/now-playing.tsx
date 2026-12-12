@@ -4,6 +4,7 @@ import { ScrollView, Text, View } from 'react-native';
 
 import { Artwork } from '@/components/Artwork';
 import { Button } from '@/components/Button';
+import { CastRow } from '@/components/CastButton';
 import { EmptyState } from '@/components/EmptyState';
 import { FavoriteButton } from '@/components/FavoriteButton';
 import { Icon } from '@/components/Icon';
@@ -97,6 +98,7 @@ export default function NowPlaying() {
             onPress={() => router.push('/queue')}
           />
         </View>
+        <CastRow />
       </ScrollView>
       <Toast />
     </View>
