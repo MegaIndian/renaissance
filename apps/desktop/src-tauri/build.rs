@@ -12,6 +12,15 @@ fn main() {
             "set_autostart",
             "set_now_playing",
             "set_labels",
+            "audio_settings",
+            "set_audio_settings",
+            "audio_connect",
+            "audio_load",
+            "audio_preload",
+            "audio_play",
+            "audio_pause",
+            "audio_seek",
+            "audio_stop",
         ]),
     ))
     .expect("tauri build step");

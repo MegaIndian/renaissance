@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-audio-connect"
+description = "Enables the audio_connect command without any pre-configured scope."
+commands.allow = ["audio_connect"]
+
+[[permission]]
+identifier = "deny-audio-connect"
+description = "Denies the audio_connect command without any pre-configured scope."
+commands.deny = ["audio_connect"]

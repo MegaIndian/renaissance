@@ -1,10 +1,11 @@
 //! Renaissance desktop: the built web app (apps/web/dist) in one window, plus what a browser tab
-//! cannot do: a tray with the player's controls, media keys, open at login and saving files to a
-//! folder. The web app finds `window.renaissanceDesktop` (src/bridge.js) and shows the desktop
-//! extras only then. ADR 0024.
+//! cannot do: a tray with the player's controls, media keys, open at login, saving files to a
+//! folder and bit-perfect output (ADR 0035). The web app finds `window.renaissanceDesktop`
+//! (src/bridge.js) and shows the desktop extras only then. ADR 0024.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 mod downloads;
 #[cfg(debug_assertions)]
 mod smoke;
@@ -161,10 +162,20 @@ fn main() {
             set_autostart,
             tray::set_now_playing,
             tray::set_labels,
+            audio::audio_settings,
+            audio::set_audio_settings,
+            audio::audio_connect,
+            audio::audio_load,
+            audio::audio_preload,
+            audio::audio_play,
+            audio::audio_pause,
+            audio::audio_seek,
+            audio::audio_stop,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
             app.manage(downloads::load(&handle));
+            app.manage(audio::start(&handle));
 
             let script = BRIDGE.replace("__PLATFORM__", std::env::consts::OS);
             let nav = handle.clone();

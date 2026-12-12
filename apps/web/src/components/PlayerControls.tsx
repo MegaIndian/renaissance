@@ -1,8 +1,9 @@
 import { formatDuration } from '@renaissance/core';
 import type { RepeatMode } from '@renaissance/core';
+import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { getPlayer } from '../lib/player';
+import { getPlayer, hardwareVolume } from '../lib/player';
 import { useMode, useSettings } from '../lib/mode';
 import { usePlayer } from '../lib/usePlayer';
 import { Icon } from './Icon';
@@ -147,17 +148,22 @@ export function VolumeControl({ from = 'lg' }: { from?: WideFrom }) {
   const { t } = useTranslation();
   const { volume } = usePlayer();
   const player = getPlayer();
+  // Bit-perfect output in the desktop app (ADR 0035): the device's own volume is the only one.
+  const note = useSyncExternalStore(hardwareVolume.subscribe, hardwareVolume.get);
+  const fixed = note !== null;
   const shown = { lg: 'hidden lg:flex', xl: 'hidden xl:flex' };
   return (
-    <div className={`${shown[from]} items-center gap-2`}>
+    <div className={`${shown[from]} items-center gap-2`} title={note ? t(note) : undefined}>
       <Icon name="volume" className="size-4 text-muted-foreground" />
       <input
         type="range"
         min={0}
         max={100}
         step={1}
-        value={Math.round(volume * 100)}
+        value={fixed ? 100 : Math.round(volume * 100)}
+        disabled={fixed}
         aria-label={t('player.volume')}
+        aria-description={note ? t(note) : undefined}
         onChange={(event) => player.setVolume(Number(event.target.value) / 100)}
         className={`h-6 w-24 accent-primary ${focusRing}`}
       />

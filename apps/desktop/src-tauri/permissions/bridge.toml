@@ -1,8 +1,9 @@
 # The commands behind window.renaissanceDesktop (src/bridge.js). Each takes names, flags or an
 # http(s) URL; none takes a path the page chose (delete_saved_file only shows files this run saved).
+# The audio_* commands take a server URL and token once (kept in the shell), then song ids only.
 [[permission]]
 identifier = "allow-bridge"
-description = "The desktop bridge: save a file to the chosen folder, open at login, tray now playing and labels."
+description = "The desktop bridge: save a file to the chosen folder, open at login, tray now playing and labels, bit-perfect output."
 commands.allow = [
   "save_file",
   "download_folder",
@@ -12,4 +13,13 @@ commands.allow = [
   "set_autostart",
   "set_now_playing",
   "set_labels",
+  "audio_settings",
+  "set_audio_settings",
+  "audio_connect",
+  "audio_load",
+  "audio_preload",
+  "audio_play",
+  "audio_pause",
+  "audio_seek",
+  "audio_stop",
 ]

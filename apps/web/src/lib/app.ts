@@ -14,7 +14,14 @@ import { desktopBridge } from './desktop-bridge';
 import { startHub } from './hub';
 import { i18n, setLanguage, withStrings } from './i18n';
 import { deleteLibrary, startLibrary, stopLibrary } from './library';
-import { cancelResume, forgetQueue, getPlayer, restoreQueue } from './player';
+import {
+  cancelResume,
+  forgetQueue,
+  getPlayer,
+  hardwareVolume,
+  restoreQueue,
+  setOutput,
+} from './player';
 import { followOtherTabs, restoreSession, sessionStore } from './session';
 import { settingsStore } from './settings';
 
@@ -73,6 +80,18 @@ export function startApp(queryClient: QueryClient): void {
     void withStrings(() => import('./desktop'), ['desktop'])().then((m) =>
       m.startDesktop(desktop, { player: getPlayer(), i18n }),
     );
+    // Bit-perfect output (ADR 0035): the shell's engine plays under the player when it is on.
+    const audio = desktop.audio;
+    if (audio) {
+      void withStrings(() => import('./desktop-output'), ['desktop'])().then((m) =>
+        m.startOutput(audio, {
+          setOutput,
+          hardwareVolume,
+          session: () => sessionStore.get().session,
+          onSession: (listener) => sessionStore.subscribe(listener),
+        }),
+      );
+    }
   }
   const language = settingsStore.get().language;
   if (language) void setLanguage(language);

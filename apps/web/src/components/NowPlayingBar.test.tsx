@@ -2,7 +2,8 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setLanguage } from '../lib/i18n';
+import { loadStrings, setLanguage } from '../lib/i18n';
+import { hardwareVolume } from '../lib/player';
 import { playSample, stopPreview } from '../lib/preview';
 import { setViewport } from '../test/setup';
 import { signInFake, tracks } from '../test/fakes';
@@ -111,5 +112,26 @@ describe('NowPlayingBar with a catalogue sample', () => {
     // The player's setVolume passes it on to the sample (player.ts → setPreviewVolume).
     expect(player.snapshot.volume).toBeCloseTo(0.3);
     expect(within(bar).getByRole('slider', { name: 'Volume' })).toHaveValue('30');
+  });
+
+  it('bit-perfect output in the desktop app holds the slider at full and says to use the device', async () => {
+    setLanguage('en');
+    await loadStrings(['desktop']);
+    setViewport(1280);
+    const { player } = signInFake();
+    player.playTracks([tracks[0]!], 0);
+    renderWithI18n(<NowPlayingBar />);
+    act(() => hardwareVolume.set('desktop.output.hardwareVolume'));
+    try {
+      const slider = screen.getByRole('slider', { name: 'Volume' });
+      expect(slider).toBeDisabled();
+      expect(slider).toHaveValue('100');
+      expect(slider).toHaveAccessibleDescription(
+        "Volume: use the device's own while bit-perfect plays",
+      );
+    } finally {
+      act(() => hardwareVolume.set(null));
+    }
+    expect(screen.getByRole('slider', { name: 'Volume' })).toBeEnabled();
   });
 });

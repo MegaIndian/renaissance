@@ -1,10 +1,11 @@
 import { emptyQueue, replace } from '@renaissance/core';
-import type { AudioEvent, Track } from '@renaissance/core';
+import type { AudioEvent, AudioPort, Track } from '@renaissance/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { fakeAdapter, session, track, tracks } from '../test/fakes';
 import {
   DomAudioPort,
+  OutputSwitch,
   forgetQueue,
   getPlayer,
   loadQueue,
@@ -109,6 +110,71 @@ describe('DomAudioPort', () => {
     });
     expect(port.takeOver('http://x/Audio/2/universal')).toBe(false);
     expect(a.src).toBe('http://x/Audio/1/universal');
+  });
+});
+
+/** A port that records what it was told and plays its own events on `emit`. */
+function recordingPort(at = 0) {
+  const listeners = new Set<(event: AudioEvent) => void>();
+  const port = {
+    load: vi.fn(),
+    play: vi.fn(() => Promise.resolve()),
+    pause: vi.fn(),
+    seek: vi.fn(),
+    setVolume: vi.fn(),
+    preload: vi.fn(),
+    takeOver: vi.fn(() => true),
+    position: () => at,
+    duration: () => 100,
+    on: (l: (event: AudioEvent) => void) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    destroy: vi.fn(),
+  } satisfies AudioPort;
+  return { port, emit: (e: AudioEvent) => listeners.forEach((l) => l(e)) };
+}
+
+describe('the output switch (desktop bit-perfect output, ADR 0035)', () => {
+  it('moves the song, its place and the next song to the new port, playing on', () => {
+    const dom = recordingPort(37);
+    const engine = recordingPort();
+    const output = new OutputSwitch(dom.port);
+    output.load('http://x/Audio/1/stream', 0);
+    output.preload('http://x/Audio/2/stream');
+    output.use(engine.port, true);
+    expect(dom.port.pause).toHaveBeenCalled();
+    expect(dom.port.preload).toHaveBeenLastCalledWith(null);
+    expect(engine.port.load).toHaveBeenCalledWith('http://x/Audio/1/stream', 37);
+    expect(engine.port.play).toHaveBeenCalled();
+    expect(engine.port.preload).toHaveBeenLastCalledWith('http://x/Audio/2/stream');
+  });
+
+  it('passes on only the events of the port in use', () => {
+    const dom = recordingPort();
+    const engine = recordingPort();
+    const output = new OutputSwitch(dom.port);
+    const seen: string[] = [];
+    output.on((e) => seen.push(e.type));
+    dom.emit({ type: 'playing' });
+    output.use(engine.port, false);
+    dom.emit({ type: 'paused' });
+    engine.emit({ type: 'waiting' });
+    output.use(dom.port, false);
+    engine.emit({ type: 'ended' });
+    dom.emit({ type: 'ended' });
+    expect(seen).toEqual(['playing', 'waiting', 'ended']);
+  });
+
+  it('nothing loaded yet: the new port waits for the player', () => {
+    const dom = recordingPort();
+    const engine = recordingPort();
+    const output = new OutputSwitch(dom.port);
+    output.use(engine.port, true);
+    expect(engine.port.load).not.toHaveBeenCalled();
+    output.seek(4);
+    expect(engine.port.seek).toHaveBeenCalledWith(4);
+    expect(output.takeOver('http://x/Audio/3/stream')).toBe(true);
   });
 });
 
