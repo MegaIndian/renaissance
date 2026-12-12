@@ -1,0 +1,15 @@
+{
+  "remote": {
+    "playOn": "Play on another device",
+    "none": "No Jellyfin apps to control right now",
+    "playingOn": "Playing on {{device}}",
+    "onDevice": "On {{device}}",
+    "lost": "{{device}} stopped answering",
+    "failed": "Could not reach {{device}}",
+    "playHere": "Play here",
+    "playingHere": "Playing here",
+    "stop": "Stop controlling {{device}}",
+    "stopped": "Stopped controlling {{device}}",
+    "nothing": "Nothing playing"
+  }
+}
