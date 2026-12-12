@@ -200,7 +200,7 @@ function Note({
       {summary || reportState ? (
         <div className="flex flex-wrap items-center gap-3">
           {summary && reportState !== 'sending' ? (
-            <Button tone="ghost" className="px-0" onClick={() => onReport(summary.hash)}>
+            <Button tone="ghost" onClick={() => onReport(summary.hash)}>
               {t('about.report')}
             </Button>
           ) : null}
