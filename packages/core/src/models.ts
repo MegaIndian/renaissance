@@ -104,6 +104,11 @@ export const Track = z.object({
   year: z.number().int().optional(),
   genres: z.array(z.string()).default([]),
   imageId: z.string().optional(),
+  /**
+   * The parental rating the server gives the song (Jellyfin `OfficialRating`, else `CustomRating`),
+   * as written there, for example "Explicit" or "PG-13"; a kid's profile can hide the adult ones.
+   */
+  rating: z.string().optional(),
   dateAdded: z.iso.datetime({ offset: true }).optional(),
   /** When the server last saved this item (Jellyfin `DateLastSaved`); the delta refresh's watermark. */
   lastSaved: z.iso.datetime({ offset: true }).optional(),

@@ -73,15 +73,22 @@ export function LinkButton({
   tone = 'secondary',
   title,
   href,
+  testID,
 }: {
   tone?: ButtonTone;
   title: string;
   href: Href;
+  testID?: string;
 }) {
   const router = useRouter();
   const s = useButtonStyle(tone, false);
   return (
-    <Pressable accessibilityRole="link" style={s.box} onPress={() => router.push(href)}>
+    <Pressable
+      accessibilityRole="link"
+      testID={testID}
+      style={s.box}
+      onPress={() => router.push(href)}
+    >
       <Text style={s.text}>{title}</Text>
     </Pressable>
   );

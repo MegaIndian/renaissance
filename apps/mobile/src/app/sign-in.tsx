@@ -6,7 +6,7 @@ import {
   withHttp,
 } from '@renaissance/core';
 import type { Server, SignInFailure } from '@renaissance/core';
-import { useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import type { TFunction } from 'i18next';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,9 +15,11 @@ import type { TextInputProps } from 'react-native';
 
 import { Button } from '@/components/Button';
 import { getItem, setItem } from '@/lib/kv';
+import { donePicking, quickConnectProfile, signInProfile } from '@/lib/profiles';
 import { useSession } from '@/lib/queries';
 import { sessions } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
+import { toast } from '@/lib/toast';
 
 const LAST_SERVER_KEY = 'renaissance.lastServer';
 
@@ -33,14 +35,22 @@ function describe(failure: SignInFailure, t: TFunction): string {
  * is tried on https first; when only http answers, the field is rewritten to `http://` and a notice
  * says the password would travel in clear text, before anything is sent. A revoked token lands here
  * with a sentence saying so. The token goes to the Keychain.
+ *
+ * `?add=1` adds a family profile (F73): the same form, with the server filled in, signing in as
+ * another person without signing the current one out; `user` and `server` fill in a signed-out
+ * profile. Either way the phone switches to the person who signed in, through `profiles.ts`.
  */
 export default function SignIn() {
   const { t } = useTranslation();
   const router = useRouter();
   const session = useSession();
+  const params = useLocalSearchParams<{ add?: string; user?: string; server?: string }>();
+  const adding = params.add === '1';
   const { colors, radius, space, type, scale } = useTheme();
-  const [address, setAddress] = useState(() => getItem(LAST_SERVER_KEY) ?? '');
-  const [userName, setUserName] = useState('');
+  const [address, setAddress] = useState(
+    () => params.server ?? session.session?.server.url ?? getItem(LAST_SERVER_KEY) ?? '',
+  );
+  const [userName, setUserName] = useState(params.user ?? '');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,8 +69,15 @@ export default function SignIn() {
     };
   }, []);
 
-  const finish = (server: Server): void => {
+  const finish = (server: Server, name: string): void => {
     setItem(LAST_SERVER_KEY, server.url);
+    donePicking();
+    if (adding) {
+      toast(t('profiles.switched', { name }));
+      if (router.canDismiss()) router.dismissAll();
+      else router.replace('/');
+      return;
+    }
     if (router.canGoBack()) router.back();
     else router.replace('/');
   };
@@ -73,8 +90,8 @@ export default function SignIn() {
       while (!cancelled) {
         try {
           if (await adapter.quickConnect.state(quick.secret)) {
-            await sessions.signInWithQuickConnect(quick.server, quick.secret);
-            if (!cancelled) finish(quick.server);
+            const signed = await quickConnectProfile(quick.server, quick.secret);
+            if (!cancelled) finish(quick.server, signed.userName);
             return;
           }
         } catch (err) {
@@ -126,8 +143,8 @@ export default function SignIn() {
     try {
       const server = await resolveScheme(typedServer);
       if (!server) return;
-      await sessions.signIn(server, { userName: userName.trim(), password });
-      finish(server);
+      const signed = await signInProfile(server, { userName: userName.trim(), password });
+      finish(server, signed.userName);
     } catch (err) {
       if (alive.current) setError(describe(classifySignInError(err), t));
     } finally {
@@ -176,6 +193,7 @@ export default function SignIn() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={{ flex: 1 }}
     >
+      {adding ? <Stack.Screen options={{ title: t('profiles.addTitle') }} /> : null}
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: space[4], gap: space[4] }}
@@ -227,6 +245,9 @@ export default function SignIn() {
           </View>
         ) : (
           <>
+            {adding ? (
+              <Text style={[body, { color: colors.mutedForeground }]}>{t('profiles.addBody')}</Text>
+            ) : null}
             {session.status === 'signedIn' && session.session ? (
               <Text style={caption}>
                 {t('signIn.signedInAs', { name: session.session.userName })}

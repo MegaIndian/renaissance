@@ -139,6 +139,29 @@ export class SessionController<
     return session;
   }
 
+  /**
+   * Become another saved session (a profile on a family phone, F73; another saved account, F3)
+   * without signing the current one out: its token stays valid on the server for the next switch
+   * back. The new token is checked with one `/Users/Me`, as on restore: a 401 means it was revoked
+   * while it sat unused, and the app lands signed out as expired. A server that is down keeps it.
+   */
+  async switchTo(session: Session): Promise<void> {
+    await this.adopt(session.server, session);
+    const adapter = this.state.get().adapter;
+    if (!adapter || this.state.get().session !== session) return;
+    try {
+      await adapter.me(session);
+    } catch (error) {
+      if (
+        error instanceof ServerError &&
+        (error.status === 401 || error.status === 403) &&
+        this.state.get().session === session
+      ) {
+        this.expire();
+      }
+    }
+  }
+
   /** The user chose to sign out: revoke the token on the server and forget it here. */
   async signOut(): Promise<void> {
     const { adapter, session } = this.state.get();

@@ -102,27 +102,52 @@ export function getPlayer(): Player {
   return created;
 }
 
+/** True while `handOver` empties the player: that empty queue belongs to no one. */
+let handingOver = false;
+
+/**
+ * Before the phone becomes another profile (F73): pause, keep this profile's queue and place, and
+ * empty the player without saving the empty queue over them. The next profile's queue is restored
+ * (paused) once its library is read.
+ */
+export function handOver(): void {
+  const p = getPlayer();
+  const userId = sessionStore.get().session?.userId;
+  p.pause();
+  if (userId && p.snapshot.queue.items.length)
+    saveQueue(userId, p.snapshot.queue, p.snapshot.position);
+  handingOver = true;
+  try {
+    p.clear();
+  } finally {
+    handingOver = false;
+  }
+}
+
 function attachPersistence(p: Player): void {
   let positionTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastQueue: QueueState | null = null;
+  let lastQueue: QueueState | null = p.snapshot.queue;
   let lastUserId: string | undefined;
   sessionStore.subscribe((state) => {
     const userId = state.session?.userId;
     if (userId === lastUserId) return;
     lastUserId = userId;
-    lastQueue = null;
+    // Only a change made after this point is saved for the new user: the queue on screen until
+    // theirs is restored is not theirs.
+    lastQueue = p.snapshot.queue;
     if (positionTimer) clearTimeout(positionTimer);
     positionTimer = undefined;
   });
   p.subscribe((snapshot) => {
     const userId = sessionStore.get().session?.userId;
-    if (!userId) return;
+    if (!userId || handingOver) return;
     if (snapshot.queue !== lastQueue) {
       lastQueue = snapshot.queue;
       saveQueue(userId, snapshot.queue, snapshot.position);
       return;
     }
-    if (positionTimer) return;
+    // An empty queue has no place to keep (and must not reset the place of the queue to restore).
+    if (positionTimer || !snapshot.queue.items.length) return;
     positionTimer = setTimeout(() => {
       positionTimer = undefined;
       const now = sessionStore.get().session?.userId;

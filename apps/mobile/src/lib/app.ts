@@ -3,7 +3,8 @@
  * this user's library cache, refresh it, restore the saved queue. Signed out: stop the library, clear
  * the player and the per-user queries; a sign-out the user asked for also deletes that user's
  * library database and saved queue from this device (F86). An expired token keeps them for the same
- * person's next sign-in.
+ * person's next sign-in. A switch between family profiles (F73) goes from one signed-in user to
+ * the next; `profiles.ts` has already paused the player and kept the queue of the one before.
  */
 import type { QueryClient } from '@tanstack/react-query';
 import type { Session } from '@renaissance/core';
@@ -11,6 +12,7 @@ import type { Session } from '@renaissance/core';
 import { deleteLibrary, startLibrary, stopLibrary } from './library';
 import { watchNetwork } from './network';
 import { forgetQueue, getPlayer, restoreQueue } from './player';
+import { startProfiles } from './profiles';
 import { sessionStore, sessions } from './session';
 
 let started = false;
@@ -40,5 +42,6 @@ export function startApp(queryClient: QueryClient): void {
       lastSession = null;
     }
   });
-  void sessions.restore();
+  // The family profiles (F73) are read once the active one is restored from the Keychain.
+  void sessions.restore().then(() => startProfiles());
 }

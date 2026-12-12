@@ -9,11 +9,12 @@ import { AskBar } from '@/components/AskBar';
 import { NowPlayingBar } from '@/components/NowPlayingBar';
 import { TrackRow } from '@/components/TrackRow';
 import { getPlayer, resetPlayerForTests } from '@/lib/player';
+import * as profiles from '@/lib/profiles';
 import { sessions } from '@/lib/session';
 import { toastStore } from '@/lib/toast';
 import { album, server, setLibrary, signIn, signOutForTests, track } from '@/test/fixtures';
 import { renderWithApp } from '@/test/render';
-import { router } from '@/test/router';
+import { params, router } from '@/test/router';
 
 jest.mock('expo-router', () =>
   jest.requireActual<{ expoRouterMock: () => unknown }>('@/test/router').expoRouterMock(),
@@ -89,7 +90,7 @@ describe('Sign in', () => {
 
   it('signs in with the typed server, user and password and goes back', async () => {
     const spy = jest
-      .spyOn(sessions, 'signIn')
+      .spyOn(profiles, 'signInProfile')
       .mockResolvedValue({ server, userId: 'u', userName: 'asha', token: 't' });
     await renderWithApp(<SignIn />);
     await fill();
@@ -103,7 +104,7 @@ describe('Sign in', () => {
 
   it('says a wrong password in a sentence', async () => {
     jest
-      .spyOn(sessions, 'signIn')
+      .spyOn(profiles, 'signInProfile')
       .mockRejectedValue(new ServerError(401, '/Users/AuthenticateByName'));
     await renderWithApp(<SignIn />);
     await fill();
@@ -119,6 +120,30 @@ describe('Sign in', () => {
     expect(screen.getByText(/That is not a web address/)).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId('sign-in-address'), 'http://192.168.1.20:8096');
     expect(screen.getByText(/This address uses http, not https/)).toBeTruthy();
+  });
+
+  it('adds a family profile: the server filled in, and home once the person is signed in', async () => {
+    params.add = '1';
+    params.server = 'https://demo.test';
+    try {
+      const spy = jest
+        .spyOn(profiles, 'signInProfile')
+        .mockResolvedValue({ server, userId: 'k', userName: 'Kid', token: 't' });
+      await renderWithApp(<SignIn />);
+      expect(screen.getByText(/Sign in as another person on the same server/)).toBeTruthy();
+      expect(screen.getByTestId('sign-in-address').props.value).toBe('https://demo.test');
+      await fireEvent.changeText(screen.getByTestId('sign-in-user'), 'Kid');
+      await fireEvent.changeText(screen.getByTestId('sign-in-password'), 'pw');
+      await fireEvent.press(screen.getByTestId('sign-in-submit'));
+      await waitFor(() => expect(router.dismissAll).toHaveBeenCalled());
+      expect(spy).toHaveBeenCalled();
+      expect(toastStore.get()?.message).toBe(
+        "Now listening as Kid. The other profile's song is paused.",
+      );
+    } finally {
+      delete params.add;
+      delete params.server;
+    }
   });
 
   it('Quick Connect shows the code to type in Jellyfin', async () => {

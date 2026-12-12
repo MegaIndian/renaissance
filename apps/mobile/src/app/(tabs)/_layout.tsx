@@ -1,15 +1,19 @@
 import { Tabs, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { profileInitial } from '@renaissance/core/profiles';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { TabBar } from '@/components/TabBar';
 import { primaryNav } from '@/components/navigation';
+import { profilesStore } from '@/lib/profiles';
 import { useSession } from '@/lib/queries';
 import { useTheme } from '@/lib/theme';
+import { useStoreSlice } from '@/lib/useStore';
 
 /**
  * Simple mode's three tabs; the header carries the app name and the way to Settings (or Sign in).
+ * Holding that avatar opens "Who's listening?" to switch family profile (F73).
  * Album, artist, playlist, genre, favourites and settings are pushed over the tabs from the root
  * stack and carry the same Ask bar and player (`PageShell`).
  */
@@ -19,6 +23,9 @@ export default function TabsLayout() {
   const router = useRouter();
   const session = useSession();
   const signedIn = session.status === 'signedIn';
+  const name = session.session?.userName;
+  // With more than one profile on the phone the avatar shows whose it is; holding it switches.
+  const several = useStoreSlice(profilesStore, (s) => s.list.accounts.length > 1);
   return (
     <Tabs
       backBehavior="history"
@@ -35,8 +42,14 @@ export default function TabsLayout() {
             <Pressable
               testID="header-account"
               onPress={() => router.push(signedIn ? '/settings' : '/sign-in')}
+              onLongPress={() => router.push('/who')}
               accessibilityRole="link"
               accessibilityLabel={signedIn ? t('settings.title') : t('signIn.submit')}
+              accessibilityHint={several ? t('profiles.switchHint') : undefined}
+              accessibilityActions={[{ name: 'longpress', label: t('profiles.switchHint') }]}
+              onAccessibilityAction={(event) => {
+                if (event.nativeEvent.actionName === 'longpress') router.push('/who');
+              }}
               style={StyleSheet.flatten([
                 styles.avatar,
                 {
@@ -47,7 +60,13 @@ export default function TabsLayout() {
                 },
               ])}
             >
-              <Icon name={signedIn ? 'settings' : 'person'} />
+              {signedIn && several && name ? (
+                <Text style={{ color: colors.foreground, fontWeight: '600' }}>
+                  {profileInitial(name)}
+                </Text>
+              ) : (
+                <Icon name={signedIn ? 'settings' : 'person'} />
+              )}
             </Pressable>
           </View>
         ),

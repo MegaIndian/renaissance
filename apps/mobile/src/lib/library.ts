@@ -3,12 +3,27 @@
  * "Resumed" is the app coming back to the foreground or the network coming back. When SQLite cannot
  * open, core's `MemoryLibraryStore` holds the library for the run and it is synced in full next time.
  */
-import { MemoryLibraryStore, createLibraryController, libraryKey } from '@renaissance/core';
-import type { CacheItem, CacheKind, Session, UserDataChange } from '@renaissance/core';
+import {
+  LibraryIndex,
+  MemoryLibraryStore,
+  createLibraryController,
+  libraryKey,
+} from '@renaissance/core';
+import type {
+  CacheItem,
+  CacheKind,
+  LibraryState,
+  Session,
+  Store,
+  Track,
+  UserDataChange,
+} from '@renaissance/core';
+import { kidSafe } from '@renaissance/core/profiles';
 import * as Network from 'expo-network';
 import * as SQLite from 'expo-sqlite';
 import { AppState } from 'react-native';
 
+import { kidSafeStore } from './kid-safe';
 import { debug, swallow } from './log';
 import { SqliteLibraryStore } from './sqlite-store';
 import type { SqlDatabase } from './sqlite-store';
@@ -61,7 +76,42 @@ const controller = createLibraryController({
   log: debug,
 });
 
-export const libraryStore = controller.state;
+/**
+ * The library the screens read: the controller's, with songs an adult rating marks left out while
+ * the active profile is kid-safe (F73). The view is kept per controller state, so it is the same
+ * object until either changes (`useSyncExternalStore` needs that), and search reads the same songs.
+ */
+let viewOf: { state: LibraryState; hide: boolean; view: LibraryState } | null = null;
+
+function libraryView(): LibraryState {
+  const state = controller.state.get();
+  const hide = kidSafeStore.get();
+  if (viewOf?.state === state && viewOf.hide === hide) return viewOf.view;
+  const tracks = kidSafe(state.snapshot.tracks, hide) as Track[];
+  const view =
+    tracks === state.snapshot.tracks
+      ? state
+      : (() => {
+          const snapshot = { ...state.snapshot, tracks };
+          return { ...state, snapshot, index: new LibraryIndex(snapshot) };
+        })();
+  viewOf = { state, hide, view };
+  return view;
+}
+
+export const libraryStore: Store<LibraryState> = {
+  get: libraryView,
+  set: (next) =>
+    controller.state.set(typeof next === 'function' ? (s) => next(s) : (next as LibraryState)),
+  subscribe: (listener) => {
+    const a = controller.state.subscribe(() => listener(libraryView()));
+    const b = kidSafeStore.subscribe(() => listener(libraryView()));
+    return () => {
+      a();
+      b();
+    };
+  },
+};
 
 export function refreshLibrary(options: { full?: boolean } = {}): Promise<void> {
   return controller.refresh(options);

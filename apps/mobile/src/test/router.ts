@@ -4,6 +4,8 @@ export const router = {
   replace: jest.fn(),
   back: jest.fn(),
   canGoBack: jest.fn(() => true),
+  canDismiss: jest.fn(() => true),
+  dismissAll: jest.fn(),
 };
 
 export const params: Record<string, string> = {};
@@ -15,5 +17,8 @@ export function expoRouterMock() {
     useRouter: () => router,
     useLocalSearchParams: () => params,
     useNavigation: () => navigation,
+    useRootNavigationState: () => ({ key: 'root' }),
+    router,
+    Stack: { Screen: () => null },
   };
 }

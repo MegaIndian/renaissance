@@ -540,6 +540,30 @@ describe('SessionController', () => {
     expect(s.c.state.get()).toMatchObject({ status: 'signedOut', reason: 'expired' });
   });
 
+  it('switches to another saved session without revoking the one before', async () => {
+    const s = setup();
+    await s.c.signIn(server, { userName: 'demo', password: 'pw' });
+    const before = s.c.state.get().adapter as unknown as { signOut: ReturnType<typeof vi.fn> };
+    const kid: Session = { ...session, userId: 'u-kid', userName: 'Kid', token: 'kid-token' };
+    await s.c.switchTo(kid);
+    expect(s.c.state.get()).toMatchObject({ status: 'signedIn', session: kid, vault: 'keychain' });
+    expect(s.vault.save).toHaveBeenLastCalledWith(kid);
+    expect(before.signOut).not.toHaveBeenCalled();
+    expect(s.ended).toEqual([]);
+  });
+
+  it('a switch to a token revoked while unused lands signed out as expired', async () => {
+    const s = setup();
+    s.setMe(401);
+    const kid: Session = { ...session, userId: 'u-kid', userName: 'Kid', token: 'kid-token' };
+    await s.c.switchTo(kid);
+    expect(s.c.state.get()).toMatchObject({ status: 'signedOut', reason: 'expired' });
+    expect(s.ended).toEqual([[sessionKey(kid), 'expired']]);
+    s.setMe(503);
+    await s.c.switchTo(kid);
+    expect(s.c.state.get().status).toBe('signedIn');
+  });
+
   it('probe builds an adapter on the plain fetch', () => {
     const s = setup();
     s.c.probe(server);
