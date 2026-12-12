@@ -1,5 +1,5 @@
 import { act, screen } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 import NowPlaying from '@/app/now-playing';
 import { AirPlayButton } from '@/components/AirPlayButton';
@@ -59,8 +59,10 @@ describe('AirPlay on iOS', () => {
     await renderWithApp(<NowPlaying />);
     expect(screen.getByTestId('route-picker')).toBeTruthy();
     expect(screen.getByTestId('audio-route').props.children).toBe('Playing on iPhone');
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
     await act(async () => native.__move({ portType: 'AirPlay', portName: 'Living Room TV' }));
     expect(screen.getByTestId('audio-route').props.children).toBe('Playing on Living Room TV');
+    expect(announce).toHaveBeenCalledWith('Playing on Living Room TV');
     // The song carries on: the move is the session's, the player's state is untouched.
     expect(getPlayer().snapshot.queue.index).toBe(0);
   });

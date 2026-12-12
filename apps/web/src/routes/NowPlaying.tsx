@@ -1,3 +1,4 @@
+import { browserHasAirPlay } from '@renaissance/core/airplay';
 import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -28,7 +29,7 @@ const MoodPanel = lazy(() =>
  * Android never load it.
  */
 const AirPlayButton =
-  typeof window !== 'undefined' && 'WebKitPlaybackTargetAvailabilityEvent' in window
+  typeof window !== 'undefined' && browserHasAirPlay(window)
     ? lazy(() =>
         withStrings(() => import('../components/AirPlayButton'), ['nowPlaying'])().then((m) => ({
           default: m.AirPlayButton,

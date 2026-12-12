@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { AccessibilityInfo, ScrollView, Text, View } from 'react-native';
 
 import { AirPlayButton } from '@/components/AirPlayButton';
 import { Artwork } from '@/components/Artwork';
@@ -29,6 +30,13 @@ export default function NowPlaying() {
   const { status, error, method } = usePlayer();
   const snapshot = useSnapshot();
   const route = useAudioRoute();
+  // VoiceOver hears where the song went after a pick in the route sheet (a live region is Android's).
+  const spokenRoute = useRef(route?.name);
+  useEffect(() => {
+    if (!route || route.name === spokenRoute.current) return;
+    spokenRoute.current = route.name;
+    AccessibilityInfo.announceForAccessibility(t('airplay.playingOn', { name: route.name }));
+  }, [route, t]);
   if (!track) {
     return (
       <View style={{ flex: 1, padding: space[4], backgroundColor: colors.background }}>

@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setLanguage } from '../lib/i18n';
 import { renderWithI18n } from '../test/render';
-import { AirPlayButton, airPlaySupported } from './AirPlayButton';
+import { browserHasAirPlay } from '@renaissance/core/airplay';
+
+import { AirPlayButton } from './AirPlayButton';
 
 /** An `<audio>` with Safari's AirPlay picker and a settable wireless flag. */
 function safariAudio() {
@@ -34,8 +36,8 @@ describe('AirPlayButton (web)', () => {
   });
 
   it('knows Safari by its availability event', () => {
-    expect(airPlaySupported({})).toBe(false);
-    expect(airPlaySupported({ WebKitPlaybackTargetAvailabilityEvent: class {} })).toBe(true);
+    expect(browserHasAirPlay({})).toBe(false);
+    expect(browserHasAirPlay({ WebKitPlaybackTargetAvailabilityEvent: class {} })).toBe(true);
   });
 
   it('stays hidden outside Safari even when an event arrives', () => {
@@ -56,7 +58,11 @@ describe('AirPlayButton (web)', () => {
     fireEvent.click(button);
     expect(playing.webkitShowPlaybackTargetPicker).toHaveBeenCalledTimes(1);
     expect(spare.webkitShowPlaybackTargetPicker).not.toHaveBeenCalled();
+    // The idle spare saying `not-available` does not hide a target the other one reported.
+    availability(playing, 'available');
     availability(spare, 'not-available');
+    expect(screen.getByTestId('airplay-button')).toBeTruthy();
+    availability(playing, 'not-available');
     expect(screen.queryByTestId('airplay-button')).toBeNull();
   });
 
@@ -69,7 +75,6 @@ describe('AirPlayButton (web)', () => {
     act(() => {
       el.dispatchEvent(new Event('webkitcurrentplaybacktargetiswirelesschanged'));
     });
-    const button = screen.getByRole('button', { name: 'Playing on an AirPlay device' });
-    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Playing on an AirPlay device' })).toBeTruthy();
   });
 });

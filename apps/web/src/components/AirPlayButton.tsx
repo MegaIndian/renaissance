@@ -1,5 +1,6 @@
 import {
   WEB_AIRPLAY_HIDDEN,
+  browserHasAirPlay,
   onTargetAvailability,
   onWirelessChange,
   showWebAirPlay,
@@ -15,11 +16,6 @@ import { focusRing } from './focus';
 interface AirPlayElement extends HTMLMediaElement {
   webkitShowPlaybackTargetPicker?: () => void;
   webkitCurrentPlaybackTargetIsWireless?: boolean;
-}
-
-/** True in a browser with Safari's AirPlay picker (Safari on a Mac, iPad or iPhone). */
-export function airPlaySupported(win: object = window): boolean {
-  return 'WebKitPlaybackTargetAvailabilityEvent' in win;
 }
 
 const AVAILABILITY = 'webkitplaybacktargetavailabilitychanged';
@@ -42,13 +38,18 @@ export function AirPlayButton({
   const { t } = useTranslation();
   const [state, setState] = useState<WebAirPlayState>(() => ({
     ...WEB_AIRPLAY_HIDDEN,
-    supported: airPlaySupported(),
+    supported: browserHasAirPlay(window),
   }));
   useEffect(() => {
     const els = elements() as readonly AirPlayElement[];
+    // Safari reports per element; a target is there when any element says so (an idle spare can
+    // say `not-available` after the playing one said `available`).
+    const reports = new Map<EventTarget, boolean>();
     const onAvailability = (event: Event): void => {
       const availability = (event as Event & { availability?: string }).availability ?? '';
-      setState((s) => onTargetAvailability(s, availability));
+      if (event.currentTarget) reports.set(event.currentTarget, availability === 'available');
+      const any = [...reports.values()].some(Boolean);
+      setState((s) => onTargetAvailability(s, any ? 'available' : 'not-available'));
     };
     const onWireless = (): void => {
       setState((s) =>
@@ -76,7 +77,6 @@ export function AirPlayButton({
     <button
       type="button"
       data-testid="airplay-button"
-      aria-pressed={state.wireless}
       onClick={() =>
         (elements()[0] as AirPlayElement | undefined)?.webkitShowPlaybackTargetPicker?.()
       }

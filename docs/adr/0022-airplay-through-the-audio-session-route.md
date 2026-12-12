@@ -30,7 +30,8 @@ playing and one buffering the next song (F21).
    wraps `AVRoutePickerView` as a view and reports the session's current output (`currentRoute`)
    and its changes (`onRouteChange`), plus `deviceName` (`iPhone`, `iPad`, or `Mac` for the iPad
    app on a Mac). No npm package: the maintained route-picker packages trail Expo SDK 58, and the
-   module is about 80 lines. Core's `@renaissance/core/airplay` names the route (`routeName`), says
+   module is about 80 lines. Its `ios/` sources live in the module folder, as the equalizer's and
+   crossfade's do; the app's generated `ios/` folder stays untouched (prebuild makes it). Core's `@renaissance/core/airplay` names the route (`routeName`), says
    when it is away from the device (`isAwayRoute`) and when the phone shows the button
    (`showRoutePicker`: iOS with the module, never Android or the web build).
 3. **Safari keeps the song on the element that is on AirPlay.** `DomAudioPort.takeOver` refuses

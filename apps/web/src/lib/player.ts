@@ -157,8 +157,18 @@ export class DomAudioPort implements AudioPort {
     if (url && url === this.preloadedUrl) this.applyPreload(url);
   }
 
+  /** True while the playing element is on an AirPlay target (Safari, F50). */
+  private onAirPlay(): boolean {
+    return (
+      (this.el as { webkitCurrentPlaybackTargetIsWireless?: boolean })
+        .webkitCurrentPlaybackTargetIsWireless === true
+    );
+  }
+
   private applyPreload(url: string | null): void {
-    if (url) {
+    // On AirPlay the next song loads into the playing element (see `takeOver`): buffering it in
+    // the spare too would fetch every song twice.
+    if (url && !this.onAirPlay()) {
       if (this.spare.src !== url) {
         this.spare.preload = 'auto';
         this.spare.src = url;
@@ -175,13 +185,7 @@ export class DomAudioPort implements AudioPort {
     // caller loads the track afresh instead of inheriting the error. Nor while this element plays
     // on an AirPlay target (F50): Safari routes each element on its own, so the next song loads
     // into the element that is on the target instead of starting on the computer's speakers.
-    if (
-      this.preloadedUrl !== url ||
-      this.spare.src !== url ||
-      this.spare.error ||
-      (this.el as { webkitCurrentPlaybackTargetIsWireless?: boolean })
-        .webkitCurrentPlaybackTargetIsWireless
-    )
+    if (this.preloadedUrl !== url || this.spare.src !== url || this.spare.error || this.onAirPlay())
       return false;
     const old = this.el;
     this.detach(old);
@@ -484,8 +488,9 @@ export function unlockAudio(): void {
   domAudio?.unlock();
 }
 
-/** The page's media elements, the one playing first; none before the player exists. */
+/** The page's media elements, the one playing first (the player is made if it is not yet). */
 export function audioElements(): readonly HTMLAudioElement[] {
+  getPlayer();
   return domAudio?.elements() ?? [];
 }
 

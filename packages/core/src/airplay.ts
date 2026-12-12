@@ -55,6 +55,11 @@ export function showRoutePicker(os: string, hasPicker: boolean): boolean {
   return os === 'ios' && hasPicker;
 }
 
+/** True in a browser with Safari's AirPlay picker (Safari on a Mac, iPad or iPhone). */
+export function browserHasAirPlay(win: object): boolean {
+  return 'WebKitPlaybackTargetAvailabilityEvent' in win;
+}
+
 /**
  * The browser's AirPlay state: `supported` when the browser has the picker at all (Safari on a Mac,
  * iPad or iPhone), `available` once an element reported a target on the network, `wireless` while

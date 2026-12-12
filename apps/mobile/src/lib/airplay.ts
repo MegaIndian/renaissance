@@ -43,12 +43,17 @@ export function describeRoute(route: AudioRoute | null, device: string): RouteVi
   return { name: routeName(route, device), away: isAwayRoute(route) };
 }
 
+/** The device's name when the module cannot say. */
+function fallbackDevice(): string {
+  return Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone';
+}
+
 function read(native: RenaissanceAirPlayModule): RouteView {
   try {
     return describeRoute(native.currentRoute(), native.deviceName());
   } catch (error) {
     debug('audio route read failed', error);
-    return describeRoute(null, 'iPhone');
+    return describeRoute(null, fallbackDevice());
   }
 }
 
@@ -67,7 +72,7 @@ export function useAudioRoute(
       try {
         return native.deviceName();
       } catch {
-        return 'iPhone';
+        return fallbackDevice();
       }
     };
     const subscription = native.addListener('onRouteChange', (next) => {
