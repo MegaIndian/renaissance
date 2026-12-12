@@ -5,7 +5,7 @@
     "tokenEncrypted": "Encrypted in this browser with a key the page cannot export",
     "tokenPlain": "Stored in this browser without encryption (this page is not on https or localhost)",
     "tokenNone": "Not remembered in this browser (storage is blocked); you will sign in again after a reload",
-    "signOutClears": "Sign out removes this library, the saved queue and the token from this browser."
+    "signOutClears": "Sign out removes this library, the saved queue, the downloads and the token from this browser."
   },
   "library": {
     "rebuild": "Rebuild library"
@@ -57,6 +57,10 @@
     "errorLogFailed": "The request service could not be reached; showing this browser's own.",
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
-    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own."
+    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own.",
+    "downloads": "Downloads",
+    "downloadsHelp": "Albums, playlists and songs kept on this browser to play without the server.",
+    "openDownloads": "Open downloads",
+    "downloadsUnsupported": "Downloads need a newer browser"
   }
 }

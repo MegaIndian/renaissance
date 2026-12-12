@@ -38,5 +38,18 @@
   },
   "error": {
     "unreachable": "The server could not be reached. Try again when it is back."
+  },
+  "download": {
+    "download": "Download",
+    "downloading": "Downloading {{percent}}%",
+    "queued": "Waiting to download",
+    "paused": "Download paused",
+    "pause": "Pause download",
+    "resume": "Resume download",
+    "retry": "Retry download",
+    "done": "Downloaded",
+    "started": "Downloading {{name}}",
+    "failedToStart": "The download could not start",
+    "undoFailed": "The download could not be cancelled"
   }
 }

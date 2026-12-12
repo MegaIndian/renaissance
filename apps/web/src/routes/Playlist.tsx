@@ -8,12 +8,14 @@ import { playlistNameOf, titleOf } from '../lib/names';
 import { addToQueue, playNext, playNow } from '../lib/actions';
 import { movePlaylistEntry, removeFromPlaylist } from '../lib/playlist-actions';
 import { openDialog } from '../lib/dialogs';
+import { useMode } from '../lib/mode';
 import { usePlaylistTracks, useLibrary } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from '../components/Artwork';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { DownloadButton } from '../components/DownloadButton';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
 import { Menu } from '../components/Menu';
@@ -29,6 +31,7 @@ import { VirtualList } from '../components/VirtualList';
  * rows in the DOM (func AJ).
  */
 export function PlaylistPage() {
+  const mode = useMode();
   const { t } = useTranslation();
   const { id } = useParams();
   const navigate = useNavigate();
@@ -98,6 +101,15 @@ export function PlaylistPage() {
               {t('album.shuffle')}
             </Button>
             <FavoriteButton kind="playlist" item={playlist} />
+            {mode === 'advanced' ? (
+              <DownloadButton
+                kind="playlist"
+                id={playlist.id}
+                name={playlistNameOf(playlist, t)}
+                imageId={playlist.imageId}
+                tracks={tracks}
+              />
+            ) : null}
             <Menu
               label={t('actions.more')}
               items={[

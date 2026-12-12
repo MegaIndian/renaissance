@@ -86,6 +86,10 @@ describe('filters', () => {
     expect(filterTracks(tracks, { artistId: 'a2' }).map((t) => t.id)).toEqual(['c']);
     expect(filterTracks(tracks, { albumId: 'al1' }).map((t) => t.id)).toEqual(['c']);
     expect(filterTracks(tracks, {})).toHaveLength(4);
+    expect(filterTracks(tracks, { downloaded: new Set(['b', 'd']) }).map((t) => t.id)).toEqual([
+      'b',
+      'd',
+    ]);
   });
 
   it('filters albums the same way', () => {
@@ -96,6 +100,12 @@ describe('filters', () => {
     expect(filterAlbums(albums, { favorites: true }).map((a) => a.id)).toEqual(['1']);
     expect(filterAlbums(albums, { genre: 'Rock', year: 1999 }).map((a) => a.id)).toEqual(['1']);
     expect(filterAlbums(albums, { artistId: 'zz' }).map((a) => a.id)).toEqual(['2']);
+    const songs = [track('s1', { albumId: '2' }), track('s2', { albumId: '1' }), track('s3')];
+    expect(
+      filterAlbums(albums, { downloaded: { tracks: songs, ids: new Set(['s1', 's3']) } }).map(
+        (a) => a.id,
+      ),
+    ).toEqual(['2']);
   });
 });
 

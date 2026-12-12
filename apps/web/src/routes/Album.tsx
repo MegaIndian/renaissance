@@ -11,6 +11,7 @@ import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from '../components/Artwork';
 import { Button } from '../components/Button';
+import { DownloadButton } from '../components/DownloadButton';
 import { EmptyState } from '../components/EmptyState';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
@@ -97,6 +98,15 @@ export function AlbumPage() {
               {t('album.shuffle')}
             </Button>
             <FavoriteButton kind="album" item={album} />
+            <DownloadButton
+              kind="album"
+              id={album.id}
+              name={title}
+              subtitle={album.artistName}
+              imageId={album.imageId}
+              tracks={tracks}
+              big={mode === 'simple'}
+            />
             <Menu
               label={t('actions.more')}
               items={[
@@ -118,18 +128,6 @@ export function AlbumPage() {
                   icon: 'playlist',
                   onSelect: () => openDialog({ kind: 'addToPlaylist', tracks }),
                 },
-                ...(mode === 'advanced'
-                  ? [
-                      {
-                        key: 'download',
-                        label: t('album.download'),
-                        icon: 'arrowDown' as const,
-                        disabled: true,
-                        hint: t('album.downloadLater'),
-                        onSelect: () => undefined,
-                      },
-                    ]
-                  : []),
               ]}
             />
           </div>

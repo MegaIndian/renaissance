@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router';
 import { useTranslation } from 'react-i18next';
 
+import { downloadsSupported } from '../lib/downloaded';
 import { useMode } from '../lib/mode';
 import { useSession, useSnapshot } from '../lib/queries';
 import { Icon } from './Icon';
@@ -48,6 +49,12 @@ export function Sidebar() {
             <Icon name="heart" />
             {t('nav.favorites')}
           </NavLink>
+          {mode === 'advanced' && downloadsSupported() ? (
+            <NavLink to="/downloads" className={({ isActive }) => item(isActive)}>
+              <Icon name="download" />
+              {t('nav.downloads')}
+            </NavLink>
+          ) : null}
           {playlists.slice(0, 8).map((playlist) => (
             <NavLink
               key={playlist.id}

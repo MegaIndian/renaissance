@@ -2,9 +2,12 @@ import type { Track } from '@renaissance/core';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
+import { useMode } from '../lib/mode';
 import { titleOf } from '../lib/names';
 import { addToQueue, playNext, toggleFavorite } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
+import { startDownload } from '../lib/download-actions';
+import { downloadsSupported, useDownloaded } from '../lib/downloaded';
 import { Menu } from './Menu';
 import type { MenuItem } from './Menu';
 
@@ -23,6 +26,9 @@ export function TrackMenu({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const downloaded = useDownloaded(track.id);
+  // Simple mode downloads whole albums from their page only.
+  const mode = useMode();
   const items: MenuItem[] = [
     { key: 'next', label: t('queue.playNext'), icon: 'next', onSelect: () => playNext([track], t) },
     {
@@ -43,6 +49,27 @@ export function TrackMenu({
       icon: track.isFavorite ? 'heartFilled' : 'heart',
       onSelect: () => void toggleFavorite('track', track, t),
     },
+    ...(!downloaded && mode === 'advanced' && downloadsSupported()
+      ? [
+          {
+            key: 'download',
+            label: t('download.download'),
+            icon: 'download' as const,
+            onSelect: () =>
+              startDownload(
+                {
+                  kind: 'track',
+                  id: track.id,
+                  name: titleOf(track, t),
+                  subtitle: track.artistName,
+                  imageId: track.imageId,
+                },
+                [track],
+                t,
+              ),
+          },
+        ]
+      : []),
     ...(track.albumId && !hideAlbumLink
       ? [
           {

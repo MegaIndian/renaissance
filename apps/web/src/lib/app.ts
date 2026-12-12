@@ -3,15 +3,16 @@
  * library cache, refresh it, restore the saved queue, follow the chosen language. Signed out: stop
  * the library, clear the player and the per-user queries so nothing of one person shows for the
  * next; a sign-out the user asked for also deletes that user's library database and saved queue from
- * this browser (F86). An expired token keeps them for the same person's next sign-in. The hub (F61)
+ * this browser (F86), and the downloads with them (F34). An expired token keeps them for the same person's next sign-in. The hub (F61)
  * follows the same session. A sign-out in
  * another tab is followed here, with the same reason, so no tab keeps a dead token alive.
  */
 import type { QueryClient } from '@tanstack/react-query';
 import type { Session } from '@renaissance/core';
 
+import { hasDownloads } from './downloaded';
 import { startHub } from './hub';
-import { i18n, setLanguage } from './i18n';
+import { i18n, setLanguage, withStrings } from './i18n';
 import { deleteLibrary, startLibrary, stopLibrary } from './library';
 import { cancelResume, forgetQueue, getPlayer, restoreQueue } from './player';
 import { followOtherTabs, restoreSession, sessionStore } from './session';
@@ -45,6 +46,14 @@ export function startApp(queryClient: QueryClient): void {
       rememberServer(state.session.server.url);
       void startLibrary(state.adapter, state.session);
       restoreQueue(state.session.userId);
+      // The manager's chunk loads only when this browser holds downloads (F34); the Downloads
+      // screen comes with it, so the service worker holds it for a visit without a connection.
+      if (hasDownloads()) {
+        void import('./downloads').then((m) => m.startDownloads());
+        void withStrings(() => import('../routes/Downloads'), ['downloads'])().catch(
+          () => undefined,
+        );
+      }
     } else if (state.status === 'signedOut') {
       stopLibrary();
       cancelResume();
@@ -56,6 +65,10 @@ export function startApp(queryClient: QueryClient): void {
         rememberServer(null);
         void deleteLibrary(lastSession);
         forgetQueue(lastSession.userId);
+        if (hasDownloads()) {
+          const { server, userId } = lastSession;
+          void import('./downloads').then((m) => m.wipeDownloads(server.id, userId));
+        }
       }
       lastSession = null;
     }

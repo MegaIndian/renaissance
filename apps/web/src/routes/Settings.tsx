@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
+import { downloadsSupported } from '../lib/downloaded';
 import { setLanguage } from '../lib/i18n';
 import { refreshLibrary } from '../lib/library';
 import { useSettings } from '../lib/mode';
@@ -12,7 +13,8 @@ import { networkFor } from '../lib/network';
 import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
-import { Button } from '../components/Button';
+import { Button, LinkButton } from '../components/Button';
+import { Icon } from '../components/Icon';
 import { ErrorLog } from '../components/ErrorLog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
@@ -229,6 +231,26 @@ export function Settings() {
             </Button>
             <SyncStatus />
           </div>
+        </Section>
+      ) : null}
+
+      {session.status === 'signedIn' ? (
+        <Section title={t('settings.downloads')}>
+          {downloadsSupported() ? (
+            <>
+              <p className="text-caption text-muted-foreground">{t('settings.downloadsHelp')}</p>
+              <div>
+                <LinkButton tone="secondary" to="/downloads">
+                  <Icon name="download" className="size-4" />
+                  {t('settings.openDownloads')}
+                </LinkButton>
+              </div>
+            </>
+          ) : (
+            <p className="text-caption text-muted-foreground">
+              {t('settings.downloadsUnsupported')}
+            </p>
+          )}
         </Section>
       ) : null}
 

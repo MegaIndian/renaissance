@@ -11,6 +11,7 @@ import {
 } from '@renaissance/core';
 import type { AudioEvent, AudioPort, QueueState, RepeatMode, Track } from '@renaissance/core';
 
+import { localUrls } from './downloaded';
 import { i18n } from './i18n';
 import { libraryStore, noteSongStarting } from './library';
 import { debug } from './log';
@@ -487,6 +488,8 @@ export function getPlayer(): Player {
     session: () => sessionStore.get().session,
     network: () => networkFor(settingsStore.get()),
     settings: () => playbackSettingsFrom(settingsStore.get()),
+    // A downloaded song plays from its file, with or without the server (F34).
+    localUrl: (track) => localUrls.get(track.id) ?? null,
     onReportError: (error) =>
       reportError('report', 'Jellyfin did not take a play report', {}, error),
   });

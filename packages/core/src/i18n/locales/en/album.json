@@ -4,8 +4,6 @@
   },
   "album": {
     "disc": "Disc {{number}}",
-    "download": "Download",
-    "downloadLater": "Downloads arrive in phase 5",
     "notFound": "This album is not on the server any more",
     "label": "Label"
   }

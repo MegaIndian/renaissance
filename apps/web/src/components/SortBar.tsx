@@ -29,6 +29,8 @@ export function SortBar({
   allowedSorts = sortKeys,
   favoritesOnly,
   onFavoritesOnly,
+  downloadedOnly,
+  onDownloadedOnly,
   genres,
   genre,
   onGenre,
@@ -45,6 +47,9 @@ export function SortBar({
   allowedSorts?: readonly SortKey[];
   favoritesOnly?: boolean;
   onFavoritesOnly?: (value: boolean) => void;
+  /** Only what is downloaded (F34); offered where the browser can keep files. */
+  downloadedOnly?: boolean;
+  onDownloadedOnly?: (value: boolean) => void;
   genres?: string[];
   genre?: string | null;
   onGenre?: (genre: string | null) => void;
@@ -55,7 +60,7 @@ export function SortBar({
   onClear?: () => void;
 }) {
   const { t } = useTranslation();
-  const hasFilters = favoritesOnly || genre || year;
+  const hasFilters = favoritesOnly || downloadedOnly || genre || year;
   return (
     <div
       className="flex flex-wrap items-center gap-2"
@@ -102,6 +107,21 @@ export function SortBar({
         >
           <Icon name={favoritesOnly ? 'heartFilled' : 'heart'} className="size-3.5" />
           {t('library.filterFavorites')}
+        </button>
+      ) : null}
+      {onDownloadedOnly ? (
+        <button
+          type="button"
+          aria-pressed={downloadedOnly}
+          onClick={() => onDownloadedOnly(!downloadedOnly)}
+          className={`inline-flex min-h-6 items-center gap-1 rounded-sm border px-2 py-1 text-caption ${focusRing} ${
+            downloadedOnly
+              ? 'border-primary bg-muted text-foreground'
+              : 'border-border bg-secondary text-secondary-foreground'
+          }`}
+        >
+          <Icon name="download" className="size-3.5" />
+          {t('library.filterDownloaded')}
         </button>
       ) : null}
       {onGenre && genres && genres.length ? (
@@ -169,6 +189,7 @@ export function SortBar({
             if (onClear) onClear();
             else {
               onFavoritesOnly?.(false);
+              onDownloadedOnly?.(false);
               onGenre?.(null);
               onYear?.(null);
             }

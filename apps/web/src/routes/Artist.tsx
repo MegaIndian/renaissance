@@ -18,6 +18,7 @@ import { Artwork, colorIndex } from '../components/Artwork';
 import { Button } from '../components/Button';
 import { AlbumCard, ArtistCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
+import { DownloadButton } from '../components/DownloadButton';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
 import { Row, RowItem } from '../components/Row';
@@ -107,6 +108,15 @@ export function ArtistPage() {
               {t('artist.shuffleAll')}
             </Button>
             <FavoriteButton kind="artist" item={artist} />
+            {mode === 'advanced' ? (
+              <DownloadButton
+                kind="artist"
+                id={artist.id}
+                name={name}
+                imageId={artist.imageId}
+                tracks={tracks}
+              />
+            ) : null}
           </div>
         </div>
       </header>

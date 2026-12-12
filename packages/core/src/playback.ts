@@ -65,6 +65,33 @@ export interface PlayerDeps {
   /** Replace the default reporter (tests); `null` turns reporting off. */
   reporter?: PlaybackReporter | null;
   onReportError?: (error: unknown) => void;
+  /**
+   * The URL of this song's downloaded file on the device (F34), or `null` when it has none. A
+   * download is played from the device first, whether or not the server can be reached.
+   */
+  localUrl?: (track: Track) => string | null;
+}
+
+export interface PlaybackSource {
+  url: string;
+  method: PlayMethod;
+  quality: StreamQuality;
+  /** True when the song plays from its downloaded file rather than from the server. */
+  local: boolean;
+}
+
+/**
+ * Where a song plays from: its downloaded file when there is one (direct, original quality, no
+ * server needed), otherwise the stream the policy chose. `null` when neither is possible (signed out
+ * and not downloaded).
+ */
+export function chooseSource(
+  local: string | null | undefined,
+  stream: () => { url: string; method: PlayMethod; quality: StreamQuality } | null,
+): PlaybackSource | null {
+  if (local) return { url: local, method: 'direct', quality: 'original', local: true };
+  const remote = stream();
+  return remote ? { ...remote, local: false } : null;
 }
 
 export const initialPlayerSnapshot: PlayerSnapshot = {
@@ -131,24 +158,29 @@ export class Player {
     return decidePlayback(track, network, settings);
   }
 
-  private streamFor(
-    track: Track,
-    playSessionId?: string,
-  ): { url: string; method: PlayMethod; quality: StreamQuality } | null {
-    const session = this.deps.session();
-    if (!session) return null;
-    const decision = this.decide(track);
-    return {
-      url: this.deps.adapter.streamUrl(
-        session,
-        track,
-        decision.quality,
-        playSessionId,
-        decision.method === 'direct',
-      ),
-      method: decision.method,
-      quality: decision.quality,
-    };
+  private streamFor(track: Track, playSessionId?: string): PlaybackSource | null {
+    return chooseSource(this.deps.localUrl?.(track), () => {
+      const session = this.deps.session();
+      if (!session) return null;
+      const decision = this.decide(track);
+      return {
+        url: this.deps.adapter.streamUrl(
+          session,
+          track,
+          decision.quality,
+          playSessionId,
+          decision.method === 'direct',
+        ),
+        method: decision.method,
+        quality: decision.quality,
+      };
+    });
+  }
+
+  /** How this song will play: a downloaded file is direct, anything else follows the policy. */
+  private methodFor(track: Track): { method: PlayMethod; quality: StreamQuality } {
+    if (this.deps.localUrl?.(track)) return { method: 'direct', quality: 'original' };
+    return this.decide(track);
   }
 
   /**
@@ -174,7 +206,7 @@ export class Player {
       return;
     }
     const lastPosition = this.snapshot.position;
-    const method = this.decide(track).method;
+    const method = this.methodFor(track).method;
     const preloaded = this.preloaded;
     this.preloaded = null;
     const canTakeOver = position === 0 && preloaded?.key === key;
@@ -294,7 +326,7 @@ export class Player {
     this.preloaded = null;
     this.deps.audio.pause();
     this.deps.audio.preload(null);
-    const decision = this.decide(track);
+    const decision = this.methodFor(track);
     this.patch({
       queue,
       status: 'paused',
