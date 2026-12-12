@@ -28,6 +28,7 @@ import enDiscover from './locales/en/discover.json';
 import enRequests from './locales/en/requests.json';
 import enSignIn from './locales/en/signIn.json';
 import enHistory from './locales/en/history.json';
+import enDailyMixes from './locales/en/dailyMixes.json';
 import guShell from './locales/gu/shell.json';
 import guHome from './locales/gu/home.json';
 import guLibrary from './locales/gu/library.json';
@@ -45,6 +46,7 @@ import guDiscover from './locales/gu/discover.json';
 import guRequests from './locales/gu/requests.json';
 import guSignIn from './locales/gu/signIn.json';
 import guHistory from './locales/gu/history.json';
+import guDailyMixes from './locales/gu/dailyMixes.json';
 
 export const supportedLanguages = ['en', 'gu'] as const;
 export type Language = (typeof supportedLanguages)[number];
@@ -71,6 +73,7 @@ export const namespaces = [
   'requests',
   'signIn',
   'history',
+  'dailyMixes',
 ] as const;
 export type Namespace = (typeof namespaces)[number];
 
@@ -102,6 +105,7 @@ export const catalogs: Record<Language, Catalog> = {
     requests: enRequests,
     signIn: enSignIn,
     history: enHistory,
+    dailyMixes: enDailyMixes,
   },
   gu: {
     shell: guShell,
@@ -121,6 +125,7 @@ export const catalogs: Record<Language, Catalog> = {
     requests: guRequests,
     signIn: guSignIn,
     history: guHistory,
+    dailyMixes: guDailyMixes,
   },
 };
 

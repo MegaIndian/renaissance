@@ -1,0 +1,90 @@
+{
+  "dailyMixes": {
+    "title": "Your daily mixes",
+    "seeAll": "Open",
+    "empty": "No daily mixes yet",
+    "emptyBody": "Play a few songs or keep some favourites. Up to six mixes are built from them each day.",
+    "songsCount_one": "{{count, number}} song",
+    "songsCount_other": "{{count, number}} songs",
+    "freshCount_one": "{{count, number}} new to you",
+    "freshCount_other": "{{count, number}} new to you",
+    "newToYou": "New to you",
+    "today": "Made today, {{date}}. New mixes tomorrow.",
+    "basedOn": "Built from: {{facets}}",
+    "play": "Play",
+    "shuffle": "Shuffle",
+    "addToQueue": "Add to queue",
+    "playMix": "Play {{name}}",
+    "notFound": "This mix is not in today’s mixes",
+    "notFoundBody": "Mixes change every day. Today’s are on Home.",
+    "backHome": "Go to Home",
+    "facet": {
+      "language": "language",
+      "mood": "mood",
+      "energy": "energy",
+      "decade": "era",
+      "genre": "genre",
+      "artist": "artist"
+    },
+    "energy": {
+      "low": "mellow",
+      "mid": "easy",
+      "high": "high-energy"
+    },
+    "mood": {
+      "chill": "chill",
+      "happy": "happy",
+      "sad": "melancholy",
+      "energetic": "upbeat",
+      "romantic": "romantic",
+      "dark": "dark",
+      "nostalgic": "nostalgic"
+    },
+    "kind": {
+      "chill": "wind-down",
+      "happy": "feel-good",
+      "sad": "heartache",
+      "energetic": "workout",
+      "romantic": "love songs",
+      "dark": "after dark",
+      "nostalgic": "throwbacks"
+    },
+    "language": {
+      "hi": "Hindi",
+      "gu": "Gujarati",
+      "pa": "Punjabi",
+      "ta": "Tamil",
+      "te": "Telugu",
+      "mr": "Marathi",
+      "bn": "Bengali",
+      "ur": "Urdu",
+      "ml": "Malayalam",
+      "kn": "Kannada",
+      "es": "Spanish",
+      "pt": "Portuguese",
+      "fr": "French",
+      "de": "German",
+      "it": "Italian",
+      "ko": "Korean",
+      "ja": "Japanese",
+      "zh": "Chinese",
+      "ar": "Arabic",
+      "en": "English"
+    },
+    "name": {
+      "artist": "{{artist}} and similar",
+      "plain": "Daily mix",
+      "withFeel": "{{feel}} mix",
+      "withEra": "{{era}} mix",
+      "withKind": "{{kind}} mix",
+      "withFeelEra": "{{feel}} {{era}}",
+      "withFeelKind": "{{feel}} {{kind}}",
+      "withEraKind": "{{era}} {{kind}}",
+      "withFeelEraKind": "{{feel}} {{era}} {{kind}}"
+    },
+    "description": {
+      "artists": "{{artists}} and songs like them: mostly ones you know, with a few you have not played much.",
+      "plain": "Songs you play, with a few you have not played much that sound like them."
+    }
+  }
+}
