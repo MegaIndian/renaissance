@@ -1,12 +1,14 @@
 import { greetingKey, sortItems } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
-import { useMemo } from 'react';
+import { Suspense, lazy, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { playNow } from '../lib/actions';
-import { useStrings } from '../lib/i18n';
+import { useStrings, withStrings } from '../lib/i18n';
+import { hubStore } from '../lib/hub';
 import { useMode } from '../lib/mode';
 import { useLibrary, useRecentlyPlayed, useSession } from '../lib/queries';
+import { useStoreSlice } from '../lib/useStore';
 import { Button, LinkButton } from '../components/Button';
 import { AlbumCard, TrackCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
@@ -15,9 +17,20 @@ import { Row, RowItem } from '../components/Row';
 import { SyncStatus } from '../components/SyncStatus';
 
 /**
+ * "From ListenBrainz" (F49) in its own chunk with its strings. A chunk that cannot load (offline)
+ * leaves the row out instead of failing Home.
+ */
+const ListenBrainzRow = lazy(() =>
+  withStrings(() => import('../components/ListenBrainzRow'), ['listenbrainz'])().catch(() => ({
+    default: () => null,
+  })),
+);
+
+/**
  * Home (F7, F84). Simple mode, the default: greeting and three rows (My songs, Recently played, Made
  * for you), big type from the root scale. Advanced adds Recently added and Most played and names the
- * phase mixes arrive in. Signed out, one EmptyState carries the only primary action: Sign in.
+ * phase mixes arrive in. With the hub and ListenBrainz connected, "From ListenBrainz" (F49) sits
+ * above the mixes (advanced mode; simple mode from ten library matches). Signed out, one EmptyState carries the only primary action: Sign in.
  * Its strings are the `home` namespace.
  */
 export function Home({ now = new Date() }: { now?: Date }) {
@@ -28,6 +41,7 @@ export function Home({ now = new Date() }: { now?: Date }) {
   const mode = useMode();
   const { snapshot, ready } = useLibrary();
   const recent = useRecentlyPlayed(12);
+  const hubReady = useStoreSlice(hubStore, (h) => h.status === 'ready');
   const favorites = useMemo(
     () =>
       sortItems(
@@ -173,6 +187,11 @@ export function Home({ now = new Date() }: { now?: Date }) {
             {trackRow(mostPlayed)}
           </Row>
         </>
+      ) : null}
+      {hubReady ? (
+        <Suspense fallback={null}>
+          <ListenBrainzRow />
+        </Suspense>
       ) : null}
       <section className="flex flex-col gap-2" aria-label={t('home.mixes')}>
         <h2 className="text-heading font-semibold">{t('home.mixes')}</h2>

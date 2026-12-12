@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./i18n": "./src/i18n/index.ts",
     "./scrobble": "./src/scrobbling.ts",
+    "./listenbrainz-mix": "./src/listenbrainz-mix.ts",
     "./locales/*": "./src/i18n/locales/*.json"
   },
   "scripts": {

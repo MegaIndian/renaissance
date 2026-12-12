@@ -92,6 +92,16 @@ export const routes: RouteObject[] = [
         ),
       },
       {
+        path: 'listenbrainz',
+        lazy: lazyRoute(
+          withStrings(
+            () => import('./routes/ListenBrainz'),
+            ['listenbrainz', 'search', 'library', 'tracks'],
+          ),
+          (m) => m.ListenBrainz,
+        ),
+      },
+      {
         path: 'requests',
         lazy: lazyRoute(
           withStrings(() => import('./routes/Requests'), ['requests']),

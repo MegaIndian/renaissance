@@ -10,11 +10,15 @@
  *   LASTFM_API_URL=http://127.0.0.1:8799/lastfm/2.0/ LASTFM_AUTH_URL=http://127.0.0.1:8799/lastfm/auth/
  *   LISTENBRAINZ_API_URL=http://127.0.0.1:8799/listenbrainz
  * and paste `standin-lb-token` as the ListenBrainz token. `GET /_standin/received` lists what came in.
+ * The ListenBrainz side also answers the reads of the "From ListenBrainz" mix (F49,
+ * `listenbrainz-reads-standin.ts`).
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
+
+import { listenBrainzRead } from './listenbrainz-reads-standin.js';
 
 export const STANDIN_API_KEY = 'standin-key';
 export const STANDIN_API_SECRET = 'standin-secret';
@@ -32,6 +36,8 @@ export interface Received {
 export interface Standin {
   url: string;
   received: Received[];
+  /** ListenBrainz read paths answered (F49 mix), in order. */
+  reads: string[];
   /** The next `n` scrobbling calls of a service fail this way. */
   fail(service: 'lastfm' | 'listenbrainz', n: number, how: 'down' | 'revoked' | 'busy'): void;
   /** Every Last.fm session key stops working (the person revoked the app). */
@@ -65,6 +71,7 @@ export async function startStandin(port = 0): Promise<Standin> {
   const tokens = new Set<string>();
   const sessions = new Set<string>();
   const received: Received[] = [];
+  const reads: string[] = [];
   const failures: Record<
     'lastfm' | 'listenbrainz',
     { n: number; how: 'down' | 'revoked' | 'busy' }
@@ -123,6 +130,7 @@ export async function startStandin(port = 0): Promise<Standin> {
     req: IncomingMessage,
     res: ServerResponse,
     path: string,
+    query: URLSearchParams,
   ): Promise<void> {
     const token = (req.headers.authorization ?? '').replace(/^Token\s+/i, '');
     if (path === '/1/validate-token') {
@@ -164,6 +172,19 @@ export async function startStandin(port = 0): Promise<Standin> {
         });
       return json(res, 200, { status: 'ok' });
     }
+    if (req.method === 'GET') {
+      // The mix's reads (F49): the person's token, as the hub sends it; a wrong one is refused.
+      const read = listenBrainzRead(path, query);
+      if (read) {
+        const failure = takeFailure('listenbrainz');
+        if (failure === 'down') return json(res, 503, { code: 503, error: 'down' });
+        if (failure === 'busy') return json(res, 429, { code: 429, error: 'slow down' });
+        if (failure === 'revoked' || token !== STANDIN_LB_TOKEN)
+          return json(res, 401, { code: 401, error: 'Invalid authorization token.' });
+        reads.push(path);
+        return json(res, read.status, read.body);
+      }
+    }
     return json(res, 404, { code: 404, error: 'not found' });
   }
 
@@ -183,7 +204,12 @@ export async function startStandin(port = 0): Promise<Standin> {
       }
       if (url.pathname.startsWith('/lastfm/2.0')) return lastfmApi(req, res);
       if (url.pathname.startsWith('/listenbrainz'))
-        return listenBrainzApi(req, res, url.pathname.slice('/listenbrainz'.length));
+        return listenBrainzApi(
+          req,
+          res,
+          url.pathname.slice('/listenbrainz'.length),
+          url.searchParams,
+        );
       if (url.pathname === '/_standin/received') return json(res, 200, received);
       return json(res, 404, { error: 'not found' });
     })().catch((error: unknown) => json(res, 500, { error: String(error) }));
@@ -194,6 +220,7 @@ export async function startStandin(port = 0): Promise<Standin> {
   return {
     url: `http://127.0.0.1:${actual}`,
     received,
+    reads,
     fail(service, n, how) {
       failures[service] = { n, how };
     },

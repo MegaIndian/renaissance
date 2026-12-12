@@ -37,6 +37,7 @@ export const queryKeys = {
   similarArtists: (artistId: string) => ['similarArtists', userKey(), artistId] as const,
   playlistTracks: (playlistId: string) => ['playlistTracks', userKey(), playlistId] as const,
   recentlyPlayed: () => ['recentlyPlayed', userKey()] as const,
+  listenBrainzMix: () => ['listenBrainzMix', userKey()] as const,
 };
 
 function library() {
