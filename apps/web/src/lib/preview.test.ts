@@ -4,6 +4,7 @@ import { DomAudioPort, getPlayer, resetPlayerForTests } from './player';
 import { localErrorsStore } from './errors';
 import {
   playSample,
+  preloadPreview,
   previewUrl,
   setPreviewHub,
   setPreviewVolume,
@@ -110,5 +111,45 @@ describe('expired Deezer sample links (they last 15 minutes; Discover is kept fo
     const [logged] = localErrorsStore.get();
     expect(logged).toMatchObject({ kind: 'sample', message: 'a sample would not play' });
     expect(JSON.stringify(logged?.detail)).not.toContain('hmac');
+  });
+});
+
+describe('the next sample loading ahead (the Discover deck)', () => {
+  afterEach(() => {
+    stopPreview();
+    vi.restoreAllMocks();
+  });
+
+  it('plays the element that was loading, and a new one for any other song', async () => {
+    const played: HTMLMediaElement[] = [];
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      played.push(this);
+      return Promise.resolve();
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const made: HTMLAudioElement[] = [];
+    const RealAudio = window.Audio;
+    vi.spyOn(window, 'Audio').mockImplementation(function (src?: string) {
+      const audio = new RealAudio(src);
+      made.push(audio);
+      return audio;
+    } as unknown as () => HTMLAudioElement);
+    const song = {
+      id: 'dz:track:1',
+      title: 'Next',
+      artist: 'A',
+      preview: 'https://cdn.test/n.mp3',
+    };
+    preloadPreview(song);
+    expect(made).toHaveLength(1);
+    expect(made[0]!.preload).toBe('auto');
+    await playSample(song, [song]);
+    expect(made).toHaveLength(1);
+    expect(played[0]).toBe(made[0]);
+    // Used once: the same song again, or another, gets its own element.
+    await playSample({ ...song, id: 'dz:track:2', preview: 'https://cdn.test/o.mp3' });
+    expect(made).toHaveLength(2);
   });
 });

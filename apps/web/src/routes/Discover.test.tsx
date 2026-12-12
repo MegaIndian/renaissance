@@ -1,6 +1,6 @@
 import { songKey } from '@renaissance/core';
 import type { Discover as DiscoverData, HubClient } from '@renaissance/core';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +10,7 @@ import { sampleStore, stopPreview } from '../lib/preview';
 import { setLanguage } from '../lib/i18n';
 import { request, useFakeHub } from '../test/hub';
 import { updateSettings } from '../lib/settings';
+import { toastStore } from '../lib/toast';
 import { track } from '../test/fakes';
 import { renderWithI18n } from '../test/render';
 import { Discover } from './Discover';
@@ -268,11 +269,41 @@ describe('Discover swipe deck (F88)', () => {
     expect(await screen.findByText("That's every sample for now.")).toBeInTheDocument();
     expect(sampleStore.get().song).toBeNull();
 
-    // Opened again: the added and the skipped songs are not dealt again.
+    // The added, skipped and hidden songs are not dealt again, so there is no deck to open.
     await user.click(screen.getByRole('button', { name: 'Back to the list' }));
     expect(screen.getByText('Ransom')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Swipe through' }));
-    expect(await screen.findByText("That's every sample for now.")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Swipe through' })).toBeNull();
+  });
+
+  it('a skip can be undone, the keys work after a tap, and another vibe closes the deck', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    setLanguage('en');
+    const hub = useFakeHub();
+    Object.assign(hub.client, { discover: vi.fn().mockResolvedValue(deckAnswer) });
+    renderWithI18n(<Discover />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Swipe through' }));
+    // The first sample starts in the tap itself.
+    expect(sampleStore.get().song?.title).toBe('RAPSTAR');
+    const deck = await screen.findByRole('region', { name: /one at a time/ });
+
+    await user.click(within(deck).getByRole('button', { name: 'Skip RAPSTAR' }));
+    expect(sampleStore.get().song?.title).toBe('Ransom');
+    expect(toastStore.get()?.message).toBe('Skipped RAPSTAR');
+    expect(await within(deck).findByRole('article', { name: 'Ransom' })).toBeInTheDocument();
+    act(() => toastStore.get()?.undo?.());
+    expect(await within(deck).findByRole('article', { name: 'RAPSTAR' })).toBeInTheDocument();
+    expect(localStorage.getItem('renaissance.discoverDeckSkips:u1')).toBe('[]');
+
+    // After a tap on a button, → still adds.
+    await user.click(within(deck).getByRole('button', { name: 'Pause the sample' }));
+    await user.keyboard('{ArrowRight}');
+    expect(hub.created).toEqual([expect.objectContaining({ title: 'RAPSTAR' })]);
+
+    await user.click(screen.getByRole('button', { name: 'Rap' }));
+    expect(screen.queryByRole('region', { name: /one at a time/ })).toBeNull();
   });
 
   it('follows a drag: past the line adds, short of it springs back', async () => {

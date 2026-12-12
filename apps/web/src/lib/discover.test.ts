@@ -11,7 +11,7 @@ import {
   resetDiscover,
   setDiscoverVibe,
 } from './discover';
-import { recordListen, resetHistoryForTests, startHistory } from './history';
+import { getListeningLog, recordListen, resetHistoryForTests, startHistory } from './history';
 import { setHubForTests } from './hub';
 import { libraryStore } from './library';
 import { listen, session, track } from '../test/fakes';
@@ -144,6 +144,21 @@ describe('Discover seeds from the listening log (F47)', () => {
       { title: 'Halo', artist: 'Beyoncé' },
     ]);
     expect(have).toContain(songKey('Calling My Phone', 'Lil Tjay'));
+    vi.restoreAllMocks();
+  });
+
+  it('asks with the library alone when the log does not answer in time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await startHistory(session);
+    const log = getListeningLog()!;
+    vi.spyOn(log, 'events').mockReturnValue(new Promise(() => undefined));
+    const discover = vi.fn().mockResolvedValue(whole);
+    setHubForTests({ discover } as unknown as HubClient);
+    const loading = loadDiscover();
+    await vi.advanceTimersByTimeAsync(1500);
+    await loading;
+    expect(discover).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 

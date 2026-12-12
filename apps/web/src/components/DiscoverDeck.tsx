@@ -1,14 +1,13 @@
-import { deckSongs } from '@renaissance/core/discover-deck';
-import type { CatalogueSong, DiscoverPick } from '@renaissance/core';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { addable, forgetDeckSkip, recordDeckSkip } from '../lib/deck';
+import type { DeckCard } from '../lib/deck';
 import { hideDiscoverSong } from '../lib/discover';
-import { readDeckSkips, recordDeckSkip } from '../lib/deck';
 import { addRow, addsStore, requestsStore, rowStatus } from '../lib/hub';
-import type { RowStatus } from '../lib/hub';
 import { useMode } from '../lib/mode';
-import { playSample, previewUrl, sampleStore, stopPreview, toggleSample } from '../lib/preview';
+import { playSample, preloadPreview, sampleStore, stopPreview, toggleSample } from '../lib/preview';
+import { toast } from '../lib/toast';
 import { useStoreValue } from '../lib/useStore';
 import { Button } from './Button';
 import { EmptyState } from './EmptyState';
@@ -16,28 +15,10 @@ import { Icon } from './Icon';
 import { PlaceholderArt } from './PlaceholderArt';
 import { focusRing } from './focus';
 
-/** One card: a song with a sample, what to say under it, and the pick it came from (for Not for me). */
-export interface DeckCard {
-  song: CatalogueSong;
-  note?: string | undefined;
-  pick?: DiscoverPick | undefined;
-}
-
 /** How far a card must travel, in px, before letting go adds or skips it. */
 const COMMIT_PX = 96;
 /** The fly-out, ms; none with reduced motion. */
 const LEAVE_MS = 180;
-
-/**
- * Whether Add would add: not yet asked for, a failed ask, or a song Discover fetched by itself
- * (adding keeps it, and the hub's clean-up then leaves it).
- */
-function addable(status: RowStatus): boolean {
-  if (status.kind === 'none' || status.kind === 'failed') return true;
-  return (
-    (status.kind === 'ready' || status.kind === 'onItsWay') && status.request?.origin === 'discover'
-  );
-}
 
 function reducedMotion(): boolean {
   try {
@@ -47,28 +28,26 @@ function reducedMotion(): boolean {
   }
 }
 
+/** Plays a card's sample alone: a list of one does not run on to the next card. */
+function playCard(card: DeckCard): void {
+  void playSample(card.song, [card.song]);
+}
+
 /**
  * Discover's swipe deck (F88): one card at a time with its 30-second sample playing. Right (drag,
  * the Add button or →) adds the song through the same add as a row; left (drag, Skip or ←) skips
- * it, which keeps it off the deck for a month and, twice for one artist, sends that artist to the
- * back. Not for me hides it for good, as in the list. The next card's sample and art load while
- * this one plays. The cards are fixed when the deck opens, so an add does not shift them.
+ * it, which keeps it off the deck for a month (with an Undo) and, twice for one artist, sends that
+ * artist to the back. Not for me hides it for good, as in the list. The next card's sample and art
+ * load while this one plays, and each sample starts inside the tap or key that brings its card up
+ * (iPhone Safari refuses sound started later). `cards` is dealt by the page (`dealDeck`), which
+ * starts the first card's sample in the Swipe through tap; it is fixed while the deck is open.
  */
-export function DiscoverDeck({ cards, onClose }: { cards: DeckCard[]; onClose: () => void }) {
+export function DiscoverDeck({ cards: deck, onClose }: { cards: DeckCard[]; onClose: () => void }) {
   const { t } = useTranslation();
   const mode = useMode();
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
   const sample = useStoreValue(sampleStore);
-  // Songs already added or asked for are left out; one Discover fetched by itself stays in.
-  const [deck] = useState(() =>
-    deckSongs(
-      cards
-        .filter((c) => addable(rowStatus({ kind: 'song', item: c.song }, adds, requests)))
-        .map((c) => ({ ...c, id: c.song.id, artist: c.song.artist, preview: c.song.preview })),
-      readDeckSkips(),
-    ),
-  );
   const [at, setAt] = useState(0);
   const [dx, setDx] = useState(0);
   const [leaving, setLeaving] = useState<'left' | 'right' | null>(null);
@@ -83,40 +62,30 @@ export function DiscoverDeck({ cards, onClose }: { cards: DeckCard[]; onClose: (
     region.current?.focus();
   }, []);
 
-  // The card on top plays its sample, alone (a list of one does not run on to the next); past the
-  // last card the deck falls quiet.
-  useEffect(() => {
-    if (card) void playSample(card.song, [card.song]);
-    else if (deck.some((c) => c.id === sampleStore.get().song?.id)) stopPreview();
-  }, [card, deck]);
-
-  // Up next: its sample and art start loading now, so the swipe is instant.
+  // Up next: its sample (handed to the player when its card comes up) and its art load now.
   useEffect(() => {
     if (!next) return;
-    const src = previewUrl(next.song);
-    let audio: HTMLAudioElement | null = null;
-    if (src) {
-      audio = new Audio();
-      audio.preload = 'auto';
-      audio.src = src;
-    }
+    preloadPreview(next.song);
     if (next.song.art) new Image().src = next.song.art;
-    return () => {
-      audio?.removeAttribute('src');
-    };
   }, [next]);
 
   // Leaving the deck stops a deck sample (not one started elsewhere since).
   useEffect(() => {
-    const ids = new Set(deck.map((c) => c.id));
+    const ids = new Set(deck.map((c) => c.song.id));
     return () => {
       const playing = sampleStore.get().song;
       if (playing && ids.has(playing.id)) stopPreview();
     };
   }, [deck]);
 
+  /** The next card comes up, its sample starting now, inside the gesture; the old one flies out. */
   function advance(direction: 'left' | 'right'): void {
     setDx(0);
+    setStart(null);
+    // Focus back on the deck, so the arrows and Space work after a tap on a button.
+    region.current?.focus();
+    if (next) playCard(next);
+    else stopPreview();
     if (reduce) {
       setAt((i) => i + 1);
       return;
@@ -131,14 +100,22 @@ export function DiscoverDeck({ cards, onClose }: { cards: DeckCard[]; onClose: (
   function add(): void {
     if (!card || leaving) return;
     const row = { kind: 'song', item: card.song } as const;
-    const status = rowStatus(row, adds, requests);
-    if (addable(status)) void addRow(row, t, { quiet: true });
+    if (addable(rowStatus(row, adds, requests))) void addRow(row, t, { quiet: true });
     advance('right');
   }
 
   function skip(): void {
     if (!card || leaving) return;
-    recordDeckSkip(card.song);
+    const skipped = card;
+    const index = at;
+    recordDeckSkip(skipped.song);
+    toast(t('discover.deck.skipped', { name: skipped.song.title }), {
+      undo: () => {
+        forgetDeckSkip(skipped.song.id);
+        setAt(index);
+        playCard(skipped);
+      },
+    });
     advance('left');
   }
 
@@ -149,10 +126,12 @@ export function DiscoverDeck({ cards, onClose }: { cards: DeckCard[]; onClose: (
   }
 
   function onKeyDown(event: React.KeyboardEvent): void {
-    if (event.target !== event.currentTarget) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('input, textarea, [contenteditable="true"]')) return;
     if (event.key === 'ArrowRight') add();
     else if (event.key === 'ArrowLeft') skip();
-    else if (event.key === ' ') toggleSample();
+    // Space on a focused button presses it; on the deck itself it pauses.
+    else if (event.key === ' ' && target === event.currentTarget) toggleSample();
     else return;
     event.preventDefault();
   }
@@ -202,14 +181,14 @@ export function DiscoverDeck({ cards, onClose }: { cards: DeckCard[]; onClose: (
           />
         ) : null}
         <article
-          key={card.id}
+          key={card.song.id}
           aria-label={card.song.title}
           className={`relative flex touch-pan-y select-none flex-col gap-3 rounded-md border border-border bg-card p-3 ${
             start === null && !reduce ? 'transition-transform duration-150' : ''
           }`}
           style={{ transform, opacity: leaving ? 0 : 1 }}
           onPointerDown={(e) => {
-            if ((e.target as HTMLElement).closest('button')) return;
+            if (leaving || (e.target as HTMLElement).closest('button')) return;
             setStart(e.clientX);
             e.currentTarget.setPointerCapture?.(e.pointerId);
           }}
@@ -276,11 +255,7 @@ export function DiscoverDeck({ cards, onClose }: { cards: DeckCard[]; onClose: (
         <Button
           tone="ghost"
           aria-label={playingThis ? t('discover.deck.pause') : t('discover.deck.play')}
-          onClick={() =>
-            sample.song?.id === card.song.id
-              ? toggleSample()
-              : void playSample(card.song, [card.song])
-          }
+          onClick={() => (sample.song?.id === card.song.id ? toggleSample() : playCard(card))}
         >
           <Icon name={playingThis ? 'pause' : 'play'} className="size-5" />
         </Button>

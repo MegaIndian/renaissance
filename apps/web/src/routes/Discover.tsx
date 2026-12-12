@@ -20,13 +20,21 @@ import {
 } from '../lib/discover';
 import { moodStore } from '../lib/mood';
 import { playNow } from '../lib/actions';
-import { findLibraryTrack, hubStore, requestForRow, requestTrack, requestsStore } from '../lib/hub';
+import {
+  addsStore,
+  findLibraryTrack,
+  hubStore,
+  requestForRow,
+  requestTrack,
+  requestsStore,
+} from '../lib/hub';
 import { libraryStore } from '../lib/library';
 import { unlockAudio } from '../lib/player';
 import { playSample } from '../lib/preview';
 import { withStrings } from '../lib/i18n';
 import { useStoreValue } from '../lib/useStore';
-import type { DeckCard } from '../components/DiscoverDeck';
+import { dealDeck } from '../lib/deck';
+import type { DeckCard } from '../lib/deck';
 
 /** The swipe deck loads when it is first opened, not with the tab. */
 const DiscoverDeck = lazy(() =>
@@ -52,7 +60,10 @@ export function Discover() {
   const libraryLoaded =
     library.ready && library.sync.status !== 'loading' && library.sync.status !== 'syncing';
   const mood = useStoreValue(moodStore);
-  const [deckOpen, setDeckOpen] = useState(false);
+  const adds = useStoreValue(addsStore);
+  // The deck's cards, dealt when it opens and kept for the vibe it opened on: another vibe closes it.
+  const [deck, setDeck] = useState<{ vibe: string; cards: DeckCard[] } | null>(null);
+  const deckOpen = deck !== null && deck.vibe === (vibe ?? '');
   const moodPicksState = useStoreValue(moodDiscoverStore);
   useEffect(() => {
     if (hub.client && discoverStore.get().status === 'idle') void loadDiscover();
@@ -109,14 +120,20 @@ export function Discover() {
     pick.because.length
       ? t('discover.like', { names: listOf(pick.because.slice(0, 2), i18n.language) })
       : undefined;
-  // The deck: every song on the page with a sample, in page order (core keeps the ones with one).
+  // The deck: every song on the page, in page order (`dealDeck` keeps those with a sample).
   const cards: DeckCard[] = [
     ...moodPicks.map((p) => ({ song: p.song, note: because(p), pick: p })),
     ...picks.map((p) => ({ song: p.song, note: because(p), pick: p })),
     ...releases.map((r) => ({ song: r.song, note: releaseNote(r, t, i18n.language) })),
     ...chart.map((song) => ({ song, note: t('discover.chart') })),
   ];
-  const canSwipe = cards.some((c) => c.song.preview);
+  const dealt = dealDeck(cards, adds, requests);
+  function openDeck(): void {
+    // The first sample starts inside the tap: iPhone Safari refuses sound started after a load.
+    const first = dealt[0];
+    if (first) void playSample(first.song, [first.song]);
+    setDeck({ vibe: vibe ?? '', cards: dealt });
+  }
   function playDiscover(): void {
     unlockAudio();
     if (ready.length) playNow(ready);
@@ -170,8 +187,8 @@ export function Discover() {
             <Icon name="play" className="size-4" />
             <span>{ready.length ? t('discover.playAll') : t('discover.playSamples')}</span>
           </Button>
-          {canSwipe ? (
-            <Button tone="secondary" onClick={() => setDeckOpen(true)}>
+          {dealt.length ? (
+            <Button tone="secondary" onClick={openDeck}>
               {t('discover.deck.open')}
             </Button>
           ) : null}
@@ -195,7 +212,7 @@ export function Discover() {
         </div>
       ) : null}
       {status === 'failed' && !data ? <EmptyState title={t('discover.failed')} /> : null}
-      {deckOpen ? (
+      {deck && deckOpen ? (
         <Suspense
           fallback={
             <div
@@ -205,7 +222,7 @@ export function Discover() {
             />
           }
         >
-          <DiscoverDeck key={vibe ?? ''} cards={cards} onClose={() => setDeckOpen(false)} />
+          <DiscoverDeck cards={deck.cards} onClose={() => setDeck(null)} />
         </Suspense>
       ) : null}
       {!deckOpen && moodPicks.length ? (

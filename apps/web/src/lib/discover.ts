@@ -125,17 +125,28 @@ export function discoverSeeds(
   return { songs, have: [...have].slice(0, 20_000) };
 }
 
+/** How long Discover waits on the listening log before asking with the library's seeds alone. */
+const LOG_READ_MS = 1500;
+
 /**
  * The listening log's seed scores for the signed-in user, or none when the log is off, not open
- * yet or unreadable: Discover then seeds from the library alone.
+ * yet, unreadable or slower than `LOG_READ_MS`: Discover then seeds from the library alone.
  */
 async function listeningScores(): Promise<LogSeedScores | undefined> {
   const log = getListeningLog();
   if (!log) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // A read that hangs (another tab upgrading the database) must not hold Discover up.
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), LOG_READ_MS);
+  });
   try {
-    return listeningSeedScores(await log.events(lastDays(LOG_SEED_DAYS)));
+    const events = await Promise.race([log.events(lastDays(LOG_SEED_DAYS)), late]);
+    return events ? listeningSeedScores(events) : undefined;
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

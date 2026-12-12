@@ -65,7 +65,8 @@
       "count": "{{at}} of {{count}}",
       "keys": "← skip · → add · Space pause",
       "done": "That's every sample for now.",
-      "back": "Back to the list"
+      "back": "Back to the list",
+      "skipped": "Skipped {{name}}"
     }
   }
 }

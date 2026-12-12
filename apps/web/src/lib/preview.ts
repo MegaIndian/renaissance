@@ -81,6 +81,30 @@ function playable(list: readonly CatalogueSong[]): CatalogueSong[] {
   return list.filter((s) => !!s.preview);
 }
 
+/** One sample loading ahead (the Discover deck's next card), handed to `startPreview` for its link. */
+let preloaded: { src: string; audio: HTMLAudioElement } | null = null;
+
+/** Starts loading a song's sample, so playing it next starts at once; replaces any earlier one. */
+export function preloadPreview(song: CatalogueSong): void {
+  const src = previewUrl(song);
+  if (!src || preloaded?.src === src) return;
+  preloaded?.audio.removeAttribute('src');
+  const audio = new Audio();
+  audio.preload = 'auto';
+  audio.src = src;
+  preloaded = { src, audio };
+}
+
+/** The preloaded element for `src`, if that is the one loading; otherwise a new one. */
+function audioFor(src: string): HTMLAudioElement {
+  if (preloaded?.src === src) {
+    const { audio } = preloaded;
+    preloaded = null;
+    return audio;
+  }
+  return new Audio(src);
+}
+
 /** Plays `src` as the sample, stopping any other; `onStop` runs once when it stops or ends. */
 export function startPreview(
   src: string,
@@ -89,7 +113,7 @@ export function startPreview(
 ): Promise<boolean> {
   current?.stop();
   for (const fn of startListeners) fn();
-  const audio = new Audio(src);
+  const audio = audioFor(src);
   audio.volume = volume;
   let stopped = false;
   const stop = (): void => {
