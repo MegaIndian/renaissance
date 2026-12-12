@@ -18,6 +18,7 @@
  * Storage and fetch are ports, so the whole thing is tested in Node with fakes; the web app gives it
  * the Origin Private File System and `fetch`.
  */
+import { diffTrackIds, releasedIds, uniqueIds, unchanged } from './keep-synced';
 import type { Track } from './models';
 import type { StreamQuality } from './server-adapter';
 import type { Store } from './store';
@@ -160,6 +161,8 @@ export interface DownloadGroupView {
   /** Bytes on the device for this group, partial files being written included. */
   bytes: number;
   failure: DownloadFailure | null;
+  /** Songs that failed and wait for a retry. */
+  failed: number;
 }
 
 export interface DownloadsSnapshot {
@@ -490,6 +493,74 @@ export class DownloadManager {
     }
     this.emit();
     this.pump();
+  }
+
+  /**
+   * Brings a group in line with the songs its source lists now (F37, a kept playlist after a library
+   * sync): songs added are queued, songs gone leave the device unless another group holds them (a
+   * finished one in `keep`, web: the one playing, stays until `prune` lets it go), and the group
+   * takes the new order, and the name and artwork in `details` (a rename on the server). Resolves
+   * with how many songs were added and removed; `null` when there is no such group.
+   */
+  async sync(
+    key: string,
+    tracks: readonly Track[],
+    keep: ReadonlySet<string> = new Set(),
+    details: Partial<Pick<DownloadGroup, 'name' | 'imageId'>> = {},
+  ): Promise<{ added: number; removed: number } | null> {
+    this.inUse = keep;
+    const group = this.groups.get(key);
+    if (!group) return null;
+    const ids = uniqueIds(tracks.map((track) => track.id));
+    const first = diffTrackIds(group.trackIds, ids);
+    const renamed =
+      (details.name !== undefined && details.name !== group.name) ||
+      ('imageId' in details && details.imageId !== group.imageId);
+    if (unchanged(first) && !renamed) return { added: 0, removed: 0 };
+    const byId = new Map(tracks.map((track) => [track.id, track]));
+    const created: string[] = [];
+    for (const id of ids) {
+      const recordKey = downloadKey(group.account, id);
+      const record = this.records.get(recordKey);
+      const track = byId.get(id);
+      if (!track) continue;
+      if (!record) {
+        created.push(recordKey);
+        await this.write({
+          key: recordKey,
+          trackId: id,
+          account: group.account,
+          track,
+          state: 'queued',
+          attempts: 0,
+        });
+      } else if (record.state === 'failed' && first.added.includes(id)) {
+        await this.write({ ...record, state: 'queued', attempts: 0, failure: undefined });
+      }
+    }
+    // The group may have changed while the rows were written (another tab's add, a remove): the
+    // diff that is applied is against the group as it is now.
+    const now = this.groups.get(key);
+    if (!now) {
+      const owned = this.ownedKeys();
+      for (const recordKey of created) if (!owned.has(recordKey)) await this.drop(recordKey);
+      return null;
+    }
+    const diff = diffTrackIds(now.trackIds, ids);
+    const released = releasedIds(this.groups.values(), group.account, diff.removed, key);
+    await this.putGroup({ ...now, ...details, trackIds: diff.next });
+    for (const id of released) {
+      const recordKey = downloadKey(group.account, id);
+      if (keep.has(recordKey) && this.records.get(recordKey)?.state === 'done') {
+        this.kept.add(recordKey);
+      } else {
+        await this.drop(recordKey);
+      }
+    }
+    if (diff.added.length) this.halted = null;
+    this.emit();
+    this.pump();
+    return { added: diff.added.length, removed: diff.removed.length };
   }
 
   /**
@@ -914,6 +985,7 @@ export class DownloadManager {
     let running = 0;
     let queued = 0;
     let failure: DownloadFailure | null = null;
+    let failed = 0;
     for (const id of group.trackIds) {
       const key = downloadKey(group.account, id);
       const record = this.records.get(key);
@@ -926,6 +998,7 @@ export class DownloadManager {
         bytes += run.received;
         if (run.total > 0) part += Math.min(1, run.received / run.total);
       } else if (record?.state === 'failed') {
+        failed += 1;
         failure ??= record.failure ?? 'network';
       } else {
         queued += 1;
@@ -950,6 +1023,7 @@ export class DownloadManager {
       progress: total ? (done + part) / total : 0,
       bytes,
       failure,
+      failed,
     };
   }
 }

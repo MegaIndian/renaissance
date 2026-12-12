@@ -22,9 +22,9 @@ import { usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from '../components/Artwork';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
-import { DownloadButton } from '../components/DownloadButton';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
+import { KeepDownloaded } from '../components/KeepDownloaded';
 import { Menu } from '../components/Menu';
 import { DraggableRow } from '../components/QueueList';
 import { useTrackRowHeight } from '../components/TrackList';
@@ -35,7 +35,7 @@ import { VirtualList } from '../components/VirtualList';
  * Playlist page (F13): rename, delete, add, remove, drag to reorder (Move up and Move down in each
  * row's menu for the keyboard), every change synced with Jellyfin and shown in a toast. The rows
  * render through the same virtual list as the songs list, so a 3,000-song playlist is a few dozen
- * rows in the DOM (func AJ).
+ * rows in the DOM (func AJ). Keep downloaded (F37) keeps it on the device, following the server.
  */
 export function PlaylistPage() {
   const mode = useMode();
@@ -162,15 +162,6 @@ export function PlaylistPage() {
               {t('album.shuffle')}
             </Button>
             <FavoriteButton kind="playlist" item={playlist} />
-            {mode === 'advanced' ? (
-              <DownloadButton
-                kind="playlist"
-                id={playlist.id}
-                name={playlistNameOf(playlist, t)}
-                imageId={playlist.imageId}
-                tracks={tracks}
-              />
-            ) : null}
             <Menu
               label={t('actions.more')}
               items={[
@@ -212,6 +203,14 @@ export function PlaylistPage() {
               ]}
             />
           </div>
+          {mode === 'advanced' ? (
+            <KeepDownloaded
+              id={playlist.id}
+              name={playlistNameOf(playlist, t)}
+              imageId={playlist.imageId}
+              tracks={tracks}
+            />
+          ) : null}
         </div>
       </header>
       {entries.isLoading && !offline ? null : tracks.length === 0 ? (
