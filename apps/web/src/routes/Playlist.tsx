@@ -185,14 +185,14 @@ export function PlaylistPage() {
                   key: 'next',
                   label: t('queue.playNext'),
                   icon: 'next',
-                  disabled: !tracks.length,
+                  disabled: !playable,
                   onSelect: () => playNext(tracks, t),
                 },
                 {
                   key: 'queue',
                   label: t('queue.addToQueue'),
                   icon: 'queue',
-                  disabled: !tracks.length,
+                  disabled: !playable,
                   onSelect: () => addToQueue(tracks, t),
                 },
                 {

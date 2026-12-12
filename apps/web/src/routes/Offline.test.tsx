@@ -191,7 +191,7 @@ describe('offline mode, turned on by the person', () => {
     expect(player.snapshot.queue.items.map((t) => t.id)).toEqual(['t2']);
   });
 
-  it("the album's own menu has Add to playlist off, saying why", async () => {
+  it("the album's own menu has Add to playlist off, saying why, and the queue items with nothing here", async () => {
     signInFake();
     act(() => {
       offlineHint.set('Not available offline');
@@ -203,6 +203,9 @@ describe('offline mode, turned on by the person', () => {
     expect(screen.getByRole('menuitem', { name: /Add to playlist/ })).toHaveTextContent(
       'Not available offline',
     );
+    // Nothing of this album is downloaded: nothing could go in the queue either.
+    for (const name of [/Play next/, /Add to queue/])
+      expect(screen.getByRole('menuitem', { name })).toBeDisabled();
   });
 
   it('Refresh library and Rebuild library are off, and the line gives the last refresh itself', async () => {
@@ -244,6 +247,19 @@ describe('offline mode, turned on by the person', () => {
       });
       expect(
         await screen.findByRole('heading', { level: 1, name: /Good (morning|afternoon|evening)/ }),
+      ).toBeInTheDocument();
+      // Back online, the Gujarati strings are fetched and shown.
+      catalogSource.load = load;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => Promise.resolve(new Response(null))),
+      );
+      await act(async () => {
+        setOfflineMode(false);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(
+        await screen.findByRole('heading', { level: 1, name: /શુભ (સવાર|બપોર|સાંજ)/ }),
       ).toBeInTheDocument();
     } finally {
       catalogSource.load = load;

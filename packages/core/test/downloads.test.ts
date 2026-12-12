@@ -1009,7 +1009,8 @@ describe('offline playback (Q19)', () => {
     player.playTracks(four(), 0);
     expect(audio.loads).toEqual(['blob:local-t2']);
     expect(current(player.snapshot.queue)?.id).toBe('t2');
-    expect(audio.preloads.at(-1)).toBeNull();
+    // The next song on the device is buffered, never the one between that would need the server.
+    expect(audio.preloads.at(-1)).toBe('blob:local-t4');
     player.next();
     expect(audio.loads.at(-1)).toBe('blob:local-t4');
     player.previous();
@@ -1043,6 +1044,8 @@ describe('offline playback (Q19)', () => {
     expect(player.snapshot.status).toBe('ended');
     // With a downloaded song further on, both go straight to it.
     player.playTracks([track('t2'), track('t3'), track('t4')], 0);
+    // What the end of t2 starts is buffered ahead, for a gapless hand-over.
+    expect(audio.preloads.at(-1)).toBe('blob:local-t4');
     player.next();
     expect(current(player.snapshot.queue)?.id).toBe('t4');
     expect(audio.loads.every((url) => url.startsWith('blob:'))).toBe(true);

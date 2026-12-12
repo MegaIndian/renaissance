@@ -294,13 +294,16 @@ export class Player {
 
   /** Buffer what `next()` will land on so the hand-over at the end of this track is gapless (F21). */
   private preloadNext(queue: QueueState): void {
-    const nextTrack = Q.peekNext(queue);
-    if (!nextTrack || queue.repeat === 'one') {
+    const moved = Q.next(queue);
+    // What the end of this song starts: offline (Q19), the next song kept on the device.
+    const advanced =
+      moved === queue || queue.repeat === 'one' ? null : this.playableFrom(moved, (q) => Q.next(q));
+    const nextTrack = advanced && Q.current(advanced);
+    if (!advanced || !nextTrack) {
       this.preloaded = null;
       this.deps.audio.preload(null);
       return;
     }
-    const advanced = Q.next(queue);
     const key = advanced.keys[advanced.index];
     if (key === undefined) return;
     if (this.preloaded?.key === key) return;

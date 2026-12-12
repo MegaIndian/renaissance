@@ -3,6 +3,7 @@ import type { Language, Namespace, Strings } from '@renaissance/core/i18n';
 import { use } from 'react';
 
 import { swallow } from './log';
+import { isOffline, offlineStore } from './offline';
 import { toast } from './toast';
 
 const STORAGE_KEY = 'renaissance.language';
@@ -112,38 +113,67 @@ export function withStrings<M>(
 /** How long a screen waits for its strings before it shows without them. */
 export const STRINGS_WAIT_MS = 4000;
 
-/** Resolves when the work does, or after `STRINGS_WAIT_MS`, never rejecting. */
+/** Resolves or rejects with the work, or resolves after `STRINGS_WAIT_MS`. */
 function capped(work: Promise<unknown>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     work,
     new Promise((resolve) => (timer = setTimeout(resolve, STRINGS_WAIT_MS))),
   ])
-    .catch(() => undefined)
-    .then(() => clearTimeout(timer));
+    .finally(() => clearTimeout(timer))
+    .then(() => undefined);
 }
 
+/** No connection, or offline mode: catalogs not on the device cannot come. */
+function away(): boolean {
+  return isOffline() || (typeof navigator !== 'undefined' && navigator.onLine === false);
+}
+
+/** Set when a screen showed without some of its strings, so they are fetched once back online. */
+let fellBack = false;
+
 /**
- * A screen's strings, but a catalog that is not on the device and cannot be fetched (offline, Q19)
- * never holds the screen: after a short wait it shows in English, or with the keys when English is
- * not here either. Never rejects.
+ * A screen's strings. Online this waits for them as before, and a catalog that fails fails the
+ * screen (the error page offers a reload). Offline (Q19) a catalog that is not on the device never
+ * holds the screen: after a short wait it shows in English, or with the keys when English is not
+ * here either.
  */
 export async function settleStrings(list: readonly Namespace[]): Promise<void> {
-  await capped(loadStrings(list));
-  if (!hasStrings(list) && current() !== 'en') {
-    await capped(Promise.all(list.map((ns) => ensureCatalog('en', ns))));
+  try {
+    await (away() ? capped(loadStrings(list)) : loadStrings(list));
+  } catch (error) {
+    if (!away()) throw error;
+  }
+  if (hasStrings(list)) return;
+  fellBack = true;
+  if (current() !== 'en') {
+    await capped(Promise.all(list.map((ns) => ensureCatalog('en', ns)))).catch(() => undefined);
   }
 }
 
 const suspended = new Map<string, Promise<void>>();
-/** Strings a screen stopped waiting for: it shows without them from then on. */
+/** Strings a screen stopped waiting for: it shows without them until back online. */
 const settled = new Set<string>();
+
+// Back online after a screen showed without its strings: fetch every namespace in use, then show
+// them (a language change re-renders every screen, as for a switch).
+offlineStore.subscribe(() => {
+  if (!fellBack || away()) return;
+  fellBack = false;
+  settled.clear();
+  loadStrings([...wanted]).then(
+    () => void i18n.changeLanguage(i18n.language),
+    () => {
+      fellBack = true;
+    },
+  );
+});
 
 /**
  * For a screen that is in the shell's code but keeps its strings in its own namespace (Home): the
  * component suspends until they are in. The Suspense around the screen shows nothing visible, and
- * the frame and the player around it do not wait. Strings that do not come (offline, not on the
- * device) stop the wait as `settleStrings` does, and the screen shows without them.
+ * the frame and the player around it do not wait. Offline, strings that do not come stop the wait
+ * as `settleStrings` does, and the screen shows without them.
  */
 export function useStrings(list: readonly Namespace[]): void {
   const language = current();
@@ -152,10 +182,16 @@ export function useStrings(list: readonly Namespace[]): void {
   if (settled.has(id)) return;
   let pending = suspended.get(id);
   if (!pending) {
-    pending = settleStrings(list).then(() => {
-      suspended.delete(id);
-      if (!hasStrings(list, language)) settled.add(id);
-    });
+    pending = settleStrings(list).then(
+      () => {
+        suspended.delete(id);
+        if (!hasStrings(list, language)) settled.add(id);
+      },
+      (error: unknown) => {
+        suspended.delete(id);
+        throw error;
+      },
+    );
     suspended.set(id, pending);
   }
   use(pending);

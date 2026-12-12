@@ -14,6 +14,7 @@ import {
   STRINGS_WAIT_MS,
   withStrings,
 } from './i18n';
+import { offlineStore } from './offline';
 import { applyDocumentAttributes, effectiveMode } from './settings';
 import { toastStore } from './toast';
 
@@ -104,6 +105,7 @@ describe('strings per screen', () => {
 
 describe('strings that do not come', () => {
   afterEach(async () => {
+    offlineStore.set({ manual: false, unreachable: false });
     vi.useRealTimers();
     catalogSource.load = realLoad;
     i18n.addResourceBundle('en', 'requests', catalogs.en.requests, true, true);
@@ -111,7 +113,14 @@ describe('strings that do not come', () => {
     await setLanguage('en');
   });
 
-  it('a catalog that never answers holds a screen only for a short wait, then it shows with the keys', async () => {
+  it('online, a catalog that fails fails the screen, as before', async () => {
+    i18n.removeResourceBundle('en', 'requests');
+    catalogSource.load = () => Promise.reject(new Error('en/requests: HTTP 404'));
+    await expect(settleStrings(['requests'])).rejects.toThrow('HTTP 404');
+  });
+
+  it('offline, a catalog that never answers holds a screen only for a short wait, then it shows with the keys', async () => {
+    offlineStore.set({ manual: true, unreachable: false });
     i18n.removeResourceBundle('en', 'requests');
     catalogSource.load = () => new Promise(() => undefined);
     vi.useFakeTimers();
@@ -126,8 +135,9 @@ describe('strings that do not come', () => {
     expect(i18n.t('requests.retry')).toBe('requests.retry');
   });
 
-  it('Gujarati that cannot be fetched falls back to English', async () => {
+  it('offline, Gujarati that cannot be fetched falls back to English', async () => {
     await setLanguage('gu');
+    offlineStore.set({ manual: true, unreachable: false });
     i18n.removeResourceBundle('gu', 'requests');
     catalogSource.load = (language, namespace) =>
       language === 'gu'
