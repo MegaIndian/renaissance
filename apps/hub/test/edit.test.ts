@@ -585,4 +585,27 @@ describe('editService', () => {
     expect(await edit.covers('album-1')).toEqual([]);
     stores.close();
   });
+
+  it('keeps no cover list when a source failed, so the next look asks again', async () => {
+    const { jellyfin } = failing();
+    const stores = createStores(':memory:');
+    let busy = true;
+    const edit = editService({
+      jellyfin,
+      cache: stores.cache,
+      musicBrainz: {
+        searchReleaseGroups: async () => {
+          if (busy) throw new Error('503');
+          return [{ id: 'rg-9', title: 'Lemonade' }];
+        },
+      },
+      deezer: { searchAlbums: async () => [] },
+    });
+    expect(await edit.covers('album-1')).toEqual([]);
+    busy = false;
+    expect((await edit.covers('album-1')).map((c) => c.url)).toEqual([
+      'https://coverartarchive.org/release-group/rg-9/front-500',
+    ]);
+    stores.close();
+  });
 });

@@ -252,10 +252,10 @@ export function editService(deps: {
               : `releasegroup:${quote(title)}`,
             5,
           )
-          .catch(() => []),
+          .catch(() => null),
         deps.deezer.searchAlbums(`${artist} ${title}`.trim(), 5).catch(() => undefined),
       ]);
-      for (const group of groups) {
+      for (const group of groups ?? []) {
         const year = Number(group['first-release-date']?.slice(0, 4));
         out.push({
           source: 'musicbrainz',
@@ -280,7 +280,7 @@ export function editService(deps: {
         });
       }
       // Only a full answer is kept: a source that failed is asked again next time.
-      if (albums) deps.cache.set(key, out, COVERS_TTL_MS);
+      if (groups && albums) deps.cache.set(key, out, COVERS_TTL_MS);
       return out;
     },
 
