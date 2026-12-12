@@ -3,9 +3,10 @@
 The hub is the one server-side process (`apps/hub`, Fastify). It holds every key, runs the fetch
 pipeline and the household database, and talks to Jellyfin, Lidarr, slskd, Navidrome, MusicBrainz
 and Deezer so the apps never do (ADR 0006, 0007 and 0009). This page covers what F61 ships: the
-catalogue typeahead, requests, the event stream and the fetch pipeline behind them. The intent
-engine (`POST /ask`, F76), per-profile collections (F86), the whole-house view (F87) and household
-rules (F80) arrive in their own changes; the seams they plug into are listed at the end.
+catalogue typeahead, requests, the event stream and the fetch pipeline behind them, and the intent
+engine behind the Ask bar's answer (`POST /ask`, F76, ADR 0010). Per-profile collections (F86), the
+whole-house view (F87) and the rest of household rules (F80) arrive in their own changes; the seams
+they plug into are listed at the end.
 
 Every body is JSON. Validation is Zod; a failed parse answers `400` with
 `{ "error": "invalid_request", "issues": [...] }` (Zod's issue list). The shapes below are the Zod
@@ -408,6 +409,41 @@ curl -s -X DELETE http://localhost:8787/requests/<id> -H "Authorization: Bearer 
 curl -s -X POST http://localhost:8787/requests/<id>/retry -H "Authorization: Bearer $TOKEN"
 ```
 
+## Ask (F75, F76)
+
+`POST /ask` with `{ "text": "...", "language"?: "en" | "gu" }` answers the Ask bar (shapes in
+`packages/core/src/ask.ts`, the app's client is `createAskClient` from `@renaissance/core/ask`). With
+`?stream=1` (or `Accept: text/event-stream`) the hub's library hits come first as `event: instant`
+and the answer follows as `event: answer` (`event: error` if the engine itself failed). Its own rate
+limit is per person: `RENAISSANCE_ASK_RATE_LIMIT` asks a minute (default 20), keyed by a hash of the
+caller's token, on top of the per-address one.
+
+The answer: `model` (`claude-opus-5-5`, `recorded`, or `off`), `language`, `instant` (library hits by
+the caller's token), `catalogue` (the rows the answer was grounded on), `actions[]`, `why` (one line
+in the asker's language), `reason` when no model ran or it gave nothing (`no_key`, `budget`,
+`daily_limit`, `deterministic`, `refusal`, `error`, `not_recorded`), `rejected[]` (tool calls the hub
+refused: `unknown_tool`, `invalid_input`, `ungrounded_id`, `ungrounded_name`, `too_many`,
+`too_many_rules`, `failed`), `usage` and `tools`. An action is `{ tool, input, summary, doneSummary?,
+ranBy: "hub" | "app", result?, undoable, undo? }`: `request` and `set_rule` run on the hub and carry
+`undo: { method: "DELETE", path: "/requests/<id>" | "/rules/<n>" }`; `play`, `queue` and
+`make_playlist` are done by the app when the card is tapped; `search_library`, `lookup_catalogue`
+and `explain` carry their `result`.
+
+```sh
+curl -s http://localhost:8787/ask -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"text":"no live versions please"}'
+```
+
+With no `ANTHROPIC_API_KEY` every answer is `model: "off"`, `reason: "no_key"` and says the
+assistant is off; the hits and the catalogue rows still come. `RENAISSANCE_ASK_RECORDED=<dir>`
+replays recorded model turns instead of calling the model, key or not: `apps/hub/fixtures/ask` holds
+one per tool plus a refusal, malformed input, an invented id, a tool outside the set and an outage
+(format in `apps/hub/fixtures/ask/README.md`).
+
+`GET /budget` (`?scope=house` for admins) reports the month: `model`, `month`, `capUsd`, `spentUsd`,
+`remainingUsd`, `dailyCalls`, `off` and per-day `calls`, tokens and cost. `GET /rules` lists the
+caller's rules; `DELETE /rules/:id` removes one of the caller's own (`404` for anyone else's).
+
 ## `GET /events` (Server-Sent Events)
 
 Request status changes and "Ready" for the caller only. Events are
@@ -521,8 +557,12 @@ the TrueNAS layout). Nothing is read from a file except `.env` through Node's ow
 | `RENAISSANCE_LIDARR_FAILED_IMPORTS_DIR` | `<downloads>/failed_imports` | Where soularr parks refused files, as Lidarr sees it; the album poll lists this folder, once per tick |
 | `RENAISSANCE_CONTACT`                   | repo URL                     | MusicBrainz `User-Agent` contact                                                                      |
 | `JELLYFIN_URL`, `JELLYFIN_API_KEY`      |                              | Token checks (`/Users/Me`), library lookups, `Library/Refresh`                                        |
-| `ANTHROPIC_API_KEY`                     |                              | Optional; only the tie pick uses it in F61                                                            |
-| `ANTHROPIC_INTENT_MODEL`                | `claude-opus-5-5`            | The model the tie pick (and later the intent engine) calls                                            |
+| `ANTHROPIC_API_KEY`                     |                              | Optional; the intent engine and the tie pick. Without it the Ask answer says the assistant is off     |
+| `ANTHROPIC_INTENT_MODEL`                | `claude-opus-5-5`            | The model the intent engine and the tie pick call                                                     |
+| `RENAISSANCE_ASK_RECORDED`              |                              | A folder of recorded answers (`apps/hub/fixtures/ask`) replayed instead of the model                  |
+| `RENAISSANCE_ASK_BUDGET_USD_MONTH`      | `10`                         | The household's model spend a month in US dollars; 0 turns the model off                              |
+| `RENAISSANCE_ASK_DAILY_CALLS`           | `200`                        | Model calls one person may make a day (UTC); 0 no limit                                               |
+| `RENAISSANCE_ASK_RATE_LIMIT`            | `20`                         | Asks a minute per person; 0 off                                                                       |
 | `ANTHROPIC_ENRICHMENT_MODEL`            | `claude-haiku-5-5`           | Phase 4 enrichment batches                                                                            |
 | `LIDARR_URL`, `LIDARR_API_KEY`          |                              | Artists, albums, `ManualImport`, `RefreshArtist`                                                      |
 | `LIDARR_ROOT_FOLDER`                    | Lidarr's first               | Root folder for new artists                                                                           |
