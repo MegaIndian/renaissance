@@ -78,14 +78,14 @@ describe('the watch bridge', () => {
     player.playTracks(songs, 0);
     const pause = jest.spyOn(player, 'pause');
     const play = jest.spyOn(player, 'play');
-    watch.press({ v: 1, command: 'pause' });
-    watch.press({ v: 1, command: 'play' });
+    watch.press({ v: 1, id: 10, command: 'pause' });
+    watch.press({ v: 1, id: 20, command: 'play' });
     expect(pause).toHaveBeenCalled();
     expect(play).toHaveBeenCalled();
-    watch.press({ v: 1, command: 'next' });
+    watch.press({ v: 1, id: 30, command: 'next' });
     expect(player.snapshot.queue.index).toBe(1);
     expect(watch.last().trackId).toBe('2');
-    watch.press({ v: 1, command: 'volume', value: 0.35 });
+    watch.press({ v: 1, id: 40, command: 'volume', value: 0.35 });
     expect(player.snapshot.volume).toBeCloseTo(0.35);
     expect(watch.last().volume).toBeCloseTo(0.35);
   });
@@ -99,10 +99,27 @@ describe('the watch bridge', () => {
     getPlayer().playTracks(songs, 0);
     expect(watch.last().liked).toBe(false);
     await act(async () => {
-      watch.press({ v: 1, command: 'like', trackId: '1', value: true });
+      watch.press({ v: 1, id: 50, command: 'like', trackId: '1', value: true });
       await Promise.resolve();
     });
     expect(set).toHaveBeenCalledWith(expect.anything(), '1', true);
+    expect(watch.last().liked).toBe(true);
+  });
+
+  it('says the heart the watch asked for while the server has not answered', async () => {
+    let answer: () => void = () => undefined;
+    const set = jest.fn(() => new Promise<void>((resolve) => (answer = resolve)));
+    signIn({ favorites: { set } } as never);
+    setLibrary(songs);
+    const watch = fakeWatch();
+    stop = startWatchBridge(watch.module);
+    getPlayer().playTracks(songs, 0);
+    watch.press({ v: 1, id: 5, command: 'like', trackId: '1', value: true });
+    expect(watch.last()).toMatchObject({ ack: 5, liked: true });
+    await act(async () => {
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(watch.last().liked).toBe(true);
   });
 
@@ -114,7 +131,7 @@ describe('the watch bridge', () => {
     stop = startWatchBridge(watch.module);
     getPlayer().playTracks(songs, 0);
     await act(async () => {
-      watch.press({ v: 1, command: 'like', trackId: '1', value: true });
+      watch.press({ v: 1, id: 60, command: 'like', trackId: '1', value: true });
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(watch.last().liked).toBe(false);
@@ -128,16 +145,28 @@ describe('the watch bridge', () => {
     stop = startWatchBridge(watch.module);
     getPlayer().playTracks(songs, 0);
     await act(async () => {
-      watch.press({ v: 1, command: 'like', trackId: '1', value: true });
+      watch.press({ v: 1, id: 70, command: 'like', trackId: '1', value: true });
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(watch.last().liked).toBe(true);
     refuse = true;
     await act(async () => {
-      watch.press({ v: 1, command: 'like', trackId: '1', value: false });
+      watch.press({ v: 1, id: 80, command: 'like', trackId: '1', value: false });
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(watch.last().liked).toBe(true);
+  });
+
+  it('drops a press older than one already applied, and says which it applied', () => {
+    const watch = fakeWatch();
+    stop = startWatchBridge(watch.module);
+    const player = getPlayer();
+    player.playTracks(songs, 0);
+    watch.press({ v: 1, id: 500, command: 'volume', value: 0.3 });
+    expect(watch.last().ack).toBe(500);
+    watch.press({ v: 1, id: 400, command: 'volume', value: 0.9 });
+    expect(player.snapshot.volume).toBeCloseTo(0.3);
+    expect(watch.last().ack).toBe(500);
   });
 
   it('answers a stale or unreadable press with the state as it is now', () => {
@@ -145,7 +174,7 @@ describe('the watch bridge', () => {
     stop = startWatchBridge(watch.module);
     getPlayer().playTracks(songs, 1);
     const sent = watch.states.length;
-    watch.press({ v: 1, command: 'like', trackId: '1', value: true });
+    watch.press({ v: 1, id: 90, command: 'like', trackId: '1', value: true });
     watch.press({ v: 9, command: 'explode' });
     expect(watch.states.length).toBe(sent + 2);
     expect(watch.last().trackId).toBe('2');

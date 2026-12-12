@@ -50,6 +50,7 @@ const options = {
   title: (t: { title: string }) => t.title,
   artist: (t: { artistName: string }) => t.artistName,
   liked: () => false,
+  ack: 0,
 };
 
 describe('watch protocol: commands from the watch', () => {
@@ -69,6 +70,8 @@ describe('watch protocol: commands from the watch', () => {
     expect(parseWatchCommand({ v: 1, command: 'volume', value: Number.NaN })).toBeNull();
     expect(parseWatchCommand({ v: 1, command: 'like', value: true })).toBeNull();
     expect(parseWatchCommand({ v: 1, command: 'state' })).toBeNull();
+    expect(parseWatchCommand({ v: 1, command: 'play' })).toBeNull();
+    expect(parseWatchCommand({ v: 1, id: -1, command: 'play' })).toBeNull();
     expect(parseWatchCommand(null)).toBeNull();
     expect(parseWatchCommand('play')).toBeNull();
   });
@@ -126,6 +129,7 @@ describe('watch protocol: when to send', () => {
     expect(shouldSendWatchState(base, later(1, { volume: 0.5 }))).toBe(true);
     expect(shouldSendWatchState(base, later(1, { artworkUrl: null }))).toBe(true);
     expect(shouldSendWatchState(base, later(1, { hasNext: false }))).toBe(true);
+    expect(shouldSendWatchState(base, later(1, { ack: 5 }))).toBe(true);
   });
 
   it('keeps quiet while the clock only moves forward, and sends a seek', () => {
@@ -179,14 +183,16 @@ describe('watch protocol: doing what the watch asked', () => {
 
   it('clamps the volume', () => {
     const t = target();
-    applyWatchCommand({ v: 1, command: 'volume', value: 1.7 }, t);
-    applyWatchCommand({ v: 1, command: 'volume', value: -3 }, t);
+    applyWatchCommand({ v: 1, id: 1, command: 'volume', value: 1.7 }, t);
+    applyWatchCommand({ v: 1, id: 1, command: 'volume', value: -3 }, t);
     expect(t.setVolume.mock.calls).toEqual([[1], [0]]);
   });
 
   it('drops a like for a song that is no longer playing', () => {
     const t = target('t2');
-    expect(applyWatchCommand({ v: 1, command: 'like', trackId: 't1', value: true }, t)).toBe(false);
+    expect(applyWatchCommand({ v: 1, id: 1, command: 'like', trackId: 't1', value: true }, t)).toBe(
+      false,
+    );
     expect(t.setLiked).not.toHaveBeenCalled();
   });
 });

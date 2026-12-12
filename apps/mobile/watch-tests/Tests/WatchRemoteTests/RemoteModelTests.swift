@@ -7,9 +7,14 @@ import XCTest
 final class RecordingChannel: PhoneChannel {
   var isReachable = true
   var sent: [[String: Any]] = []
+  var stateRequests = 0
 
   func send(_ message: [String: Any]) {
     sent.append(message)
+  }
+
+  func requestState() {
+    stateRequests += 1
   }
 
   var commands: [String] {
@@ -52,7 +57,7 @@ final class RemoteModelTests: XCTestCase {
     XCTAssertEqual(Set(byName.keys), Set(commands.keys))
     for (name, command) in commands {
       let expected = try XCTUnwrap(byName[name]) as NSDictionary
-      XCTAssertEqual(command.message as NSDictionary, expected, name)
+      XCTAssertEqual(command.message(id: 7) as NSDictionary, expected, name)
     }
   }
 
@@ -166,9 +171,10 @@ final class RemoteModelTests: XCTestCase {
     model.crownChanged(to: 0.66)
     model.crownChanged(to: 0.6)
     XCTAssertEqual(channel.sent.compactMap { $0["value"] as? Double }, [0.7])
-    XCTAssertEqual(scheduled.count, 1)
+    // The press timeout check, then one volume flush.
+    XCTAssertEqual(scheduled.count, 2)
     clock = clock.addingTimeInterval(RemoteModel.volumeInterval)
-    scheduled.removeFirst()()
+    scheduled.removeLast()()
     XCTAssertEqual(channel.sent.compactMap { $0["value"] as? Double }, [0.7, 0.6])
     XCTAssertEqual(model.volume, 0.6, accuracy: 0.0001)
   }
@@ -182,16 +188,75 @@ final class RemoteModelTests: XCTestCase {
     XCTAssertEqual(channel.sent.last?["value"] as? Double, 1)
   }
 
-  func testThePhonesOlderVolumeDoesNotJumpTheCrownBack() throws {
+  func testAStateFromBeforeTheLastPressIsIgnoredUntilThePhoneCatchesUp() throws {
     let model = makeModel()
     model.receive(try state())
     model.crownChanged(to: 0.3)
+    model.togglePlay()
+    let pressId = try XCTUnwrap(channel.sent.last?["id"] as? Int64)
+    XCTAssertGreaterThan(pressId, channel.sent.first?["id"] as? Int64 ?? .max)
+    XCTAssertGreaterThan(pressId, Int64(Int32.max), "a time in ms")
+    // Late: taken before the presses landed.
     model.receive(try state())
     XCTAssertEqual(model.volume, 0.3, accuracy: 0.0001)
+    XCTAssertEqual(model.nowPlaying?.playing, false)
+    // The phone has applied the last press.
+    var caughtUp = try state()
+    // As the phone's JavaScript sends it: a double.
+    caughtUp["ack"] = NSNumber(value: Double(pressId))
+    caughtUp["volume"] = 0.3
+    caughtUp["playing"] = false
+    model.receive(caughtUp)
     XCTAssertEqual(model.nowPlaying?.volume ?? 0, 0.3, accuracy: 0.0001)
-    clock = clock.addingTimeInterval(RemoteModel.crownHold + 0.1)
+    caughtUp["volume"] = 0.5
+    model.receive(caughtUp)
+    XCTAssertEqual(model.volume, 0.5, accuracy: 0.0001)
+  }
+
+  func testALostPressStopsHoldingBackThePhoneAfterAWhile() throws {
+    let model = makeModel()
     model.receive(try state())
-    XCTAssertEqual(model.volume, 0.8, accuracy: 0.0001)
+    model.togglePlay()
+    model.receive(try state())
+    XCTAssertEqual(model.nowPlaying?.playing, false)
+    XCTAssertEqual(scheduled.count, 1)
+    clock = clock.addingTimeInterval(RemoteModel.pressTimeout)
+    scheduled.removeFirst()()
+    XCTAssertEqual(channel.stateRequests, 1)
+    // Back to what the phone last confirmed, with a word that it did not answer.
+    XCTAssertEqual(model.nowPlaying?.playing, true)
+    XCTAssertTrue(model.phoneDidNotAnswer)
+    model.receive(try state())
+    XCTAssertEqual(model.nowPlaying?.playing, true)
+  }
+
+  func testASuspendedPhoneThatSendsNothingStillGetsTheWatchBack() throws {
+    let model = makeModel()
+    model.receive(try state())
+    model.togglePlay()
+    XCTAssertEqual(model.nowPlaying?.playing, false)
+    // A second press restarts the wait.
+    clock = clock.addingTimeInterval(20)
+    model.toggleLike()
+    clock = clock.addingTimeInterval(10)
+    scheduled.removeFirst()()
+    XCTAssertEqual(channel.stateRequests, 0)
+    clock = clock.addingTimeInterval(20)
+    scheduled.removeFirst()()
+    XCTAssertEqual(channel.stateRequests, 1)
+    XCTAssertEqual(model.nowPlaying?.playing, true)
+    XCTAssertEqual(model.nowPlaying?.liked, false)
+    XCTAssertTrue(model.phoneDidNotAnswer)
+  }
+
+  func testPressIdsKeepRisingWithinOneMillisecond() throws {
+    let model = makeModel()
+    model.receive(try state())
+    model.next()
+    model.previous()
+    let ids = channel.sent.compactMap { $0["id"] as? Int64 }
+    XCTAssertEqual(ids.count, 2)
+    XCTAssertLessThan(ids[0], ids[1])
   }
 
   func testCrownDoesNothingWithNothingPlaying() {

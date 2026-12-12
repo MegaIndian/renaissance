@@ -31,26 +31,28 @@ export interface WatchState {
   hasNext: boolean;
   /** A small square image of the album; the phone fetches it and hands the watch the bytes. */
   artworkUrl: string | null;
+  /**
+   * The id of the last watch command the phone applied (0 before any). The watch ignores a state
+   * whose `ack` is behind its own last press: that state was taken before the press landed.
+   */
+  ack: number;
 }
 
 const trackId = z.string().min(1).max(200);
 
+const base = {
+  v: z.literal(WATCH_PROTOCOL_VERSION),
+  /** Rising with every press (the watch uses the time in ms), so the phone can tell old from new. */
+  id: z.number().int().nonnegative(),
+};
+
 const commandSchema = z.discriminatedUnion('command', [
-  z.object({ v: z.literal(WATCH_PROTOCOL_VERSION), command: z.literal('play') }),
-  z.object({ v: z.literal(WATCH_PROTOCOL_VERSION), command: z.literal('pause') }),
-  z.object({ v: z.literal(WATCH_PROTOCOL_VERSION), command: z.literal('next') }),
-  z.object({ v: z.literal(WATCH_PROTOCOL_VERSION), command: z.literal('previous') }),
-  z.object({
-    v: z.literal(WATCH_PROTOCOL_VERSION),
-    command: z.literal('volume'),
-    value: z.number().finite(),
-  }),
-  z.object({
-    v: z.literal(WATCH_PROTOCOL_VERSION),
-    command: z.literal('like'),
-    trackId,
-    value: z.boolean(),
-  }),
+  z.object({ ...base, command: z.literal('play') }),
+  z.object({ ...base, command: z.literal('pause') }),
+  z.object({ ...base, command: z.literal('next') }),
+  z.object({ ...base, command: z.literal('previous') }),
+  z.object({ ...base, command: z.literal('volume'), value: z.number().finite() }),
+  z.object({ ...base, command: z.literal('like'), trackId, value: z.boolean() }),
 ]);
 
 /**
@@ -75,6 +77,7 @@ export function toWatchState(
     artist: (track: Track) => string;
     /** The library's word on the heart, which can be newer than the queue's copy of the song. */
     liked: (track: Track) => boolean;
+    ack: number;
   },
 ): WatchState {
   const { queue } = snapshot;
@@ -95,6 +98,7 @@ export function toWatchState(
     hasPrevious: !!track,
     hasNext: !!track && (queue.index < queue.items.length - 1 || queue.repeat === 'all'),
     artworkUrl: track ? options.artworkUrl(track) : null,
+    ack: options.ack,
   };
 }
 
@@ -118,6 +122,7 @@ export function shouldSendWatchState(previous: WatchState | null, next: WatchSta
     previous.hasNext !== next.hasNext ||
     previous.hasPrevious !== next.hasPrevious ||
     previous.artworkUrl !== next.artworkUrl ||
+    previous.ack !== next.ack ||
     Math.abs(previous.volume - next.volume) > 0.001 ||
     Math.abs(previous.duration - next.duration) > 0.5
   ) {

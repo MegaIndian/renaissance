@@ -228,6 +228,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
   }
 
   private func receive(_ message: [String: Any]) {
+    holdAwake()
     queue.async {
       guard self.listening else {
         self.pending.append((Date(), message))
@@ -235,6 +236,23 @@ final class WatchLink: NSObject, WCSessionDelegate {
         return
       }
       DispatchQueue.main.async { self.onCommand?(message) }
+    }
+  }
+
+  /**
+   * A press can wake a suspended app (paused, in the background): ask iOS for a few seconds so
+   * JavaScript runs the press and sends the state back before the app is suspended again.
+   */
+  private func holdAwake() {
+    DispatchQueue.main.async {
+      var task = UIBackgroundTaskIdentifier.invalid
+      let end = {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
+      }
+      task = UIApplication.shared.beginBackgroundTask(withName: "RenaissanceWatchPress", expirationHandler: end)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: end)
     }
   }
 

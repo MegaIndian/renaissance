@@ -1,11 +1,14 @@
 {
   "commands": [
-    { "name": "play", "message": { "v": 1, "command": "play" } },
-    { "name": "pause", "message": { "v": 1, "command": "pause" } },
-    { "name": "next", "message": { "v": 1, "command": "next" } },
-    { "name": "previous", "message": { "v": 1, "command": "previous" } },
-    { "name": "volume", "message": { "v": 1, "command": "volume", "value": 0.4 } },
-    { "name": "like", "message": { "v": 1, "command": "like", "trackId": "t1", "value": true } }
+    { "name": "play", "message": { "v": 1, "id": 7, "command": "play" } },
+    { "name": "pause", "message": { "v": 1, "id": 7, "command": "pause" } },
+    { "name": "next", "message": { "v": 1, "id": 7, "command": "next" } },
+    { "name": "previous", "message": { "v": 1, "id": 7, "command": "previous" } },
+    { "name": "volume", "message": { "v": 1, "id": 7, "command": "volume", "value": 0.4 } },
+    {
+      "name": "like",
+      "message": { "v": 1, "id": 7, "command": "like", "trackId": "t1", "value": true }
+    }
   ],
   "state": {
     "v": 1,
@@ -20,7 +23,8 @@
     "volume": 0.8,
     "liked": false,
     "hasPrevious": true,
-    "hasNext": true
+    "hasNext": true,
+    "ack": 0
   },
   "nothingPlaying": {
     "v": 1,
@@ -35,6 +39,7 @@
     "volume": 1,
     "liked": false,
     "hasPrevious": false,
-    "hasNext": false
+    "hasNext": false,
+    "ack": 0
   }
 }

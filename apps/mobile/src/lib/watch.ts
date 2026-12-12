@@ -33,18 +33,26 @@ export function startWatchBridge(
   if (!module) return () => undefined;
   const player = getPlayer();
   let last: WatchState | null = null;
+  let ack = 0;
 
   // The library's heart is the truth (a like on another device arrives there); the queue's copy of a
-  // song can be older. The id index is rebuilt only when the library's track list changes. A song
-  // the library does not hold (not loaded yet, queued from elsewhere) keeps what the watch last set.
+  // song can be older. The id index is rebuilt only when the library's track list changes. A like
+  // from the watch the server has not answered yet wins over both, so the state that acknowledges
+  // the press carries it; a song the library does not hold keeps the server's answer.
   let index: { tracks: readonly Track[]; liked: Map<string, boolean> } | null = null;
+  const inFlight = new Map<string, boolean>();
   const outsideLibrary = new Map<string, boolean>();
   const liked = (track: Track): boolean => {
     const { tracks } = libraryStore.get().snapshot;
     if (index?.tracks !== tracks) {
       index = { tracks, liked: new Map(tracks.map((x) => [x.id, x.isFavorite])) };
     }
-    return index.liked.get(track.id) ?? outsideLibrary.get(track.id) ?? track.isFavorite;
+    return (
+      inFlight.get(track.id) ??
+      index.liked.get(track.id) ??
+      outsideLibrary.get(track.id) ??
+      track.isFavorite
+    );
   };
 
   const send = (force = false) => {
@@ -54,6 +62,7 @@ export function startWatchBridge(
       title: (track) => titleOf(track, i18n.t),
       artist: (track) => track.artistName || i18n.t('library.unknownArtist'),
       liked,
+      ack,
     });
     if (!force && !shouldSendWatchState(last, state)) return;
     last = state;
@@ -72,10 +81,10 @@ export function startWatchBridge(
     },
     // The heart changes at once; the server's answer (a failure puts it back) is sent when it comes.
     setLiked: (trackId, value) => {
-      outsideLibrary.set(trackId, value);
-      send();
+      inFlight.set(trackId, value);
       void setFavorite('track', trackId, value).then((ok) => {
-        if (!ok) outsideLibrary.set(trackId, !value);
+        inFlight.delete(trackId);
+        outsideLibrary.set(trackId, ok ? value : !value);
         send(true);
       });
     },
@@ -87,8 +96,15 @@ export function startWatchBridge(
   i18n.on('languageChanged', onLanguage);
   const commands = module.addListener('onCommand', (raw) => {
     const command = parseWatchCommand(raw);
-    // A press the watch sent for a song already gone still gets an answer: the state as it is now.
-    if (!command || !applyWatchCommand(command, target)) send(true);
+    // A press older than one already applied arrived late: doing it now would undo the newer one.
+    // It, and a press for a song already gone, still get an answer: the state as it is now.
+    if (!command || command.id <= ack) {
+      send(true);
+      return;
+    }
+    ack = command.id;
+    if (!applyWatchCommand(command, target)) send(true);
+    else send();
   });
   send(true);
 

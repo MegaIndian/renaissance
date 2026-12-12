@@ -30,6 +30,10 @@ final class PhoneLink: NSObject, WCSessionDelegate, PhoneChannel {
       })
   }
 
+  func requestState() {
+    requestState(WCSession.default)
+  }
+
   /** Ask the phone for the state now (the application context can be a few seconds old). */
   private func requestState(_ session: WCSession) {
     guard session.activationState == .activated, session.isReachable else { return }
