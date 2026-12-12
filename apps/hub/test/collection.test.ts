@@ -10,7 +10,11 @@ import { describe, expect, it } from 'vitest';
 import type { CollectionItem } from '@renaissance/core';
 
 import { staticAuthenticator } from '../src/auth/authenticator.js';
-import { RESOLVE_EVERY_MS, createCollectionService } from '../src/collection/service.js';
+import {
+  RESOLVE_BATCH,
+  RESOLVE_EVERY_MS,
+  createCollectionService,
+} from '../src/collection/service.js';
 import { loadConfig } from '../src/config.js';
 import { migrate, migrations } from '../src/db/index.js';
 import type { JellyfinItem, JellyfinLibrary, LibraryMatch } from '../src/jellyfin/library.js';
@@ -343,5 +347,38 @@ describe('placeholders from a Ready request Jellyfin listed late (F86)', () => {
     expect(finds).toHaveLength(1);
     clock += RESOLVE_EVERY_MS;
     expect((await service.list(mom)).map((c) => c.item)).toEqual(['jf-halo']);
+  });
+
+  it('move past rows Jellyfin never lists, so newer ones are looked up too', async () => {
+    const stores = memoryStores();
+    for (let i = 1; i <= RESOLVE_BATCH + 1; i++) {
+      stores.collection.add({
+        profile: mom.id,
+        item: `mb:recording:r${i}`,
+        kind: 'track',
+        title: `Song ${i}`,
+        artist: 'Beyoncé',
+        addedBy: mom.id,
+        source: 'request',
+      });
+    }
+    const looked: (string | undefined)[] = [];
+    const library = {
+      ...fakeLibrary().library,
+      find: async (input: Parameters<JellyfinLibrary['find']>[0]) => {
+        looked.push(input.recordingId);
+        return undefined;
+      },
+    } as unknown as JellyfinLibrary;
+    let clock = 1_000_000;
+    const service = createCollectionService({ stores, library, now: () => clock });
+    await service.list(mom);
+    expect(looked).toEqual(['r1', 'r2', 'r3', 'r4', 'r5']);
+    clock += RESOLVE_EVERY_MS;
+    await service.list(mom);
+    expect(looked.slice(5)).toEqual(['r6']);
+    clock += RESOLVE_EVERY_MS;
+    await service.list(mom);
+    expect(looked.slice(6)).toEqual(['r1', 'r2', 'r3', 'r4', 'r5']);
   });
 });

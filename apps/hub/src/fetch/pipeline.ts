@@ -20,6 +20,7 @@ import type {
   RuleSource,
 } from '../contracts.js';
 import type { Stores } from '../db/index.js';
+import { PLACEHOLDER_PREFIX } from '../db/index.js';
 import { lastRequestedAt } from '../db/requests.js';
 import type { RequestUpdate } from '../db/requests.js';
 import type { EventBus } from '../events/bus.js';
@@ -929,15 +930,17 @@ export function createPipeline(deps: PipelineDeps) {
   /**
    * Ready: the item lands in the asker's collection and in every watcher's (F86); all of them hear
    * it. It is filed under its Jellyfin id when Jellyfin lists it already, else under the catalogue
-   * id until the collection's next list finds it (collection/service.ts).
+   * id until the collection's next list finds it (collection/service.ts). A song Discover fetched
+   * that nobody asked for is filed in no one's collection.
    */
   function finish(req: MusicRequest, detail: string, listed?: string): MusicRequest {
+    const catalogueId = req.kind === 'track' ? req.recordingId : req.releaseGroupId;
     const itemId =
       listed ??
-      (req.kind === 'track'
-        ? `mb:recording:${req.recordingId}`
-        : `mb:release-group:${req.releaseGroupId}`);
-    for (const profile of parties(req)) {
+      (catalogueId
+        ? `${PLACEHOLDER_PREFIX}${req.kind === 'track' ? 'recording' : 'release-group'}:${catalogueId}`
+        : `${PLACEHOLDER_PREFIX}request:${req.id}`);
+    for (const profile of req.origin === 'discover' ? [] : parties(req)) {
       const item: NewCollectionItem = {
         profile,
         item: itemId,
@@ -1399,11 +1402,9 @@ export function createPipeline(deps: PipelineDeps) {
             await scans(req.id, lidarr, album.artistId);
             // The row as it is now, not the snapshot from the start of the tick: a watcher who
             // joined during this iteration gets the item too.
-            finish(
-              live(req.id),
-              `Lidarr imported ${done} of ${total} tracks`,
-              await listedAlbum(req),
-            );
+            // Looked up before the row is read, so a watcher who joined during the lookup counts.
+            const listed = await listedAlbum(req);
+            finish(live(req.id), `Lidarr imported ${done} of ${total} tracks`, listed);
           } else if (now() - lastRequestedAt(req) > deadlineMs) {
             // Measured from the last time it was requested: a retry a week later gets a full week.
             const days = Math.round(deadlineMs / (24 * 60 * 60_000));

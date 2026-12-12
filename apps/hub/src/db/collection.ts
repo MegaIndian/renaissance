@@ -52,7 +52,7 @@ export function collectionStore(db: DatabaseSync, now: () => Date = () => new Da
   const byId = db.prepare('SELECT * FROM collection WHERE id = ?');
   const remove = db.prepare('DELETE FROM collection WHERE id = ? AND profile = ? RETURNING *');
   const placeholders = db.prepare(
-    `SELECT * FROM collection WHERE item LIKE '${PLACEHOLDER_PREFIX}%' AND (? IS NULL OR profile = ?) ORDER BY id LIMIT ?`,
+    `SELECT * FROM collection WHERE item LIKE '${PLACEHOLDER_PREFIX}%' AND (? IS NULL OR profile = ?) AND id > ? ORDER BY id LIMIT ?`,
   );
   const swap = db.prepare('UPDATE OR IGNORE collection SET item = ? WHERE id = ?');
   const drop = db.prepare('DELETE FROM collection WHERE id = ?');
@@ -95,8 +95,9 @@ export function collectionStore(db: DatabaseSync, now: () => Date = () => new Da
       return row ? toItem(row) : undefined;
     },
     /** Rows still filed under a catalogue id, oldest first (one profile's, or all with `null`). */
-    placeholders(profile: string | null, limit: number): CollectionItem[] {
-      return (placeholders.all(profile, profile, limit) as unknown as Row[]).map(toItem);
+    /** Placeholder rows after row `after` (0 for the first), oldest first. */
+    placeholders(profile: string | null, limit: number, after = 0): CollectionItem[] {
+      return (placeholders.all(profile, profile, after, limit) as unknown as Row[]).map(toItem);
     },
     /**
      * Files a placeholder row under the Jellyfin id it now has. When the profile already holds that

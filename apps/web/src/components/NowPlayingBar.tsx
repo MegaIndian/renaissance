@@ -3,11 +3,18 @@ import { Link, useLocation } from 'react-router';
 
 import type { CatalogueSong } from '@renaissance/core';
 
-import { addRow, addsStore, requestsStore, rowStatus, rowStatusText } from '../lib/hub';
+import {
+  addRow,
+  addsStore,
+  collectionStore,
+  requestsStore,
+  rowStatus,
+  rowStatusText,
+} from '../lib/hub';
 import { titleOf } from '../lib/names';
 import { nextSample, previousSample, sampleStore, stopPreview, toggleSample } from '../lib/preview';
 import type { SampleState } from '../lib/preview';
-import { useStoreValue } from '../lib/useStore';
+import { useStoreSlice, useStoreValue } from '../lib/useStore';
 import { useIsDesktop } from '../lib/media';
 import { useMode } from '../lib/mode';
 import { getPlayer } from '../lib/player';
@@ -159,8 +166,9 @@ function SampleBar({ sample, song }: { sample: SampleState; song: CatalogueSong 
   const mode = useMode();
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
+  const collection = useStoreSlice(collectionStore, (s) => s.index);
   const row = { kind: 'song', item: song } as const;
-  const status = rowStatus(row, adds, requests);
+  const status = rowStatus(row, adds, requests, collection);
   const canAdd = status.kind === 'none' || status.kind === 'failed';
   const said = rowStatusText(status, t);
   const at = sample.list.findIndex((s) => s.id === song.id);

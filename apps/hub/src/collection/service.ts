@@ -39,18 +39,23 @@ export function createCollectionService(deps: {
   const { stores, library } = deps;
   const now = deps.now ?? Date.now;
   const lastResolve = new Map<string, number>();
+  /** Where each profile's next look-up starts, so rows Jellyfin never lists don't block the rest. */
+  const cursor = new Map<string, number>();
 
   /**
    * A request Jellyfin had not listed by Ready is filed under its catalogue id; the next lists
    * look it up again (a few at a time, once a minute per profile) and file it under the Jellyfin
-   * id, so the apps can match it to the library.
+   * id, so the apps can match it to the library. Each round starts after the last row the round
+   * before looked at, and wraps to the oldest once it reaches the newest.
    */
   async function settle(profile: string | null): Promise<void> {
     if (!library.configured) return;
     const key = profile ?? '*';
     if (now() - (lastResolve.get(key) ?? -Infinity) < RESOLVE_EVERY_MS) return;
     lastResolve.set(key, now());
-    for (const row of stores.collection.placeholders(profile, RESOLVE_BATCH)) {
+    const rows = stores.collection.placeholders(profile, RESOLVE_BATCH, cursor.get(key) ?? 0);
+    cursor.set(key, rows.length < RESOLVE_BATCH ? 0 : (rows.at(-1)?.id ?? 0));
+    for (const row of rows) {
       if (row.kind === 'artist') continue;
       const id = row.item.slice(row.item.lastIndexOf(':') + 1);
       const input: Parameters<JellyfinLibrary['find']>[0] = {

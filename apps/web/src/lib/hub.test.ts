@@ -525,4 +525,37 @@ describe('one "+" for every catalogue row (F86)', () => {
     applyEvent({ type: 'ready', request: request({ status: 'ready' }) }, t);
     expect(hub.client.collection).toHaveBeenCalled();
   });
+
+  it('plays a library song the "+" files, as a tap on it did before', async () => {
+    const playNow = vi.spyOn(actions, 'playNow').mockImplementation(() => {});
+    const songs = (tracks: ReturnType<typeof track>[]) =>
+      library.libraryStore.set((s) => ({ ...s, snapshot: { ...s.snapshot, tracks } }));
+    songs([track('jf1', { title: 'Fireman', artistName: 'Lil Wayne' })]);
+    const hub = fakeHub({ collection: [] });
+    setHubForTests(hub.client);
+    await loadCollection(hub.client);
+    await addRow(inLibrary, t);
+    expect(playNow.mock.calls[0]![0].map((x) => x.id)).toEqual(['jf1']);
+    songs([]);
+    playNow.mockRestore();
+  });
+
+  it('drops a collection answer that arrives after the profile changed', async () => {
+    const hub = fakeHub({ collection: [entry('jf1')] });
+    setHubForTests(hub.client);
+    const late = loadCollection(hub.client);
+    setHubForTests(fakeHub({ collection: [] }).client, 'u2');
+    await late;
+    expect(collectionStore.get().index).toBeNull();
+  });
+
+  it('offers the "+" again once the song is taken out of the collection elsewhere', async () => {
+    const hub = fakeHub({ collection: [] });
+    setHubForTests(hub.client);
+    await loadCollection(hub.client);
+    await addRow(inLibrary, t);
+    expect(collectionStore.get().index?.has('jf1')).toBe(true);
+    collectionStore.drop('jf1');
+    expect(rowStatus(inLibrary, addsStore.get(), requestsStore.get())).toEqual({ kind: 'none' });
+  });
 });

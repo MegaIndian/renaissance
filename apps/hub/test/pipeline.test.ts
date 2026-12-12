@@ -1057,13 +1057,28 @@ describe('pipeline: Ready fills the collections (F86)', () => {
     }
   });
 
+  it('files a song nobody asked for (Discover) in no collection', async () => {
+    const t = setup();
+    const req = t.stores.requests.create(
+      { kind: 'track', ...firemanSong },
+      mom.id,
+      new Date(),
+      'discover',
+    );
+    expect((await t.pipeline.run(req.id))?.status).toBe('ready');
+    expect(t.stores.collection.list(mom.id)).toEqual([]);
+  });
+
   it('files a Ready album under its Jellyfin id when Jellyfin lists it', async () => {
     const base = fakeLibrary().library;
     const lookups: string[] = [];
+    const on: { join?: () => void } = {};
     const library = {
       ...base,
       find: async (input: { kind: string }) => {
         lookups.push(input.kind);
+        // Sahil asks for the same album while the hub looks it up in Jellyfin.
+        if (input.kind === 'album') on.join?.();
         return input.kind === 'album'
           ? {
               item: { Id: 'jf-carter', Name: carterAlbum.title, Type: 'MusicAlbum' },
@@ -1076,11 +1091,14 @@ describe('pipeline: Ready fills the collections (F86)', () => {
     const req = t.stores.requests.create({ kind: 'album', ...carterAlbum }, mom.id);
     expect((await t.pipeline.run(req.id))?.status).toBe('finding');
     t.lidarr.setAlbumStats({ trackCount: 22, trackFileCount: 22 });
+    on.join = () => void t.stores.requests.watch(req.id, sahil.id);
     await t.pipeline.pollAlbums();
     expect(t.stores.requests.get(req.id)?.status).toBe('ready');
     expect(lookups).toContain('album');
-    expect(t.stores.collection.list(mom.id)).toEqual([
-      expect.objectContaining({ item: 'jf-carter', kind: 'album', source: 'request' }),
-    ]);
+    for (const who of [mom.id, sahil.id]) {
+      expect(t.stores.collection.list(who)).toEqual([
+        expect.objectContaining({ item: 'jf-carter', kind: 'album', source: 'request' }),
+      ]);
+    }
   });
 });

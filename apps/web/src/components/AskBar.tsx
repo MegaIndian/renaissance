@@ -18,12 +18,12 @@ import type { NavigateFunction } from 'react-router';
 
 import { artistNameOf, playlistNameOf, titleOf } from '../lib/names';
 import { playNow } from '../lib/actions';
-import { addRow, addsStore, hubStore, requestsStore, rowStatus } from '../lib/hub';
+import { addRow, addsStore, collectionStore, hubStore, requestsStore, rowStatus } from '../lib/hub';
 import type { CatalogueRow, RowStatus } from '../lib/hub';
 import { useLibrary, useSession } from '../lib/queries';
 import { recentSearchesStore, rememberRecent, clearRecent } from '../lib/recent';
 import { useCatalogue } from '../lib/useCatalogue';
-import { useStoreValue } from '../lib/useStore';
+import { useStoreSlice, useStoreValue } from '../lib/useStore';
 import { shortcutKey } from '../lib/platform';
 import { Artwork, colorIndex } from './Artwork';
 import { PreviewButton, RemoteArt, RowGlyph, rowHeading, rowSubtitle } from './CatalogueRow';
@@ -95,6 +95,7 @@ export function AskBar({
   const hub = useStoreValue(hubStore);
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
+  const collection = useStoreSlice(collectionStore, (s) => s.index);
   const signedIn = session.status === 'signedIn';
   const hubOn = signedIn && hub.client !== null;
   const { result: catalogue, failed: catalogueFailed } = useCatalogue(hubOn ? value : '');
@@ -191,7 +192,7 @@ export function AskBar({
   const choose = (hit: Hit): void => {
     if (isCatalogue(hit)) {
       // The panel stays open: the row is where the add says what it did.
-      chooseCatalogue(toRow(hit), rowStatus(toRow(hit), adds, requests), {
+      chooseCatalogue(toRow(hit), rowStatus(toRow(hit), adds, requests, collection), {
         index,
         navigate,
         t,
@@ -377,7 +378,7 @@ export function AskBar({
                 <CatalogueOption
                   id={`${listId}-${i}`}
                   row={toRow(hit)}
-                  status={rowStatus(toRow(hit), adds, requests)}
+                  status={rowStatus(toRow(hit), adds, requests, collection)}
                   index={i}
                   active={i === active}
                   onChoose={() => choose(hit)}

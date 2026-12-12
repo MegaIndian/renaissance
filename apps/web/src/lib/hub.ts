@@ -19,6 +19,7 @@ import type {
   CatalogueAlbum,
   CatalogueSearch,
   CatalogueSong,
+  CollectionIndex,
   HubClient,
   HubEvent,
   MusicRequest,
@@ -72,10 +73,21 @@ export const requestsStore = createStore<ReadonlyMap<string, MusicRequest>>(new 
  */
 export const collectionStore = createCollectionCache();
 
-/** Reads the collection again; a failure keeps what was known. */
-export async function loadCollection(client: HubClient): Promise<void> {
+/**
+ * Reads the collection again; a failure keeps what was known. An answer that arrives after a
+ * sign-out or a profile switch is dropped, and one that crossed an add or a removal on this device
+ * is read again, so neither puts back what is no longer true.
+ */
+export async function loadCollection(client: HubClient, tries = 2): Promise<void> {
+  const before = collectionStore.get();
   try {
-    collectionStore.load(await client.collection());
+    const items = await client.collection();
+    if (hubStore.get().client !== client) return;
+    if (collectionStore.get() !== before) {
+      if (tries > 1) await loadCollection(client, tries - 1);
+      return;
+    }
+    collectionStore.load(items);
   } catch {
     /* an older hub without /collection, or the hub away: the rows offer no instant add */
   }
@@ -172,17 +184,20 @@ export function rowStatus(
   row: CatalogueRow,
   adds: ReadonlyMap<string, AddState>,
   requests: ReadonlyMap<string, MusicRequest>,
+  index: CollectionIndex | null = collectionStore.get().index,
 ): RowStatus {
   const added = adds.get(row.item.id);
   if (added?.kind === 'adding') return { kind: 'adding' };
-  if (added?.kind === 'already') return { kind: 'already', mine: !!added.mine };
+  // Taken out of the collection since (on another screen): the row offers its "+" again.
+  const removed = added?.kind === 'already' && plusAction(row.item.libraryId, index) === 'add';
+  if (added?.kind === 'already' && !removed) return { kind: 'already', mine: !!added.mine };
   if (added?.kind === 'failed')
     return added.code ? { kind: 'failed', code: added.code } : { kind: 'failed' };
   const request = requestForRow(row, adds, requests);
   if (!request) {
     // One "+" (F86): on the server and not this profile's is an instant add; not on the server is
     // a request; the collection still unknown keeps the plain "in your library".
-    const plus = plusAction(row.item.libraryId, collectionStore.get().index);
+    const plus = plusAction(row.item.libraryId, index);
     if (plus === 'mine') return { kind: 'already', mine: true };
     if (plus === 'unknown') return { kind: 'already' };
     return { kind: 'none' };
@@ -343,10 +358,17 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
         throw error;
       });
       if (entry) {
-        stopPreview();
         collectionStore.put(entry);
         state = { kind: 'already', mine: true };
         setAdd(id, state);
+        // Filed and on the server: a song plays (or goes next), as a tap on it did before.
+        const track =
+          row.kind === 'song'
+            ? (libraryStore.get().snapshot.tracks.find((tr) => tr.id === libraryId) ??
+              findLibraryTrack(title, row.item.artist))
+            : undefined;
+        if (track) playOrQueue(track, t);
+        else stopPreview();
         toast(t('catalogue.toastAddedMine', { title }), {
           undo: () =>
             void client

@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next';
 
-import { addsStore, hubStore, requestsStore, rowStatus } from '../lib/hub';
+import { addsStore, collectionStore, hubStore, requestsStore, rowStatus } from '../lib/hub';
 import type { CatalogueRow } from '../lib/hub';
 import { useCatalogue } from '../lib/useCatalogue';
-import { useStoreValue } from '../lib/useStore';
+import { useStoreSlice, useStoreValue } from '../lib/useStore';
 import { CatalogueListItem } from './CatalogueListItem';
 
 /**
@@ -17,6 +17,7 @@ export function CatalogueResults({ term }: { term: string }) {
   const hub = useStoreValue(hubStore);
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
+  const collection = useStoreSlice(collectionStore, (s) => s.index);
   const { result, loading, failed } = useCatalogue(hub.client ? term : '', { full: true });
   if (!hub.client || term.trim().length < 2) return null;
 
@@ -32,7 +33,7 @@ export function CatalogueResults({ term }: { term: string }) {
   const primary =
     result?.exact !== false &&
     firstSong !== -1 &&
-    rowStatus(rows[firstSong]!, adds, requests).kind === 'none'
+    rowStatus(rows[firstSong]!, adds, requests, collection).kind === 'none'
       ? firstSong
       : -1;
   const note = failed
