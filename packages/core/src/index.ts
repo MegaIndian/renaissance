@@ -3,6 +3,7 @@ export * from './server-adapter';
 export * from './queue';
 export * from './playback-policy';
 export * from './playback';
+export * from './crossfade';
 export * from './play-reporting';
 export * from './library-cache';
 export * from './library-controller';

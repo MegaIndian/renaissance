@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { SegmentedControl } from '@/components/SegmentedControl';
+import { CrossfadeSettings } from '@/components/CrossfadeSettings';
 import { SyncStatus } from '@/components/SyncStatus';
 import { PageShell } from '@/components/Shell';
 import { refreshLibrary } from '@/lib/library';
@@ -19,7 +20,7 @@ import { useStoreValue } from '@/lib/useStore';
 
 /**
  * Settings (F67 subset): account and sign-out, language, theme, streaming quality per network,
- * album-aware shuffle, the library refresh. Each change applies at once and is kept on the phone.
+ * crossfade (F32), album-aware shuffle, the library refresh. Each change applies at once and is kept on the phone.
  */
 function SettingsScreenContent() {
   const { t } = useTranslation();
@@ -118,6 +119,7 @@ function SettingsScreenContent() {
           onChange={(network) => updateSettings({ network })}
         />
         <Text style={caption}>{t('settings.networkNow', { kind: kindName })}</Text>
+        <CrossfadeSettings />
         <View
           style={{
             flexDirection: 'row',

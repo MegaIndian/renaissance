@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 
+import { CROSSFADE_MAX_SECONDS } from './crossfade';
 import { supportedLanguages } from './i18n';
 import type { PlaybackSettings } from './playback-policy';
 import { defaultPlaybackSettings } from './playback-policy';
@@ -24,6 +25,10 @@ export const Settings = z.object({
   /** Simple mode is the default for every profile (F84); advanced is this switch. */
   mode: z.enum(['simple', 'advanced']).default('simple'),
   theme: z.enum(['system', 'dark', 'light']).default('system'),
+  /** Crossfade between songs (F32), whole seconds; 0 is off. */
+  crossfadeSeconds: z.number().int().min(0).max(CROSSFADE_MAX_SECONDS).default(0),
+  /** No crossfade between songs of one album played in track order. */
+  crossfadeKeepAlbums: z.boolean().default(true),
   language: z.enum(supportedLanguages).optional(),
   wifiQuality: StreamingQuality.default('lossless'),
   cellularQuality: StreamingQuality.default('high'),

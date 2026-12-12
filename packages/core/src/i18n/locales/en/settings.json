@@ -11,6 +11,17 @@
   "library": {
     "rebuild": "Rebuild library"
   },
+  "crossfade": {
+    "title": "Crossfade",
+    "off": "Off",
+    "seconds": "{{count}} s",
+    "shorter": "Shorter crossfade",
+    "longer": "Longer crossfade",
+    "help": "The end of each song overlaps the start of the next by this many seconds. Skipping a song by hand, and the last song in the queue, never crossfade.",
+    "helpNoOverlap": "On this phone the songs do not overlap: each song fades out over this many seconds and the next one fades in. Skipping a song by hand, and the last song in the queue, never fade this way.",
+    "keepAlbums": "Keep albums gapless",
+    "keepAlbumsHelp": "No crossfade between songs of one album played in track order, so live albums and mixes run straight through."
+  },
   "settings": {
     "title": "Settings",
     "mode": "Mode",
