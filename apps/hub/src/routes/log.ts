@@ -13,6 +13,7 @@ import { requireAdmin, requireProfile } from '../auth/plugin.js';
 import type { ErrorLog } from '../db/errors.js';
 import type { Logger } from '../log.js';
 import type { CrashForwarder } from '../report/forward.js';
+import type { Breadcrumb } from '../report/scrub.js';
 
 export async function logRoutes(
   app: FastifyInstance,
@@ -27,7 +28,7 @@ export async function logRoutes(
     const { entries, page, build, agent } = parsed.data;
     const who = request.profile!.name;
     // Earlier shared problems in the same report ride along as breadcrumbs.
-    const crumbs: { timestamp: string; category: string; message: string; level: 'error' }[] = [];
+    const crumbs: Breadcrumb[] = [];
     for (const entry of entries) {
       const detail = {
         ...entry.detail,
@@ -67,6 +68,7 @@ export async function logRoutes(
           category: entry.kind,
           message: entry.message,
           level: 'error',
+          ...(entry.detail ? { data: entry.detail } : {}),
         });
       }
     }

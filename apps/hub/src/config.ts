@@ -44,6 +44,11 @@ const flag = z
   .default('false')
   .transform((v) => ['1', 'true', 'yes', 'on'].includes(v.toLowerCase()));
 
+/** A blank number (`NAME=` copied from `.env.example`) takes the default instead of 0. */
+function blankIsUnset<T extends z.ZodType>(inner: T) {
+  return z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), inner);
+}
+
 /** The web app's Vite dev server; allowed by default outside production so a fresh clone just works. */
 export const DEV_CORS_ORIGINS = ['http://localhost:5173'] as const;
 
@@ -93,9 +98,9 @@ const schema = z.object({
    */
   RENAISSANCE_SENTRY_DSN: secret,
   /** The share of crash reports forwarded, 0 to 1. */
-  RENAISSANCE_SENTRY_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(1),
+  RENAISSANCE_SENTRY_SAMPLE_RATE: blankIsUnset(z.coerce.number().min(0).max(1).default(1)),
   /** Crash reports a minute the hub forwards at most; past it they are dropped. */
-  RENAISSANCE_SENTRY_PER_MINUTE: z.coerce.number().int().min(1).max(600).default(30),
+  RENAISSANCE_SENTRY_PER_MINUTE: blankIsUnset(z.coerce.number().int().min(1).max(600).default(30)),
   /** The build's commit, the forwarded events' release; `hub@<version>` when unset. */
   RENAISSANCE_BUILD_SHA: optionalText,
 });

@@ -141,6 +141,70 @@ describe('scrubbing what leaves the house', () => {
   });
 });
 
+describe('scrubbing, the cases the privacy pass found', () => {
+  it('blanks host names without a scheme, DNS errors and IPv6', () => {
+    for (const [input, out] of [
+      ['connect ECONNREFUSED nas.local:8096', 'connect ECONNREFUSED <address>'],
+      ['getaddrinfo ENOTFOUND music.example.com', 'getaddrinfo ENOTFOUND <address>'],
+      ['jellyfin.smith.lan is slow', '<address> is slow'],
+      ['call host.docker.internal:8096 failed', 'call <address> failed'],
+      ['peer fe80::1 left', 'peer <address> left'],
+      ['https%3A%2F%2Fjellyfin.lan%3A8096%2FItems', '<server>/Items'],
+    ])
+      expect(scrubText(input!)).toBe(out);
+    // Times and ids survive.
+    expect(scrubText('at 2026-12-12T04:38:50.000Z')).toBe('at 2026-12-12T04:38:50.000Z');
+  });
+
+  it('blanks secrets written as JSON, headers or key: value, any case', () => {
+    for (const input of [
+      '{"api_key":"s3cr3t","AccessToken":"tok123"}',
+      'token: s3cr3t',
+      'password: hunter2',
+      'X-Emby-Token: shortone',
+      'token="abc"',
+      'api_key%3Ds3cr3t',
+      'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc',
+    ]) {
+      const out = scrubText(input);
+      expect(out, input).not.toMatch(/s3cr3t|tok123|hunter2|shortone|"abc"|eyJ/);
+    }
+  });
+
+  it('drops close variants of person, song and server fields', () => {
+    expect(
+      scrubRecord(
+        {
+          artistName: 'A',
+          albumTitle: 'B',
+          songTitle: 'C',
+          search: 'D',
+          displayName: 'E',
+          ServerUrl: { x: 1 },
+          host: 'music.example.com',
+          id: 'dz:track:123',
+          status: 404,
+        },
+        { playing: false },
+      ),
+    ).toEqual({ status: 404 });
+    expect(scrubText('/preview/dz:track:123')).toBe('/preview/dz:track:<id>');
+  });
+
+  it('blanks names on word boundaries in any case', () => {
+    const scrub = { playing: false, redact: ['Sahil', 'Al'] };
+    expect(scrubText('SAHIL and sahil', scrub)).toBe('<redacted> and <redacted>');
+    expect(scrubText('Album by Al', scrub)).toBe('Album by <redacted>');
+  });
+
+  it('stays quick on a 60 kB value', () => {
+    const started = Date.now();
+    scrubText('A'.repeat(60_000));
+    scrubText(`${'a'.repeat(30_000)}@${'b'.repeat(30_000)}`);
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+});
+
 describe('the DSN', () => {
   it('parses Sentry and GlitchTip DSNs, with a path prefix and a port', () => {
     expect(parseDsn('https://abc@o1.ingest.sentry.io/123')).toEqual({
@@ -155,6 +219,7 @@ describe('the DSN', () => {
     expect(parseDsn('https://k@host/not-a-number')).toBeUndefined();
     expect(parseDsn('ftp://k@host/1')).toBeUndefined();
     expect(parseDsn('nope')).toBeUndefined();
+    expect(parseDsn('https://ab%zz@glitchtip.example/1')).toBeUndefined();
   });
 
   it('is read from the environment; a bad one fails without echoing it', () => {
@@ -166,6 +231,14 @@ describe('the DSN', () => {
       RENAISSANCE_SENTRY_PER_MINUTE: '10',
     });
     expect(config.sentry).toMatchObject({ sampleRate: 0.5, perMinute: 10 });
+    // Blank numbers copied from .env.example take the defaults.
+    expect(
+      loadConfig({
+        RENAISSANCE_SENTRY_DSN: 'https://k@g.example/3',
+        RENAISSANCE_SENTRY_SAMPLE_RATE: '',
+        RENAISSANCE_SENTRY_PER_MINUTE: ' ',
+      }).sentry,
+    ).toMatchObject({ sampleRate: 1, perMinute: 30 });
     expect(describeConfig(config)['crashReports']).toBe(true);
     expect(JSON.stringify(describeConfig(config))).not.toContain('glitchtip');
     let error: unknown;
@@ -196,7 +269,7 @@ describe('the forwarder', () => {
   it('posts a scrubbed envelope to the stand-in ingest', async () => {
     const ingest = await standIn();
     closers.push(ingest.close);
-    const f = forwarder(ingest.dsn, { names: () => ['Sahil', 'Mom'] });
+    const f = forwarder(ingest.dsn, { redact: () => ['Sahil', 'Mom'] });
     expect(
       f.capture({
         source: 'web',
@@ -224,7 +297,8 @@ describe('the forwarder', () => {
       environment: 'test',
       message: { formatted: '<redacted>: a song would not play' },
       tags: { source: 'web', kind: 'playback' },
-      extra: { reason: 'decode', id: 'abc' },
+      // `id` names the song: only with "include what was playing".
+      extra: { reason: 'decode' },
       request: { url: '/album/1', headers: { 'user-agent': 'Firefox' } },
     });
     expect(got!.event['user']).toBeUndefined();
@@ -233,6 +307,46 @@ describe('the forwarder', () => {
     expect(got!.raw).not.toContain(TOKEN);
     expect(got!.raw).not.toContain('Mom');
     expect(f.stats()).toMatchObject({ sent: 1, failed: 0 });
+  });
+
+  it("maps an unknown client kind to 'other' and drops a build that is not a SHA", async () => {
+    const ingest = await standIn();
+    closers.push(ingest.close);
+    const f = forwarder(ingest.dsn);
+    f.capture({
+      source: 'web',
+      level: 'error',
+      kind: 'Sahil jellyfin.lan:8096',
+      message: 'm',
+      release: 'jellyfin.lan:8096 token=abc',
+    });
+    await f.flush();
+    const event = ingest.received[0]!.event;
+    expect(event['tags']).toEqual({ source: 'web', kind: 'other' });
+    expect(event['fingerprint']).toEqual(['web', 'other', 'm']);
+    expect(event['release']).toBeUndefined();
+  });
+
+  it("keeps only codes from the hub's own lines, and the reason tells failures apart", async () => {
+    const ingest = await standIn();
+    closers.push(ingest.close);
+    const f = forwarder(ingest.dsn);
+    for (const reason of ['not_found_in_time', 'import_failed'])
+      f.capture({
+        source: 'hub',
+        level: 'error',
+        kind: 'hub',
+        message: 'request failed',
+        detail: {
+          request: 'r1',
+          reason,
+          detail: 'Lidarr cannot see the file at /music/Radiohead/OK Computer/01 Airbag.flac',
+        },
+      });
+    await f.flush();
+    expect(ingest.received).toHaveLength(2);
+    expect(ingest.received[0]!.event['extra']).toEqual({ reason: 'not_found_in_time' });
+    expect(ingest.received.map((r) => r.raw).join('')).not.toMatch(/Radiohead|Airbag/);
   });
 
   it('keeps the song when the device said "include what was playing"', async () => {
@@ -369,6 +483,32 @@ describe('the hub with a DSN', () => {
     expect(ingest.received.map((r) => r.raw).join('')).not.toMatch(/Mom|tok-mom|before the yes/);
   });
 
+  it("never sends an earlier entry's song through the breadcrumbs", async () => {
+    const ingest = await standIn();
+    closers.push(ingest.close);
+    const { app } = await hub(ingest.dsn);
+    await app.inject({
+      method: 'POST',
+      url: '/log',
+      headers: { authorization: 'Bearer tok-sahil' },
+      payload: {
+        entries: [
+          {
+            at: new Date().toISOString(),
+            kind: 'crash',
+            message: 'crashed while playing Hidden Song',
+            detail: { song: 'Hidden Song — Someone' },
+            share: 'errors',
+          },
+          { at: new Date().toISOString(), kind: 'crash', message: 'second', share: 'playing' },
+        ],
+      },
+    });
+    await app.close();
+    expect(ingest.received).toHaveLength(2);
+    expect(ingest.received.map((r) => r.raw).join('')).not.toContain('Hidden Song');
+  });
+
   it("forwards the hub's own errors, scrubbed, and says where reports go", async () => {
     const ingest = await standIn();
     closers.push(ingest.close);
@@ -403,9 +543,8 @@ describe('the hub with a DSN', () => {
       tags: { source: 'hub', kind: 'route' },
       extra: { status: 500, url: '/catalogue/search' },
     });
-    expect((event['extra'] as Record<string, string>)['error']).toBe(
-      'upstream <server>/x said no to <redacted>',
-    );
+    // The log line's free text (`error`) never leaves: titles and paths live there.
+    expect(event['extra']).toEqual({ status: 500, url: '/catalogue/search' });
     expect(ingest.received[0]!.raw).not.toContain(TOKEN);
   });
 

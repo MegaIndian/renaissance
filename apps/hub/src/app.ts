@@ -120,7 +120,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
         version,
         fetch: doFetch,
         log: app.log,
-        names: () => stores.profiles.list().map((p) => p.name),
+        redact: () => [...stores.profiles.list().map((p) => p.name), ...houseSecrets(config)],
       })
     : undefined;
   // Warnings and errors also go to the error log, read in the player's Settings; errors also to the
@@ -128,9 +128,15 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   const log: Logger = teeLogger(app.log, (level, obj, msg) => {
     const kind = typeof obj.kind === 'string' ? obj.kind : 'hub';
     const detail = scrubDetail(obj);
+    // Forwarded first and apart: a database that cannot be written is the error to report.
+    if (level === 'error' && kind !== 'crash-forward') {
+      try {
+        forwarder?.capture({ source: 'hub', level, kind, message: msg, detail });
+      } catch {
+        /* best effort */
+      }
+    }
     stores.errors.add({ source: 'hub', level, kind, message: msg, detail });
-    if (level === 'error' && kind !== 'crash-forward')
-      forwarder?.capture({ source: 'hub', level, kind, message: msg, detail });
   });
   // An upstream failure a route did not catch is a hub-side 502 that names the service and
   // nothing else: Fastify's default would answer with Jellyfin's or Lidarr's own status and
@@ -429,6 +435,34 @@ export async function buildDegradedApp(options: {
     return { error: 'storage_error', message: 'The hub cannot use its database; see /health' };
   });
   return app;
+}
+
+/** The configured services' host names, keys and passwords: blanked in every forwarded event. */
+function houseSecrets(config: HubConfig): string[] {
+  const out: string[] = [];
+  for (const url of [
+    config.jellyfin.url,
+    config.lidarr.url,
+    config.slskd.url,
+    config.navidrome.url,
+  ]) {
+    if (!url) continue;
+    try {
+      out.push(new URL(url).hostname);
+    } catch {
+      /* not a URL: config already refused it */
+    }
+  }
+  for (const value of [
+    config.jellyfin.apiKey,
+    config.anthropic.apiKey,
+    config.lidarr.apiKey,
+    config.slskd.apiKey,
+    config.navidrome.user,
+    config.navidrome.password,
+  ])
+    if (value) out.push(value);
+  return out;
 }
 
 /** A log line's fields for the error log: plain values only, never a token, key or password. */

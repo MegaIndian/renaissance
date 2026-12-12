@@ -28,19 +28,27 @@ web app: the Sentry browser SDK, loaded after a yes, or a sender through the hub
    reported before a yes is never forwarded later. With no DSN on the hub, the option says reports go
    only to the hub's own log (which is where the player's problems already went).
 3. **Scrubbed on the hub** (`apps/hub/src/report/scrub.ts`), on every string, field, header and
-   breadcrumb: URLs keep their path only (no host, port, query or fragment); `api_key=`, `token=`,
-   Jellyfin's `Token="…"`, bearer and basic credentials, IP addresses, e-mail addresses and long hex or
-   base64 runs are blanked; fields whose names say token, key, password, secret, auth, cookie or
-   session are dropped; so are fields that name a person (`who`, `user`, …), and the house's profile
-   names are blanked wherever they appear. Song, album, artist, file and path fields are dropped, and a
-   song named in the detail is blanked in the message, unless the device ticked "include what was
-   playing"; earlier problems sent as breadcrumbs never keep a song. Headers are an allow-list
-   (`user-agent`, `accept-language`, `content-type`). No `user`, `server_name` or IP is set on an event.
+   breadcrumb, each string cut to 2,000 characters before any pattern runs. URLs keep their path only
+   (percent-encoded ones are decoded first); `api_key=`, `"token": "…"`, `password: …`, Jellyfin's
+   `Token="…"`, bearer and basic credentials, JWTs, IP addresses, `host:port`, house host names
+   (`.lan`, `.local`, `.home.arpa`, `.internal`, …), the host a DNS or socket error names, e-mail
+   addresses and long hex or base64 runs are blanked, and so are, in any case and on word boundaries,
+   the house's profile names and the configured services' host names, keys and passwords. Fields
+   whose names say token, key, password, secret, auth, cookie or session are dropped; so are fields
+   that name a person or a server. Song, album, artist, search, id, file and path fields are dropped,
+   a song named in the detail is blanked in the message and Deezer ids lose their number, unless the
+   device ticked "include what was playing"; breadcrumbs (earlier problems in the same report) never
+   keep a song. Headers are an allow-list (`user-agent`, `accept-language`, `content-type`). A
+   client's `kind` must be one the player uses (else `other`), and its build is kept only when it is a
+   commit SHA. No `user`, `server_name` or IP is set on an event.
 4. **The hub's own errors** (level error, not warnings) are forwarded when a DSN is set: setting the
-   DSN is the house admin's yes for the hub. They go through the same scrubber with "playing" off.
+   DSN is the house admin's yes for the hub. Their log lines carry titles and paths in free text, so
+   only codes leave: the fixed message, `kind`, and `reason`, `status`, `service`, `code`, `method`,
+   `url` (path) and the like. They are forwarded before the error-log row is written, so a database
+   that cannot be written is still reported.
 5. **Limits.** A sample rate (`RENAISSANCE_SENTRY_SAMPLE_RATE`, default 1), a house-wide token bucket
-   (`RENAISSANCE_SENTRY_PER_MINUTE`, default 30), one event per fingerprint a minute, a pause for the
-   service's `retry-after` on 429, and a 5 s timeout. The forwarder's own failures go to the
+   (`RENAISSANCE_SENTRY_PER_MINUTE`, default 30), one event per problem a minute, a pause for the
+   service's `retry-after` on 429, and a 5 s timeout, all checked before any scrubbing runs. The forwarder's own failures go to the
    container log only, never to the error log, so a dead service cannot feed itself.
 6. **Release** is the web build's SHA (`VITE_BUILD_SHA`, set by the release workflow) for player
    events and `RENAISSANCE_BUILD_SHA` (else `hub@<version>`) for the hub's.

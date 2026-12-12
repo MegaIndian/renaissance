@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Fetch } from '../http.js';
 import type { Logger } from '../log.js';
-import { scrubBreadcrumbs, scrubHeaders, scrubRecord, scrubText } from './scrub.js';
+import { namedInDetail, scrubBreadcrumbs, scrubHeaders, scrubRecord, scrubText } from './scrub.js';
 import type { Breadcrumb } from './scrub.js';
 
 /** A parsed DSN: `https://<public key>@<host>[:port][/<path>]/<project id>`. */
@@ -30,7 +30,12 @@ export function parseDsn(dsn: string): Dsn | undefined {
     return undefined;
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
-  const publicKey = decodeURIComponent(url.username);
+  let publicKey: string;
+  try {
+    publicKey = decodeURIComponent(url.username);
+  } catch {
+    return undefined;
+  }
   if (!publicKey) return undefined;
   const parts = url.pathname.split('/').filter(Boolean);
   const project = parts.pop();
@@ -75,8 +80,11 @@ export interface ForwarderOptions {
   fetch: Fetch;
   /** The container's own log for the forwarder's failures (never the error log: no loop). */
   log?: Logger;
-  /** Strings to blank in every event: the house's profile names. */
-  names?: () => readonly string[];
+  /**
+   * Strings to blank in every event, any case: the house's profile names, the configured services'
+   * host names and their keys and passwords.
+   */
+  redact?: () => readonly string[];
   version: string;
   random?: () => number;
   now?: () => number;
@@ -92,6 +100,22 @@ export interface ForwarderStats {
 
 /** The same problem is forwarded once a minute at most. */
 const REPEAT_MS = 60_000;
+
+/** The kinds the player reports (`apps/web`); anything else a client sends is `other`. */
+const WEB_KINDS = new Set(['crash', 'playback', 'sample', 'report', 'request', 'hub']);
+/** The fields a hub event keeps: codes and numbers, never the free text a log line carries. */
+const HUB_FIELDS = new Set([
+  'reason',
+  'status',
+  'service',
+  'code',
+  'method',
+  'url',
+  'attempt',
+  'attempts',
+  'stage',
+  'state',
+]);
 
 export function crashForwarder(options: ForwarderOptions) {
   const random = options.random ?? Math.random;
@@ -113,31 +137,63 @@ export function crashForwarder(options: ForwarderOptions) {
     return true;
   }
 
+  /** The redact list; the last good one when the database cannot be read (a disk gone bad). */
+  let lastRedact: readonly string[] = [];
+  function redactList(): readonly string[] {
+    try {
+      lastRedact = options.redact?.() ?? [];
+    } catch {
+      /* keep the last list */
+    }
+    return lastRedact;
+  }
+
+  /** The client's `kind`, from the known set; the hub's own as logged. */
+  function kindOf(input: CrashInput): string {
+    if (input.source === 'web') return WEB_KINDS.has(input.kind) ? input.kind : 'other';
+    return input.kind.slice(0, 40);
+  }
+
   function event(input: CrashInput): Record<string, unknown> {
-    const names = options.names?.() ?? [];
     const playing = input.playing === true && input.source === 'web';
     // Not playing: a song named in the detail is also blanked where the message repeats it.
-    const detailText = !playing
-      ? ['song', 'title', 'track', 'album', 'artist']
-          .map((k) => input.detail?.[k])
-          .filter((v): v is string => typeof v === 'string')
-          .flatMap((v) => [v, ...v.split(' — ')])
-      : [];
-    const scrub = { playing, redact: [...names, ...detailText] };
-    const message = scrubText(input.message, scrub) || input.kind;
+    const scrub = {
+      playing,
+      redact: [...redactList(), ...(playing ? [] : namedInDetail(input.detail))],
+    };
+    const kind = scrubText(kindOf(input), scrub).slice(0, 40);
+    const message = scrubText(input.message, scrub) || kind;
     const headers = input.headers ? scrubHeaders(input.headers, scrub) : {};
+    // The hub's log lines carry titles and paths in free text (`detail`, `error`): only codes go.
+    const detail =
+      input.source === 'hub' && input.detail
+        ? Object.fromEntries(Object.entries(input.detail).filter(([k]) => HUB_FIELDS.has(k)))
+        : input.detail;
+    const extra = detail ? scrubRecord(detail, scrub) : {};
+    const release =
+      input.source === 'web'
+        ? input.release && /^[0-9a-f]{7,40}$/i.test(input.release)
+          ? input.release
+          : undefined
+        : options.release;
     const body: Record<string, unknown> = {
       event_id: randomUUID().replace(/-/g, ''),
       timestamp: input.at ?? new Date(now()).toISOString(),
       platform: input.source === 'web' ? 'javascript' : 'node',
       level: input.level === 'warn' ? 'warning' : 'error',
       logger: `renaissance.${input.source}`,
-      release: input.source === 'web' ? input.release?.slice(0, 80) : options.release,
+      ...(release ? { release } : {}),
       environment: options.environment,
       message: { formatted: message },
-      tags: { source: input.source, kind: scrubText(input.kind, scrub).slice(0, 40) },
-      extra: input.detail ? scrubRecord(input.detail, scrub) : {},
-      fingerprint: [input.source, input.kind, message],
+      tags: { source: input.source, kind },
+      extra,
+      // A hub line's message is fixed; its reason tells one failure from another.
+      fingerprint: [
+        input.source,
+        kind,
+        message,
+        ...(typeof extra['reason'] === 'string' ? [extra['reason']] : []),
+      ],
       sdk: { name: 'renaissance-hub', version: options.version },
     };
     if (input.page || Object.keys(headers).length)
@@ -148,9 +204,8 @@ export function crashForwarder(options: ForwarderOptions) {
     if (input.breadcrumbs?.length)
       body['breadcrumbs'] = {
         // Earlier problems never keep a song, whatever this one's answer.
-        values: scrubBreadcrumbs(input.breadcrumbs, { ...scrub, playing: false }),
+        values: scrubBreadcrumbs(input.breadcrumbs, { playing: false, redact: redactList() }),
       };
-    if (body['release'] === undefined) delete body['release'];
     return body;
   }
 
@@ -198,8 +253,9 @@ export function crashForwarder(options: ForwarderOptions) {
         stats.sampledOut += 1;
         return false;
       }
-      const body = event(input);
-      const key = JSON.stringify(body['fingerprint']);
+      // Repeats and the limit are checked before any scrubbing: a flood costs nothing.
+      const reason = typeof input.detail?.['reason'] === 'string' ? input.detail['reason'] : '';
+      const key = `${input.source}|${kindOf(input)}|${input.message.slice(0, 200)}|${reason.slice(0, 80)}`;
       const t = now();
       const seen = lastSeen.get(key);
       if (seen !== undefined && t - seen < REPEAT_MS) {
@@ -212,7 +268,7 @@ export function crashForwarder(options: ForwarderOptions) {
       }
       lastSeen.set(key, t);
       if (lastSeen.size > 500) lastSeen.delete(lastSeen.keys().next().value as string);
-      const p = send(body).finally(() => inFlight.delete(p));
+      const p = send(event(input)).finally(() => inFlight.delete(p));
       inFlight.add(p);
       return true;
     },
