@@ -360,6 +360,8 @@ export function forgetQueue(userId: string): void {
     localStorage.removeItem(positionKey(userId));
     sessionStorage.removeItem(playingKey(userId));
     localStorage.removeItem(playingKey(userId));
+    // Listens waiting for the hub (scrobble-feed.ts) name songs and times: they go with the rest.
+    localStorage.removeItem(`renaissance.scrobble.outbox.${userId}`);
   } catch {
     /* nothing to forget */
   }

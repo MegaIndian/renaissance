@@ -179,3 +179,12 @@ describe('scrobble feed', () => {
     expect(left.some((l) => l.song.id === 'old0')).toBe(false);
   });
 });
+
+describe('sign-out', () => {
+  it('takes the waiting listens out of this browser with the queue', async () => {
+    const { forgetQueue } = await import('./player');
+    localStorage.setItem('renaissance.scrobble.outbox.u9', '[]');
+    forgetQueue('u9');
+    expect(localStorage.getItem('renaissance.scrobble.outbox.u9')).toBeNull();
+  });
+});
