@@ -157,7 +157,7 @@ describe('SignIn', () => {
     await user.type(screen.getByRole('textbox', { name: 'User name' }), 'mom');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('The certificate is not trusted on this device');
+    expect(alert).toHaveTextContent('its certificate is not trusted on this device');
     expect(within(alert).getByRole('link', { name: 'https://192.168.86.5:40520' })).toHaveAttribute(
       'href',
       'https://192.168.86.5:40520',
@@ -230,6 +230,10 @@ describe('SignIn', () => {
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>')));
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByText(/it is not Jellyfin/)).toBeInTheDocument();
+    // Jellyfin starting up behind a proxy: a server error with its status, not "not Jellyfin".
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('starting', { status: 503 })));
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText(/error \(503\)/)).toBeInTheDocument();
     expect(signIn).toHaveBeenCalledTimes(3);
   });
 
@@ -316,7 +320,7 @@ describe('Find my server (F4)', () => {
     await user.click(screen.getByRole('button', { name: 'Find my server' }));
     expect(await screen.findByText(/No server answered/)).toBeInTheDocument();
     const link = screen.getByRole('link', { name: 'https://192.168.86.7' });
-    expect(link.closest('p')).toHaveTextContent('The certificate is not trusted on this device');
+    expect(link.closest('p')).toHaveTextContent('its certificate is not trusted on this device');
   });
 
   it('speaks Gujarati', async () => {

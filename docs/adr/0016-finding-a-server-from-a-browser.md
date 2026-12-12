@@ -52,5 +52,5 @@ mixed-content block all look the same). The shell's first-load budget is 218 kB 
 - A browser cannot see a Jellyfin it has no address for: Find my server finds the hub's, the saved
   ones and the page's host, not an unknown box on the network. The mobile app adds the UDP
   broadcast beside the same core module in phase 3.
-- The `certificate` reading is a best guess in a browser; the link lets the person open the address
-  and see the browser's own warning.
+- The `certificate` reading is a best guess in a browser, so its sentence also says the server may
+  be off; the link lets the person open the address and see the browser's own warning.

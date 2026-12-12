@@ -258,11 +258,20 @@ export interface FoundServer {
  * - `certificate`: https answered with a certificate this device does not trust.
  * - `timeout`: no answer in time. `unreachable`: nothing answered.
  * - `notJellyfin`: something answered, but not Jellyfin's public info.
+ * - `serverError`: it answered with a server error (5xx), as Jellyfin starting up or a proxy in
+ *   front of a stopped Jellyfin does; `status` says which.
  */
-export type ProbeFailure = 'needsHttps' | 'certificate' | 'timeout' | 'unreachable' | 'notJellyfin';
+export type ProbeFailure =
+  'needsHttps' | 'certificate' | 'timeout' | 'unreachable' | 'notJellyfin' | 'serverError';
 
-export type ProbeResult =
-  { ok: true; found: FoundServer } | { ok: false; server: Server; failure: ProbeFailure };
+/** Why one address failed; `status` only for `serverError`. */
+export interface ProbeFailureDetail {
+  server: Server;
+  failure: ProbeFailure;
+  status?: number;
+}
+
+export type ProbeResult = { ok: true; found: FoundServer } | ({ ok: false } & ProbeFailureDetail);
 
 export interface ProbeOptions {
   fetch: typeof fetch;
@@ -320,12 +329,16 @@ export async function probeServer(server: Server, options: ProbeOptions): Promis
       }
       return { ok: false, server, failure: 'unreachable' };
     }
+    if (response.status >= 500) {
+      return { ok: false, server, failure: 'serverError', status: response.status };
+    }
     if (!response.ok) return { ok: false, server, failure: 'notJellyfin' };
     let body: unknown;
     try {
       body = await response.json();
     } catch {
-      return { ok: false, server, failure: timedOut ? 'timeout' : 'notJellyfin' };
+      const late = timedOut || controller.signal.aborted;
+      return { ok: false, server, failure: late ? 'timeout' : 'notJellyfin' };
     }
     const info = PublicInfo.safeParse(body);
     if (!info.success) return { ok: false, server, failure: 'notJellyfin' };
@@ -352,8 +365,9 @@ const FAILURE_RANK: Record<ProbeFailure, number> = {
   certificate: 0,
   needsHttps: 1,
   notJellyfin: 2,
-  timeout: 3,
-  unreachable: 4,
+  serverError: 3,
+  timeout: 4,
+  unreachable: 5,
 };
 
 export function worstFailure<T extends { failure: ProbeFailure }>(
@@ -368,23 +382,27 @@ export function worstFailure<T extends { failure: ProbeFailure }>(
 /**
  * The typed address's candidates, probed together; the first in order that answers wins, so a
  * slower preferred address still beats a quicker later one. Otherwise every failure, for the
- * screen to pick what to say (`worstFailure`).
+ * screen to pick what to say (`worstFailure`). A plain-http fallback blocked on an https page
+ * after an https candidate was tried is left out: https was the address meant, and its own
+ * failure is the one to tell.
  */
 export async function resolveAddress(
   candidates: readonly Server[],
   probe: (server: Server) => Promise<ProbeResult>,
-): Promise<
-  | { ok: true; found: FoundServer }
-  | { ok: false; failures: Array<{ server: Server; failure: ProbeFailure }> }
-> {
+): Promise<{ ok: true; found: FoundServer } | { ok: false; failures: ProbeFailureDetail[] }> {
   const pending = candidates.map((server) =>
     probe(server).catch((): ProbeResult => ({ ok: false, server, failure: 'unreachable' })),
   );
-  const failures: Array<{ server: Server; failure: ProbeFailure }> = [];
-  for (const result of pending) {
+  const failures: ProbeFailureDetail[] = [];
+  let httpsTried = false;
+  for (const [i, result] of pending.entries()) {
     const r = await result;
     if (r.ok) return { ok: true, found: r.found };
-    failures.push({ server: r.server, failure: r.failure });
+    if (!(r.failure === 'needsHttps' && httpsTried)) {
+      const { ok: _ok, ...detail } = r;
+      failures.push(detail);
+    }
+    if (/^https:/i.test(candidates[i]?.url ?? '')) httpsTried = true;
   }
   return { ok: false, failures };
 }

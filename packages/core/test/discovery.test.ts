@@ -274,6 +274,35 @@ describe('probeServer', () => {
     }
   });
 
+  it('names a server error (5xx) with its status, apart from something that is not Jellyfin', async () => {
+    const { fetch } = fakeFetch({
+      'https://starting.example.com': () =>
+        Promise.resolve(new Response('Jellyfin is starting', { status: 503 })),
+    });
+    expect(await probeServer(serverFromUrl('https://starting.example.com')!, { fetch })).toEqual({
+      ok: false,
+      server: serverFromUrl('https://starting.example.com'),
+      failure: 'serverError',
+      status: 503,
+    });
+  });
+
+  it('a body cut off by the caller is a timeout, not a wrong answer', async () => {
+    const controller = new AbortController();
+    const fetch = (() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => {
+          controller.abort();
+          return Promise.reject(new DOMException('aborted', 'AbortError'));
+        },
+      } as unknown as Response)) as unknown as typeof globalThis.fetch;
+    expect(
+      await probeServer(serverFromUrl('http://slow:8096')!, { fetch, signal: controller.signal }),
+    ).toMatchObject({ failure: 'timeout' });
+  });
+
   it('stops when the caller aborts, even before it starts', async () => {
     const { fetch } = fakeFetch({});
     const controller = new AbortController();
@@ -296,6 +325,24 @@ describe('resolveAddress and worstFailure', () => {
     const result = await resolveAddress([s('http://nas:8096'), s('https://nas')], probe);
     expect(order).toEqual(['https://nas', 'http://nas:8096']);
     expect(result.ok && result.found.server.url).toBe('http://nas:8096');
+  });
+
+  it('leaves out a blocked http fallback once https was tried, but keeps a preferred http one', async () => {
+    const blockHttp = (server: Server): Promise<ProbeResult> =>
+      Promise.resolve(
+        server.url.startsWith('http:')
+          ? { ok: false, server, failure: 'needsHttps' }
+          : { ok: false, server, failure: 'unreachable' },
+      );
+    const publicName = await resolveAddress(
+      [s('https://music.example.com'), s('http://music.example.com:8096')],
+      blockHttp,
+    );
+    expect(!publicName.ok && worstFailure(publicName.failures)?.failure).toBe('unreachable');
+    const privateName = await resolveAddress([s('http://nas:8096'), s('https://nas')], blockHttp);
+    expect(!privateName.ok && worstFailure(privateName.failures)?.server.url).toBe(
+      'http://nas:8096',
+    );
   });
 
   it('collects every failure, a thrown probe counting as unreachable, and names the one to show', async () => {

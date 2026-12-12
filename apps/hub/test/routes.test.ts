@@ -148,6 +148,13 @@ describe('GET /server-info (F4)', () => {
     expect(
       publicJellyfinUrl({ ...config, jellyfin: { ...config.jellyfin, url: 'not a url' } }),
     ).toBeNull();
+    // A public address that is not http(s) falls back to JELLYFIN_URL.
+    expect(
+      publicJellyfinUrl({
+        ...config,
+        jellyfin: { ...config.jellyfin, url: 'http://jf:8096', publicUrl: 'jellyfin://box' },
+      }),
+    ).toBe('http://jf:8096');
   });
 });
 

@@ -139,6 +139,8 @@ export function SignIn() {
       const worst = worstFailure(result.failures);
       if (worst && (worst.failure === 'certificate' || worst.failure === 'needsHttps')) {
         setProblem({ failure: worst.failure, url: worst.server.url });
+      } else if (worst?.failure === 'serverError' && worst.status) {
+        setError(t('signIn.errorServer', { status: worst.status }));
       } else {
         setError(t(failureKey(worst?.failure ?? 'unreachable')));
       }

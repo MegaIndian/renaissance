@@ -22,7 +22,7 @@
     "errorQuickConnectCode": "That looks like a Quick Connect code, not an address. Type the server's address here; for a code, choose Use Quick Connect instead.",
     "errorNotJellyfin": "Something answered at that address, but it is not Jellyfin. Check the port: Jellyfin's own is 8096.",
     "errorNeedsHttps": "This address needs https: this page is open over https, and the browser blocks plain http addresses from it. Use the server's https address, or open Renaissance over http at home.",
-    "errorCertificate": "The certificate is not trusted on this device: open it once in the browser, accept it, then come back and sign in.",
+    "errorCertificate": "Renaissance could not reach this https address. Either the server is off, or its certificate is not trusted on this device: open the address once in the browser, accept the certificate if it warns about one, then come back and sign in.",
     "find": {
       "button": "Find my server",
       "searching": "Looking for servers…",

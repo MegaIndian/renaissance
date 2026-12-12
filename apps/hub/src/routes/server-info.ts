@@ -13,9 +13,15 @@ export async function serverInfoRoutes(app: FastifyInstance, config: HubConfig):
   app.get('/server-info', async () => ({ service: 'renaissance-hub', jellyfin: { url } }));
 }
 
-/** `RENAISSANCE_JELLYFIN_PUBLIC_URL`, else `JELLYFIN_URL`, reduced to scheme, host, port and path. */
+/**
+ * `RENAISSANCE_JELLYFIN_PUBLIC_URL`, else `JELLYFIN_URL` (also when the public one is not an http(s)
+ * address), reduced to scheme, host, port and path.
+ */
 export function publicJellyfinUrl(config: HubConfig): string | null {
-  const configured = config.jellyfin.publicUrl ?? config.jellyfin.url;
+  return httpAddress(config.jellyfin.publicUrl) ?? httpAddress(config.jellyfin.url);
+}
+
+function httpAddress(configured: string | undefined): string | null {
   if (!configured) return null;
   try {
     const url = new URL(configured);
