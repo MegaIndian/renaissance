@@ -1,8 +1,10 @@
 /**
- * /requests (F61): the caller's own; create with the "already on the server" short-circuit and the
- * duplicate guard; cancel while nothing has been downloaded; retry a failed one.
+ * /requests (F61, F63): the caller's own, or `?scope=house` (admins only, by the token's role) for
+ * every profile's; create with the "already on the server" short-circuit and the duplicate guard;
+ * cancel while nothing has been downloaded; retry a failed or cancelled one.
  */
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 
 import { NewRequest } from '@renaissance/core';
 
@@ -10,15 +12,25 @@ import type { Authenticator } from '../auth/authenticator.js';
 import { requireProfile } from '../auth/plugin.js';
 import type { RequestService } from '../requests/service.js';
 
+/** `?scope=`: the caller's own (default) or every profile's. Other query keys are ignored. */
+export const ScopeQuery = z.object({ scope: z.enum(['mine', 'house']).default('mine') });
+
 export async function requestRoutes(
   app: FastifyInstance,
   deps: { authenticator: Authenticator; requests: RequestService },
 ): Promise<void> {
   const guard = requireProfile(deps.authenticator);
 
-  app.get('/requests', { preHandler: guard }, async (request) =>
-    deps.requests.list(request.profile!),
-  );
+  app.get('/requests', { preHandler: guard }, async (request, reply) => {
+    const query = ScopeQuery.safeParse(request.query);
+    if (!query.success)
+      return reply.code(400).send({ error: 'invalid_request', issues: query.error.issues });
+    if (query.data.scope === 'house' && request.profile!.role !== 'admin')
+      return reply
+        .code(403)
+        .send({ error: 'forbidden', message: 'Only an admin sees the whole house.' });
+    return deps.requests.list(request.profile!, query.data.scope);
+  });
 
   app.get<{ Params: { id: string } }>(
     '/requests/:id',
@@ -48,10 +60,17 @@ export async function requestRoutes(
     async (request, reply) => {
       const result = deps.requests.retry(request.profile!, request.params.id);
       if (result === 'not_found') return reply.code(404).send({ error: 'not_found' });
+      if (result === 'still_stopping') {
+        return reply.code(409).send({
+          error: 'still_stopping',
+          message: 'The cancelled run has not stopped yet; try again in a few seconds.',
+        });
+      }
       if (result === 'not_failed') {
-        return reply
-          .code(409)
-          .send({ error: 'not_failed', message: 'Only a failed request can be retried.' });
+        return reply.code(409).send({
+          error: 'not_failed',
+          message: 'Only a failed or cancelled request can be retried.',
+        });
       }
       return reply.code(202).send(result);
     },

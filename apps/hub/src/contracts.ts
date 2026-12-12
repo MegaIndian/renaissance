@@ -6,7 +6,8 @@
  * - `CollectionSink`: per-profile collections (F86, lane Q04). F61 needs one call: "this item is
  *   now this profile's", when a song is already on the server and when a request turns Ready.
  * - `RequestAccess`: who may see and manage a request (F87, lane Q05). F61: the asker and the
- *   profiles watching it see it; only the asker cancels or retries.
+ *   profiles watching it see it; only the asker cancels or retries. F63 adds the admin: an admin
+ *   sees and manages every profile's requests (the Requests tab's "Whole house").
  * - `RuleSource`: household rules the ranking reads (F80). F61: none.
  * - `AmbiguityPicker`: the model's pick when the deterministic ranking cannot tell two files apart
  *   (F76). F61: off unless `RENAISSANCE_FETCH_MODEL_PICK` is on and a key is set; the deterministic
@@ -73,6 +74,18 @@ export const ownerAccess: RequestAccess = {
     request.requestedBy === profile.id || (request.watchers ?? []).includes(profile.id),
   canManage: (profile, request) => request.requestedBy === profile.id,
 };
+
+/**
+ * F63: an admin sees and manages every request in the house (the Requests tab's "Whole house",
+ * Retry on someone else's failed song); everyone else gets `base`. The role comes from the token's
+ * profile, never from the client.
+ */
+export function houseAccess(base: RequestAccess = ownerAccess): RequestAccess {
+  return {
+    canSee: (profile, request) => profile.role === 'admin' || base.canSee(profile, request),
+    canManage: (profile, request) => profile.role === 'admin' || base.canManage(profile, request),
+  };
+}
 
 export interface RuleSource {
   /** The profile's household rules as plain text, in the order they were written. */

@@ -131,6 +131,7 @@ export function requestStore(db: DatabaseSync) {
   const mine = db.prepare(`${SELECT}
     WHERE r.requested_by = ? OR r.id IN (SELECT request_id FROM request_watchers WHERE profile = ?)
     ORDER BY r.seq DESC LIMIT ?`);
+  const house = db.prepare(`${SELECT} WHERE r.origin IS NULL ORDER BY r.seq DESC LIMIT ?`);
   const byStatus = db.prepare(`${SELECT} WHERE r.status = ? ORDER BY r.seq ASC`);
   const update = db.prepare(`
     UPDATE requests SET status = ?, reason = ?, detail = ?, progress_done = ?, progress_total = ?,
@@ -196,6 +197,13 @@ export function requestStore(db: DatabaseSync) {
     },
     listMine(profile: string, limit = 200): MusicRequest[] {
       return (mine.all(profile, profile, limit) as unknown as Row[]).map(toRequest);
+    },
+    /**
+     * Every profile's own asks, newest first: an admin's "Whole house" (F63). Discover's background
+     * songs are left out before the limit, as the tab leaves them out.
+     */
+    listHouse(limit = 500): MusicRequest[] {
+      return (house.all(limit) as unknown as Row[]).map(toRequest);
     },
     listByStatus(status: RequestStatus): MusicRequest[] {
       return (byStatus.all(status) as unknown as Row[]).map(toRequest);

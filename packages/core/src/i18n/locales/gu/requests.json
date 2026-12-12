@@ -8,6 +8,42 @@
     "notListed": "હજી લાઇબ્રેરીમાં ઉમેરાય છે",
     "hubAway": "હબ જવાબ નથી આપતું, એટલે વિનંતીઓ હમણાં બતાવી શકાતી નથી.",
     "count_one": "{{count}} વિનંતી",
-    "count_other": "{{count}} વિનંતીઓ"
+    "count_other": "{{count}} વિનંતીઓ",
+    "scope": "કોની વિનંતીઓ",
+    "mine": "મારી",
+    "house": "આખું ઘર",
+    "askedBy": "{{name}}એ માગ્યું",
+    "houseEmpty": "ઘરમાં હજી કોઈએ કંઈ માગ્યું નથી",
+    "houseLoading": "આખા ઘરની વિનંતીઓ લોડ થાય છે…",
+    "houseFailed": "આખા ઘરની વિનંતીઓ અત્યારે બતાવી શકાતી નથી",
+    "status": {
+      "requested": "માગ્યું",
+      "finding": "શોધે છે",
+      "downloading": "ડાઉનલોડ થાય છે",
+      "importing": "ઉમેરાય છે",
+      "ready": "તૈયાર",
+      "failed": "નિષ્ફળ",
+      "cancelled": "રદ કર્યું"
+    },
+    "failure": {
+      "nobodySharing": "અત્યારે આ ગીત કોઈ શેર કરતું નથી",
+      "downloadStopped": "ડાઉનલોડ અટકી ગયું",
+      "couldNotAdd": "મળ્યું, પણ લાઇબ્રેરીમાં ઉમેરી શકાયું નહીં",
+      "notInCatalogue": "આ ગીત સંગીત કૅટલૉગમાં નથી",
+      "busy": "સંગીત સેવાઓ જવાબ નહોતી આપતી",
+      "notConfigured": "ગીત લાવવાની ગોઠવણ સર્વર પર હજી થઈ નથી",
+      "other": "કંઈક ખોટું થયું"
+    },
+    "progress": {
+      "percent": "{{percent}}% ડાઉનલોડ થયું",
+      "songs": "{{total}}માંથી {{done}} ગીત",
+      "etaMinutes_one": "આશરે એક મિનિટ બાકી",
+      "etaMinutes_other": "આશરે {{count}} મિનિટ બાકી",
+      "etaSoon": "એક મિનિટથી ઓછું બાકી"
+    },
+    "whatHappened": "શું થયું",
+    "code": "કોડ: {{reason}}",
+    "detailEnglish": "આ વિગતો અંગ્રેજીમાં છે",
+    "noDetail": "હબે આ વિશે વધુ કંઈ લખ્યું નથી"
   }
 }

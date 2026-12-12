@@ -14,7 +14,9 @@ import {
   lateCatalogueStore,
   newRequestFor,
   requestForRow,
+  requestList,
   requestsStore,
+  retryRequest,
   rowStatus,
   rowStatusText,
   findLibraryTrack,
@@ -225,6 +227,46 @@ describe('adding and undoing', () => {
     expect(toastStore.get()?.undo).toBeUndefined();
   });
 
+  it('keeps Failed when the stream says so before the add has its answer', async () => {
+    const asked = request({ updatedAt: '2026-12-12T10:00:00.000Z' });
+    const failed = request({
+      status: 'failed',
+      reason: 'not_configured',
+      updatedAt: '2026-12-12T10:00:00.050Z',
+      steps: [
+        ...asked.steps,
+        { at: '2026-12-12T10:00:00.050Z', status: 'failed', reason: 'not_configured' },
+      ],
+    });
+    const hub = fakeHub({
+      create: () => {
+        // The hub fails it at once and the stream is quicker than the HTTP answer.
+        hub.emit({ type: 'request', request: failed });
+        return asked;
+      },
+    });
+    setHubForTests(hub.client, 'u1', t);
+    await addRow(song, t);
+    expect(requestsStore.get().get(asked.id)?.status).toBe('failed');
+    expect(rowStatus(song, addsStore.get(), requestsStore.get()).kind).toBe('failed');
+  });
+
+  it('keeps Failed when the stream says so before a retry has its answer', async () => {
+    const before = request({ status: 'failed', updatedAt: '2026-12-12T09:00:00.000Z' });
+    const retried = request({ status: 'requested', updatedAt: '2026-12-12T10:00:00.000Z' });
+    const failedAgain = request({ status: 'failed', updatedAt: '2026-12-12T10:00:00.050Z' });
+    const hub = fakeHub();
+    vi.mocked(hub.client.retryRequest).mockImplementation(async () => {
+      hub.emit({ type: 'request', request: failedAgain });
+      return retried;
+    });
+    setHubForTests(hub.client, 'u1', t);
+    requestsStore.set(new Map([[before.id, before]]));
+    await retryRequest(before, t);
+    expect(requestsStore.get().get(before.id)?.status).toBe('failed');
+    expect(requestsStore.get().get(before.id)?.updatedAt).toBe(failedAgain.updatedAt);
+  });
+
   it('says why an add or an undo did not take', async () => {
     setHubForTests(null);
     expect(await addRow(song, t)).toEqual({ kind: 'failed', code: 'offline' });
@@ -400,5 +442,25 @@ describe('a tap on + ends with the song playing', () => {
     inLibrary([]);
     playNow.mockRestore();
     refresh.mockRestore();
+  });
+});
+
+describe('the Requests list', () => {
+  it("keeps two people's asks for the same song as two rows in the whole house", () => {
+    const mine = request({ createdAt: '2026-12-12T10:00:00.000Z' });
+    const moms = request({
+      id: '99999999-9999-4999-8999-999999999999',
+      requestedBy: 'u-mom',
+      requestedByName: 'Mom',
+      createdAt: '2026-12-12T11:00:00.000Z',
+    });
+    const myOlder = request({
+      id: '66666666-6666-4666-8666-666666666666',
+      status: 'failed',
+      createdAt: '2026-12-12T09:00:00.000Z',
+    });
+    const all = new Map([mine, moms, myOlder].map((r) => [r.id, r]));
+    expect(requestList(all).map((r) => r.id)).toEqual([moms.id]);
+    expect(requestList(all, { perPerson: true }).map((r) => r.id)).toEqual([moms.id, mine.id]);
   });
 });

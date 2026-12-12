@@ -20,7 +20,7 @@ import type { MusicBrainzClient } from './catalogue/musicbrainz.js';
 import { catalogueService } from './catalogue/service.js';
 import type { CatalogueService } from './catalogue/service.js';
 import type { HubConfig } from './config.js';
-import { ownerAccess, noRules, transientCollection } from './contracts.js';
+import { houseAccess, ownerAccess, noRules, transientCollection } from './contracts.js';
 import type { AmbiguityPicker, CollectionSink, RequestAccess, RuleSource } from './contracts.js';
 import { createStores } from './db/index.js';
 import type { Stores } from './db/index.js';
@@ -46,6 +46,7 @@ import { askRoutes } from './routes/ask.js';
 import { catalogueRoutes } from './routes/catalogue.js';
 import { eventRoutes } from './routes/events.js';
 import { healthRoutes } from './routes/health.js';
+import { meRoutes } from './routes/me.js';
 import { requestRoutes } from './routes/requests.js';
 import { version } from './version.js';
 
@@ -66,7 +67,10 @@ export interface BuildOptions {
   navidrome?: NavidromeClient;
   /** Per-profile collections (F86); default: nothing stored (contracts.ts). */
   collection?: CollectionSink;
-  /** Who sees and manages a request (F87); default: the asker and the watchers. */
+  /**
+   * Who sees and manages a request (F87); default: the asker and the watchers. Admins see and
+   * manage every request whatever this says (`houseAccess`, F63).
+   */
   access?: RequestAccess;
   /** Discover (F88); default: built on the Deezer client below. */
   discover?: DiscoverService;
@@ -254,10 +258,11 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   const requests = createRequestService({
     stores,
     collection,
-    access: options.access ?? ownerAccess,
+    access: houseAccess(options.access ?? ownerAccess),
     library,
     bus,
     enqueue: (id, opts) => runner.enqueue(id, opts),
+    isRunning: (id) => runner.isRunning(id),
     promote: (id) => runner.promote(id),
     abandon: (req) => pipeline.abandon(req),
   });
@@ -274,6 +279,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
 
   await healthRoutes(app, config, authenticator, health);
   await catalogueRoutes(app, { authenticator, catalogue, library });
+  await meRoutes(app, { authenticator });
   await requestRoutes(app, { authenticator, requests });
   // Discover (F88): the answer's songs are fetched in the background so they play at once; a weekly
   // refresh and the 14-day clean-up run on the hour.

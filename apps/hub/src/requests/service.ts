@@ -1,7 +1,7 @@
 /**
- * Requests as the routes and the search box see them (F61): create (with the "already on the
- * server" short-circuit and a guard against the same song twice), list the caller's, cancel,
- * retry. The pipeline runner does the fetching. Who sees what goes through `RequestAccess` and
+ * Requests as the routes and the search box see them (F61, F63): create (with the "already on
+ * the server" short-circuit and a guard against the same song twice), list the caller's (or, for an
+ * admin, the whole house's), cancel, retry a failed or cancelled one. The pipeline runner does the fetching. Who sees what goes through `RequestAccess` and
  * the "already here" entry through `CollectionSink` (contracts.ts).
  */
 import type { AlreadyHere, MusicRequest, NewRequest, Profile } from '@renaissance/core';
@@ -13,6 +13,9 @@ import type { EventBus } from '../events/bus.js';
 import { ACTIVE_STATUSES } from '../fetch/pipeline.js';
 import type { JellyfinLibrary } from '../jellyfin/library.js';
 import { normalize } from '../text.js';
+
+/** Whose requests a list is: the caller's, or (admins only) every profile's. */
+export type RequestScope = 'mine' | 'house';
 
 export type CreateResult =
   | { kind: 'request'; request: MusicRequest }
@@ -40,6 +43,8 @@ export function createRequestService(deps: {
   library: JellyfinLibrary;
   bus: EventBus;
   enqueue: (id: string, options?: { background?: boolean }) => void;
+  /** True while the pipeline is still running this request (a cancel it has not reached yet). */
+  isRunning?: (id: string) => boolean;
   /** Moves a queued background request ahead of the other background ones (a person asked). */
   promote?: (id: string) => void;
   /** Called when an album request is cancelled, so Lidarr stops looking; returns a detail line. */
@@ -135,9 +140,14 @@ export function createRequestService(deps: {
       return { kind: 'request', request };
     },
 
-    /** The caller's own requests and the ones they watch, newest first. */
-    list(profile: Profile): MusicRequest[] {
-      return stores.requests.listMine(profile.id);
+    /**
+     * The caller's own requests and the ones they watch, newest first; `house` is every profile's,
+     * for an admin only. The role is the token's: a member asking for the house gets their own.
+     */
+    list(profile: Profile, scope: RequestScope = 'mine'): MusicRequest[] {
+      return scope === 'house' && profile.role === 'admin'
+        ? stores.requests.listHouse()
+        : stores.requests.listMine(profile.id);
     },
 
     get(profile: Profile, id: string): MusicRequest | undefined {
@@ -150,11 +160,32 @@ export function createRequestService(deps: {
       return access.canManage(profile, req);
     },
 
-    /** Runs a failed request again; one that already downloaded its file resumes at the import. */
-    retry(profile: Profile, id: string): MusicRequest | 'not_found' | 'not_failed' {
+    /**
+     * Runs a failed or cancelled request again; one that already downloaded its file resumes at the
+     * import. When the same song is already on its way again (asked for after the cancel), the
+     * caller watches that one instead of starting a second fetch.
+     */
+    retry(
+      profile: Profile,
+      id: string,
+    ): MusicRequest | 'not_found' | 'not_failed' | 'still_stopping' {
       const req = this.get(profile, id);
       if (!req || !this.owns(profile, req)) return 'not_found';
-      if (req.status !== 'failed') return 'not_failed';
+      if (req.status !== 'failed' && req.status !== 'cancelled') return 'not_failed';
+      // Cancelled mid-search: the old run stops at its next check; running again before that would
+      // let it carry on (it only stops on `cancelled`) next to the new run.
+      if (deps.isRunning?.(id)) return 'still_stopping';
+      const duplicate = activeDuplicate(req);
+      if (duplicate && duplicate.id !== req.id) {
+        // The people this request was for (an admin may be retrying it for them) watch the one
+        // already on its way, and hear about it.
+        let watched = duplicate;
+        for (const who of [req.requestedBy, ...(req.watchers ?? [])])
+          watched = stores.requests.watch(duplicate.id, who) ?? watched;
+        for (const who of [req.requestedBy, ...(req.watchers ?? [])])
+          if (who !== watched.requestedBy) bus.publish(who, { type: 'request', request: watched });
+        return watched;
+      }
       const next = stores.requests.update(id, {
         status: 'requested',
         detail: `Retried by ${profile.name}`,

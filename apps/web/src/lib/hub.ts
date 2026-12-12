@@ -5,7 +5,13 @@
  * follows its request through the event stream ("on its way", then "Ready"). The person never sees
  * Lidarr or slskd: only these words.
  */
-import { HubClientError, createHubClient, createStore, normalize } from '@renaissance/core';
+import {
+  HubClientError,
+  createHubClient,
+  createStore,
+  newerRequest,
+  normalize,
+} from '@renaissance/core';
 import type { Track } from '@renaissance/core';
 import type {
   CatalogueAlbum,
@@ -210,8 +216,17 @@ function setAdd(id: string, state: AddState | null): void {
   });
 }
 
+/** Stores a request unless the store already holds a newer copy of it (`newerRequest`). */
+export function putNewer(
+  map: ReadonlyMap<string, MusicRequest>,
+  request: MusicRequest,
+): ReadonlyMap<string, MusicRequest> {
+  const kept = newerRequest(map.get(request.id), request);
+  return kept === map.get(request.id) ? map : new Map(map).set(request.id, kept);
+}
+
 function putRequest(request: MusicRequest): void {
-  requestsStore.set((current) => new Map(current).set(request.id, request));
+  requestsStore.set((current) => putNewer(current, request));
 }
 
 /**
@@ -356,18 +371,23 @@ export async function cancelRow(row: CatalogueRow, requestId: string, t: TFuncti
 }
 
 /**
- * The Requests tab's list: newest first, cancelled ones left out, and one row per song or album
- * (asking again after a failure leaves the old failed request behind; the newest one stands).
+ * The Requests tab's list: newest first, and one row per song or album (asking again after a
+ * failure or a cancel leaves the old request behind; the newest one stands). A cancelled request
+ * stays, so it can be tried again (F63). `perPerson` (the whole house) keeps one row per song for
+ * each person who asked, so two people's requests for the same song stay two rows.
  */
-export function requestList(requests: ReadonlyMap<string, MusicRequest>): MusicRequest[] {
+export function requestList(
+  requests: ReadonlyMap<string, MusicRequest>,
+  { perPerson = false }: { perPerson?: boolean } = {},
+): MusicRequest[] {
   const seen = new Set<string>();
   return (
     [...requests.values()]
       // Songs Discover fetched in the background were not asked for: they stay off the tab.
-      .filter((r) => r.status !== 'cancelled' && !r.origin)
+      .filter((r) => !r.origin)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .filter((r) => {
-        const key = `${r.kind}:${normalize(r.title)}:${normalize(r.artist)}`;
+        const key = `${perPerson ? `${r.requestedBy}:` : ''}${r.kind}:${normalize(r.title)}:${normalize(r.artist)}`;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
@@ -384,19 +404,6 @@ export function requestTrack(request: MusicRequest): Track | undefined {
   );
 }
 
-/** One short phrase for a request on the Requests tab (DESIGN.md rule 9). */
-export function requestStatusText(request: MusicRequest, t: TFunction): string {
-  if (request.status === 'ready') return t('catalogue.ready');
-  if (request.status === 'cancelled') return t('requests.cancelled');
-  if (request.status === 'failed')
-    return request.reason === 'not_configured'
-      ? t('catalogue.notConfigured')
-      : request.reason === 'soulseek_quiet'
-        ? t('requests.offline')
-        : t('requests.failed');
-  return rowStatusText({ kind: 'onItsWay', request }, t);
-}
-
 /** Plays a Ready request's song now, or next when something is playing. */
 export function playRequest(request: MusicRequest, t: TFunction): boolean {
   unlockAudio();
@@ -406,14 +413,24 @@ export function playRequest(request: MusicRequest, t: TFunction): boolean {
   return true;
 }
 
-/** Tries a failed request again; Ready plays it like a fresh add. */
-export async function retryRequest(request: MusicRequest, t: TFunction): Promise<void> {
+/**
+ * Tries a failed or cancelled request again; Ready plays it like a fresh add. `put` is where the
+ * answer goes (the whole house's list keeps its own).
+ */
+export async function retryRequest(
+  request: MusicRequest,
+  t: TFunction,
+  put: (request: MusicRequest) => void = putRequest,
+): Promise<void> {
   const { client } = hubStore.get();
   if (!client) return;
   unlockAudio();
   try {
-    putRequest(await client.retryRequest(request.id));
-    playWhenReady.add(request.id);
+    const next = await client.retryRequest(request.id);
+    put(next);
+    // It plays when Ready only for the person who asked (an admin may retry someone else's). The
+    // hub may hand back the same song already on its way again (asked for after a cancel).
+    if (request.requestedBy === hubStore.get().userId) playWhenReady.add(next.id);
     toast(t('catalogue.toastRequested', { title: request.title }));
   } catch {
     toast(t('catalogue.toastFailed', { title: request.title }), { tone: 'danger' });
@@ -421,11 +438,15 @@ export async function retryRequest(request: MusicRequest, t: TFunction): Promise
 }
 
 /** Stops a request that has not downloaded anything yet. */
-export async function cancelRequest(request: MusicRequest, t: TFunction): Promise<void> {
+export async function cancelRequest(
+  request: MusicRequest,
+  t: TFunction,
+  put: (request: MusicRequest) => void = putRequest,
+): Promise<void> {
   const { client } = hubStore.get();
   if (!client) return;
   try {
-    putRequest(await client.cancelRequest(request.id));
+    put(await client.cancelRequest(request.id));
     toast(t('catalogue.toastCancelled', { title: request.title }));
   } catch (error) {
     const tooLate = error instanceof HubClientError && error.code === 'too_late';

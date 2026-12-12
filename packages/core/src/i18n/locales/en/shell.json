@@ -158,11 +158,6 @@
     "recent": "Recent searches",
     "empty": "Type above to search songs, albums, artists and playlists"
   },
-  "requests": {
-    "failed": "Couldn't find it",
-    "cancelled": "Cancelled",
-    "offline": "Soulseek wasn't answering; try again in a few minutes"
-  },
   "notFound": {
     "title": "There is no page at this address",
     "body": "The address may be mistyped, or the page moved. Home has everything.",
