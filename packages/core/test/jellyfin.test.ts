@@ -394,6 +394,17 @@ describe('JellyfinAdapter calls', () => {
     expect(calls).toHaveLength(3);
   });
 
+  it('stops paging ids when the server sends the same page again', async () => {
+    const { adapter, calls } = make({
+      'GET /Items': () => ({
+        Items: Array.from({ length: 2000 }, (_, i) => ({ Id: `t${i}` })),
+        TotalRecordCount: 0,
+      }),
+    });
+    expect(await adapter.library(session).ids('track')).toHaveLength(2000);
+    expect(calls).toHaveLength(2);
+  });
+
   it('sets and clears favourites on /UserFavoriteItems', async () => {
     const { adapter, calls } = make({
       'POST /UserFavoriteItems/t1': () => ({ IsFavorite: true }),

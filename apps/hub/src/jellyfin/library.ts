@@ -133,6 +133,7 @@ export function jellyfinLibrary(options: {
      */
     async allTracks(): Promise<(JellyfinItem & { Genres?: string[] })[]> {
       const out: (JellyfinItem & { Genres?: string[] })[] = [];
+      let firstId: string | undefined;
       for (let start = 0; ; start += ALL_TRACKS_PAGE) {
         const body = await adminGet<{
           Items?: (JellyfinItem & { Genres?: string[] })[];
@@ -147,11 +148,13 @@ export function jellyfinLibrary(options: {
           Limit: String(ALL_TRACKS_PAGE),
         });
         const page = body?.Items ?? [];
+        // A server that ignores StartIndex sends the same page again: what is read so far is all.
+        if (start > 0 && page[0]?.Id === firstId) return out;
+        firstId = page[0]?.Id;
         out.push(...page);
-        // A server that leaves the total out is read until a short page.
-        const total = body?.TotalRecordCount;
-        if (page.length < ALL_TRACKS_PAGE || (typeof total === 'number' && out.length >= total))
-          return out;
+        // A server that leaves the total out (or sends 0) is read until a short page.
+        const total = body?.TotalRecordCount ?? 0;
+        if (page.length < ALL_TRACKS_PAGE || (total > 0 && out.length >= total)) return out;
       }
     },
     /**

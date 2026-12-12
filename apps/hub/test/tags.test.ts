@@ -267,6 +267,36 @@ describe('tag sources and route', () => {
     expect(calls).toHaveLength(3);
   });
 
+  it('the library treats a total of 0 as left out, ends on an empty page, and on a repeated one', async () => {
+    const { jellyfinLibrary, ALL_TRACKS_PAGE } = await import('../src/jellyfin/library.js');
+    const { fakeFetch } = await import('./helpers.js');
+    const read = async (pageAt: (start: number) => { Id: string }[]) => {
+      const { fetch, calls } = fakeFetch({
+        '/Items': (url: URL) => ({
+          Items: pageAt(Number(url.searchParams.get('StartIndex'))),
+          TotalRecordCount: 0,
+        }),
+      });
+      const all = await jellyfinLibrary({ url: 'http://jf.test', apiKey: 'k', fetch }).allTracks();
+      return { all, calls };
+    };
+    // An exact multiple of the page: the third, empty page ends it.
+    const total = ALL_TRACKS_PAGE * 2;
+    const exact = await read((start) =>
+      Array.from({ length: Math.max(0, Math.min(ALL_TRACKS_PAGE, total - start)) }, (_, i) => ({
+        Id: `j${start + i}`,
+      })),
+    );
+    expect(exact.all).toHaveLength(total);
+    expect(exact.calls).toHaveLength(3);
+    // A server that ignores StartIndex: page one again ends the read.
+    const same = await read(() =>
+      Array.from({ length: ALL_TRACKS_PAGE }, (_, i) => ({ Id: `j${i}` })),
+    );
+    expect(same.all).toHaveLength(ALL_TRACKS_PAGE);
+    expect(same.calls).toHaveLength(2);
+  });
+
   it('GET /tags answers signed-in profiles only', async () => {
     const { staticAuthenticator } = await import('../src/auth/authenticator.js');
     const { loadConfig } = await import('../src/config.js');
