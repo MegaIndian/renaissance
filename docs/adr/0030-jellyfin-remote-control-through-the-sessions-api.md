@@ -27,20 +27,30 @@ NextTrack|PreviousTrack|Seek|Stop}` and `/Sessions/{id}/Command` (`SetVolume`) c
    mobile can reuse it.
 2. **Polling, not the socket.** The list is fetched every 30 s while the tab is visible, every 2 s
    while a session is controlled, and when the picker opens. A listing asked for before the last
-   control never overwrites the state that control set. A controlled session missing from three
+   control never overwrites the state that control set, and for six seconds after a control a report
+   that does not show it yet (apps report every few seconds) is held off; while the same song plays
+   on, a report up to 12 s behind the clock does not move the time back. A controlled session missing from three
    polls in a row is shown as lost; "Play here" still works from its last state. The socket's
    `SessionsStart` subscription could replace the fast poll later without changing the core API.
 3. **At most 100 songs are sent**, a window from a little before the current one, because every id
    rides in the URL.
 4. **The player bar is the remote surface.** Choosing a device sends the queue and position, pauses
-   the local player and swaps the bar for the remote bar (song, "On <device>", previous, play or
+   the local player, holds this browser's audio (nothing loads, buffers or sounds until the remote
+   mode ends) and swaps the bar for the remote bar (song, "On <device>", previous, play or
    pause, next, scrubber and volume on wide screens, Play here, and a close that stops controlling
-   and leaves the other app playing). A song started here while remote goes to the other app. "Play
+   and leaves the other app playing). The scrubber and volume send once a drag rests. A different
+   song started here while remote goes to the other app; Play on the same song resumes it there. "Play
    here" pauses the other app and resumes locally at its song (found in the local queue, or fetched
    and put after the current song) and position. Each of these toasts with an undo.
-5. **Web loading.** The button and the remote bar are one lazy chunk with a `remote` strings
+5. **Calls.** The Sessions calls go straight to the server with the session's token, not through
+   `lib/queries.ts` or `lib/actions.ts`: they are a polling state machine in core, not cached reads
+   or library actions. A 401 ends the session as every other call does.
+6. **Web only for now.** The task is the web player; core is shared, so the mobile bar can add a
+   `PlayOnButton` and `RemoteBar` of the same names on the same `RemoteControl`.
+7. **Web loading.** The button and the remote bar are one lazy chunk with a `remote` strings
    namespace; the shell holds only a boolean store (`lib/remote-mode.ts`). Simple mode shows the
-   button only once a controllable session exists; advanced mode always.
+   button only once a controllable session exists; advanced mode always. A chunk that will not load
+   leaves the button out and never takes the bar down.
 
 ## How it combines with Chromecast (PR #71)
 
