@@ -76,6 +76,27 @@ describe('createAskClient', () => {
     await expect(html.budget()).rejects.toMatchObject({ status: 502, code: 'http_error' });
   });
 
+  it('asks for one JSON answer when streaming is off', async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify(answer), { status: 200 }));
+    const client = createAskClient({ url: 'http://hub/', token: 't', fetch, stream: false });
+    const onInstant = vi.fn();
+    await expect(client.ask({ text: 'no live versions' }, onInstant)).resolves.toEqual(answer);
+    expect(onInstant).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledWith(
+      'http://hub/ask',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ accept: 'application/json', authorization: 'Bearer t' }),
+      }),
+    );
+    const failing = createAskClient({
+      url: 'http://hub',
+      stream: false,
+      fetch: async () => new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429 }),
+    });
+    await expect(failing.ask({ text: 'x' })).rejects.toMatchObject({ code: 'rate_limited' });
+  });
+
   it('undoes only through a request or rule route', async () => {
     const fetch = vi.fn(async () => new Response(null, { status: 204 }));
     const client = createAskClient({ url: 'http://hub.test', fetch });

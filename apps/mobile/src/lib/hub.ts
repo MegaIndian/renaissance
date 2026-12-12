@@ -47,6 +47,6 @@ export const askClientSource = {
   make(): AskClient | null {
     const { session } = sessionStore.get();
     const url = session ? hubUrlFor(session) : null;
-    return session && url ? createAskClient({ url, token: session.token }) : null;
+    return session && url ? createAskClient({ url, token: session.token, stream: false }) : null;
   },
 };

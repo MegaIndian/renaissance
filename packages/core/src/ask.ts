@@ -131,6 +131,11 @@ export interface AskClientOptions {
   url: string;
   token?: string;
   fetch?: typeof fetch;
+  /**
+   * `false`: one JSON answer instead of the event stream, for a fetch that cannot read a body as
+   * it arrives (React Native's). `onInstant` is then not called.
+   */
+  stream?: boolean;
 }
 
 export function createAskClient(options: AskClientOptions) {
@@ -161,6 +166,16 @@ export function createAskClient(options: AskClientOptions) {
       onInstant?: (instant: InstantResults) => void,
       signal?: AbortSignal,
     ): Promise<AskResponse> {
+      if (options.stream === false) {
+        const res = await doFetch(`${base}/ask`, {
+          method: 'POST',
+          headers: { ...auth, 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify(input),
+          ...(signal ? { signal } : {}),
+        });
+        if (!res.ok) throw await failure(res);
+        return AskResponse.parse(await res.json());
+      }
       const res = await doFetch(`${base}/ask?stream=1`, {
         method: 'POST',
         headers: { ...auth, 'content-type': 'application/json', accept: 'text/event-stream' },
