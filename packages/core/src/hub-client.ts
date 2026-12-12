@@ -9,6 +9,7 @@ import {
   AlreadyHere,
   AlreadyRequested,
   CatalogueSearch,
+  CrashReporting,
   Discover,
   ErrorLogRow,
   HubEvent,
@@ -128,6 +129,8 @@ export function createHubClient(options: HubClientOptions) {
     reportErrors: (report: ClientErrorReport) => call(z.undefined(), 'POST', '/log', report),
     /** The error log, newest first: the player's and the hub's own problems. */
     errorLog: (limit = 200) => call(ErrorLogRow.array(), 'GET', `/log?limit=${limit}`),
+    /** Whether shared crash reports go on to an error service, and its host (F71). */
+    crashReporting: () => call(CrashReporting, 'GET', '/log/reporting'),
     /** The caller's own requests and the ones they watch, newest first. */
     requests: () => call(MusicRequest.array(), 'GET', '/requests'),
     request: (id: string) => call(MusicRequest, 'GET', `/requests/${encodeURIComponent(id)}`),

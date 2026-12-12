@@ -7,6 +7,8 @@
 import { createStore } from '@renaissance/core';
 import type { ClientErrorEntry, ClientErrorReport } from '@renaissance/core';
 
+import { crashConsent } from './crash-consent';
+
 type Sender = (report: ClientErrorReport) => Promise<unknown>;
 
 /** The ones this tab reported, newest first, for Settings while the hub cannot be reached. */
@@ -50,6 +52,9 @@ export function reportError(
     message: message.slice(0, 500) || kind,
     detail: { ...detail, ...describe(error) },
   };
+  // Shared on only with this device's yes at the time it happened (F71).
+  const share = crashConsent();
+  if (share === 'errors' || share === 'playing') entry.share = share;
   // The same problem tapped ten times in a row is one row a second, not ten.
   const key = `${entry.kind}|${entry.message}|${JSON.stringify(entry.detail)}`;
   const now = Date.now();

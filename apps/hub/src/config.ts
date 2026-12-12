@@ -6,6 +6,9 @@
  */
 import { z } from 'zod';
 
+import { parseDsn } from './report/forward.js';
+import type { Dsn } from './report/forward.js';
+
 /** Absent or blank means "not configured"; anything else must be a URL. */
 const optionalUrl = z
   .string()
@@ -40,6 +43,11 @@ const flag = z
   .trim()
   .default('false')
   .transform((v) => ['1', 'true', 'yes', 'on'].includes(v.toLowerCase()));
+
+/** A blank number (`NAME=` copied from `.env.example`) takes the default instead of 0. */
+function blankIsUnset<T extends z.ZodType>(inner: T) {
+  return z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), inner);
+}
 
 /** The web app's Vite dev server; allowed by default outside production so a fresh clone just works. */
 export const DEV_CORS_ORIGINS = ['http://localhost:5173'] as const;
@@ -84,6 +92,17 @@ const schema = z.object({
   NAVIDROME_PASSWORD: secret,
   /** Sent to MusicBrainz as the User-Agent contact, as its etiquette asks. */
   RENAISSANCE_CONTACT: optionalText,
+  /**
+   * Crash reports (F71): a Sentry or GlitchTip DSN. Unset: everything stays in the hub's own error
+   * log. Set: the hub's errors and the problems a device chose to share are forwarded, scrubbed.
+   */
+  RENAISSANCE_SENTRY_DSN: secret,
+  /** The share of crash reports forwarded, 0 to 1. */
+  RENAISSANCE_SENTRY_SAMPLE_RATE: blankIsUnset(z.coerce.number().min(0).max(1).default(1)),
+  /** Crash reports a minute the hub forwards at most; past it they are dropped. */
+  RENAISSANCE_SENTRY_PER_MINUTE: blankIsUnset(z.coerce.number().int().min(1).max(600).default(30)),
+  /** The build's commit, the forwarded events' release; `hub@<version>` when unset. */
+  RENAISSANCE_BUILD_SHA: optionalText,
 });
 
 export interface HubConfig {
@@ -110,6 +129,9 @@ export interface HubConfig {
   lidarr: { url: string | undefined; apiKey: string | undefined; rootFolder: string | undefined };
   slskd: { url: string | undefined; apiKey: string | undefined };
   navidrome: { url: string | undefined; user: string | undefined; password: string | undefined };
+  /** Crash-report forwarding (F71); undefined when no DSN is set. */
+  sentry: { dsn: Dsn; sampleRate: number; perMinute: number } | undefined;
+  buildSha: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -126,6 +148,20 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new ConfigError(`Invalid hub configuration: ${issues}`);
   }
   const e = parsed.data;
+  let sentry: HubConfig['sentry'];
+  if (e.RENAISSANCE_SENTRY_DSN) {
+    const dsn = parseDsn(e.RENAISSANCE_SENTRY_DSN);
+    // The value itself is a secret: the message names the variable, never what it holds.
+    if (!dsn)
+      throw new ConfigError(
+        'Invalid hub configuration: RENAISSANCE_SENTRY_DSN: not a DSN (https://<key>@<host>/<project id>)',
+      );
+    sentry = {
+      dsn,
+      sampleRate: e.RENAISSANCE_SENTRY_SAMPLE_RATE,
+      perMinute: e.RENAISSANCE_SENTRY_PER_MINUTE,
+    };
+  }
   const production = e.NODE_ENV === 'production';
   const corsOrigins =
     e.RENAISSANCE_HUB_CORS_ORIGINS.length > 0 || production
@@ -154,6 +190,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     lidarr: { url: e.LIDARR_URL, apiKey: e.LIDARR_API_KEY, rootFolder: e.LIDARR_ROOT_FOLDER },
     slskd: { url: e.SLSKD_URL, apiKey: e.SLSKD_API_KEY },
     navidrome: { url: e.NAVIDROME_URL, user: e.NAVIDROME_USER, password: e.NAVIDROME_PASSWORD },
+    sentry,
+    buildSha: e.RENAISSANCE_BUILD_SHA,
   };
 }
 
@@ -180,5 +218,6 @@ export function describe(config: HubConfig): Record<string, string | number | bo
       config.navidrome.url !== undefined &&
       config.navidrome.user !== undefined &&
       config.navidrome.password !== undefined,
+    crashReports: config.sentry !== undefined,
   };
 }
