@@ -116,7 +116,8 @@ interface Active {
   session: Session;
   /** Fired by `stop`: a sync in flight sends no further page and the one in flight is aborted. */
   abort: AbortController;
-  stop: () => void;
+  /** Resolves once the store is closed. */
+  stop: () => Promise<void>;
   retry: (ms: number) => void;
 }
 
@@ -127,7 +128,8 @@ export interface LibraryController {
   readonly key: string | null;
   refresh(options?: { full?: boolean }): Promise<void>;
   start(adapter: ServerAdapter, session: Session): Promise<void>;
-  stop(): void;
+  /** Resolves once the user's store is closed, so its file can be deleted. */
+  stop(): Promise<void>;
   broadcastChange(): void;
   patchItems(kind: CacheKind, update: Update, options?: { broadcast?: boolean }): void;
   addItems(kind: CacheKind, items: CacheItem[]): void;
@@ -150,10 +152,12 @@ export function createLibraryController(platform: LibraryPlatform): LibraryContr
    */
   let missedIds = new Set<string>();
   /**
-   * Local patches made while a sync is in flight. The sync built its snapshot from a read that began
-   * before the patch, so each is replayed on the result before it is shown.
+   * Local patches and additions made while a sync is in flight. The sync built its snapshot from a
+   * read that began before them, so each is replayed on the result before it is shown.
    */
-  let pendingPatches: { kind: CacheKind; update: Update }[] = [];
+  let pendingPatches: (
+    { kind: CacheKind; update: Update } | { kind: CacheKind; add: CacheItem[] }
+  )[] = [];
   let retryDelay = RETRY_FIRST_MS;
   /** Bumped by every start and stop, so a start that lost the race while opening its store gives up. */
   let generation = 0;
@@ -198,6 +202,14 @@ export function createLibraryController(platform: LibraryPlatform): LibraryContr
         retryDelay = RETRY_FIRST_MS;
         let snapshot = result.snapshot;
         for (const patch of pendingPatches) {
+          if ('add' in patch) {
+            const added = withAdded(snapshot, patch.kind, patch.add);
+            snapshot = added.snapshot;
+            if (added.fresh.length) {
+              void current.store.write(patch.kind, added.fresh).catch(log('cache write failed'));
+            }
+            continue;
+          }
           const applied = applyPatch(snapshot, patch.kind, patch.update);
           snapshot = applied.snapshot;
           // The disk copy may hold the server's row from the sync; the patch is the newer truth.
@@ -259,7 +271,7 @@ export function createLibraryController(platform: LibraryPlatform): LibraryContr
   async function start(adapter: ServerAdapter, session: Session): Promise<void> {
     const key = libraryKey(session);
     if (active?.key === key) return;
-    stop();
+    void stop();
     const mine = ++generation;
     patchSync({ status: 'loading', progress: null, error: null });
     const { store, persisted } = await platform.openStore(key);
@@ -306,7 +318,7 @@ export function createLibraryController(platform: LibraryPlatform): LibraryContr
         if (retryTimer !== undefined) clearTimeout(retryTimer);
         stopResume();
         stopPeers();
-        void store.close?.().catch(log('store close failed'));
+        return (store.close?.() ?? Promise.resolve()).catch(log('store close failed'));
       },
     };
     try {
@@ -319,9 +331,9 @@ export function createLibraryController(platform: LibraryPlatform): LibraryContr
     await refresh();
   }
 
-  function stop(): void {
+  function stop(): Promise<void> {
     generation += 1;
-    active?.stop();
+    const closed = active?.stop() ?? Promise.resolve();
     active = null;
     syncing = null;
     syncingFull = false;
@@ -329,6 +341,7 @@ export function createLibraryController(platform: LibraryPlatform): LibraryContr
     missedIds = new Set();
     retryDelay = RETRY_FIRST_MS;
     state.set(initialState());
+    return closed;
   }
 
   /** Tell the other instances signed in as the same user to refresh from the server. */
@@ -362,17 +375,10 @@ export function createLibraryController(platform: LibraryPlatform): LibraryContr
 
   /** Add brand-new items (a created playlist, a song a push named) to the snapshot and the store. */
   function addItems(kind: CacheKind, items: CacheItem[]): void {
-    const { snapshot } = state.get();
-    const listKey = LIST_KEY[kind];
-    const existing = new Set((snapshot[listKey] as CacheItem[]).map((i) => i.id));
-    const fresh = [
-      ...new Map(items.filter((i) => !existing.has(i.id)).map((i) => [i.id, i])).values(),
-    ];
+    const { snapshot, fresh } = withAdded(state.get().snapshot, kind, items);
     if (!fresh.length) return;
-    setSnapshot({
-      ...snapshot,
-      [listKey]: [...(snapshot[listKey] as CacheItem[]), ...fresh],
-    } as LibrarySnapshot);
+    if (syncing) pendingPatches.push({ kind, add: fresh });
+    setSnapshot(snapshot);
     const current = active;
     if (current) {
       void current.store.write(kind, fresh).catch(log('cache write failed'));
@@ -442,5 +448,26 @@ export function createLibraryController(platform: LibraryPlatform): LibraryContr
     patchItems,
     addItems,
     applyUserDataChanges,
+  };
+}
+
+/** The snapshot with the items it does not hold yet appended, and which those were. */
+function withAdded(
+  snapshot: LibrarySnapshot,
+  kind: CacheKind,
+  items: CacheItem[],
+): { snapshot: LibrarySnapshot; fresh: CacheItem[] } {
+  const listKey = LIST_KEY[kind];
+  const existing = new Set((snapshot[listKey] as CacheItem[]).map((i) => i.id));
+  const fresh = [
+    ...new Map(items.filter((i) => !existing.has(i.id)).map((i) => [i.id, i])).values(),
+  ];
+  if (!fresh.length) return { snapshot, fresh };
+  return {
+    snapshot: {
+      ...snapshot,
+      [listKey]: [...(snapshot[listKey] as CacheItem[]), ...fresh],
+    } as LibrarySnapshot,
+    fresh,
   };
 }

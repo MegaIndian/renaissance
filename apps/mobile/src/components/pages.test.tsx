@@ -1,15 +1,19 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import type { Playlist } from '@renaissance/core';
+import { QueryClient } from '@tanstack/react-query';
+import { StyleSheet } from 'react-native';
 
 import AlbumPage from '@/app/album/[id]';
 import ArtistPage from '@/app/artist/[id]';
 import Favorites from '@/app/favorites';
 import GenrePage from '@/app/genre/[name]';
-import NowPlaying from '@/app/now-playing';
+import NowPlaying, { streamDetails } from '@/app/now-playing';
 import PlaylistPage from '@/app/playlist/[id]';
 import SettingsScreen from '@/app/settings';
 import { Dialogs } from '@/components/Dialogs';
 import { TrackMenu } from '@/components/TrackMenu';
 import { addToQueue, playNext, toggleFavorite } from '@/lib/actions';
+import { addToPlaylist } from '@/lib/playlist-actions';
 import { openDialog } from '@/lib/dialogs';
 import { libraryStore } from '@/lib/library';
 import { openTrackMenu } from '@/lib/menu';
@@ -17,7 +21,7 @@ import { getPlayer, resetPlayerForTests } from '@/lib/player';
 import { sessions, sessionStore } from '@/lib/session';
 import { settingsStore } from '@/lib/settings';
 import { toastStore } from '@/lib/toast';
-import { album, artist, setLibrary, signIn, track } from '@/test/fixtures';
+import { album, artist, setLibrary, signIn, signOutForTests, track } from '@/test/fixtures';
 import { renderWithApp } from '@/test/render';
 import { params, router } from '@/test/router';
 
@@ -69,6 +73,23 @@ const t = ((key: string, values?: Record<string, unknown>) =>
   values ? `${key} ${JSON.stringify(values)}` : key) as never;
 
 describe('actions', () => {
+  it('a playlist count is set from what the server reads back, never added twice', async () => {
+    fakeServer();
+    const counted = () =>
+      (libraryStore.get().snapshot.playlists.find((p) => p.id === 'p1') as Playlist).trackCount;
+    await addToPlaylist(
+      playlist,
+      [tracks[0]!],
+      t,
+      new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } }),
+      {
+        quiet: true,
+      },
+    );
+    // The read-back has two entries: that is the count, whatever was patched first.
+    expect(counted()).toBe(2);
+  });
+
   it('a heart changes the cache at once, tells the server, and undoes', async () => {
     const { favorites } = fakeServer();
     await toggleFavorite('track', tracks[0]!, t);
@@ -183,6 +204,54 @@ describe('pages', () => {
     expect(getPlayer().snapshot.status).toBe('paused');
     await fireEvent.press(screen.getByTestId('open-queue'));
     expect(router.push).toHaveBeenCalledWith('/queue');
+  });
+
+  it('now playing fits a small phone: the art shrinks to the height the controls leave', async () => {
+    fakeServer();
+    await act(async () => getPlayer().playTracks(tracks, 1));
+    await renderWithApp(<NowPlaying />);
+    const layout = (width: number, height: number) => ({
+      nativeEvent: { layout: { x: 0, y: 0, width, height } },
+    });
+    const side = () => StyleSheet.flatten(screen.getByTestId('now-playing-art').props.style).width;
+    // iPhone SE: 375 × 548 under the header; a two-line title makes the controls 300 tall.
+    await fireEvent(screen.getByTestId('now-playing-screen'), 'layout', layout(375, 548));
+    await fireEvent(screen.getByTestId('now-playing-controls'), 'layout', layout(327, 300));
+    const small = side() as number;
+    // Art, padding and controls fit in the screen's height.
+    expect(small).toBeLessThan(548 - 300);
+    expect(small).toBeGreaterThan(100);
+    // A tall phone keeps the art at the width of the screen.
+    await fireEvent(screen.getByTestId('now-playing-screen'), 'layout', layout(402, 874));
+    expect(side()).toBeGreaterThan(300);
+  });
+
+  it('advanced mode names direct play or transcoding, codec, bitrate and sample rate', () => {
+    const t = ((key: string) => (key === 'player.direct' ? 'Direct play' : 'Transcoded')) as never;
+    const flac = { ...tracks[0]!, codec: 'flac', bitrate: 1_411_000, sampleRate: 44_100 };
+    expect(streamDetails(flac, 'direct', 'original', t)).toBe(
+      'Direct play · FLAC · 1411 kbps · 44.1 kHz',
+    );
+    expect(streamDetails(flac, 'transcode', { maxBitrate: 192_000 } as never, t)).toBe(
+      'Transcoded · MP3 · 192 kbps · 44.1 kHz',
+    );
+    expect(streamDetails(flac, null, 'original', t)).toBeNull();
+  });
+
+  it('settings: signed out, the Account card offers Sign in; the mode switch turns advanced on', async () => {
+    fakeServer();
+    signOutForTests();
+    await renderWithApp(<SettingsScreen />);
+    expect(
+      screen.getByText('Not signed in. Sign in to play your library on this phone.'),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('settings-sign-in'));
+    expect(router.push).toHaveBeenCalledWith('/sign-in');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Advanced' }));
+    expect(settingsStore.get().mode).toBe('advanced');
+    expect(screen.getByText('Diagnostics arrive in phase 9')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Simple' }));
+    expect(settingsStore.get().mode).toBe('simple');
   });
 
   it('settings: theme and quality apply at once; sign out ends the session', async () => {

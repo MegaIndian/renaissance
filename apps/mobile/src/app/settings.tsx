@@ -1,5 +1,6 @@
 import type { Settings, StreamingQuality } from '@renaissance/core';
 import Constants from 'expo-constants';
+import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Switch, Text, View } from 'react-native';
 import type { ReactNode } from 'react';
@@ -18,11 +19,12 @@ import { useTheme } from '@/lib/theme';
 import { useStoreValue } from '@/lib/useStore';
 
 /**
- * Settings (F67 subset): account and sign-out, language, theme, streaming quality per network,
- * album-aware shuffle, the library refresh. Each change applies at once and is kept on the phone.
+ * Settings (F67 subset): account with sign-in or sign-out, simple or advanced mode (F84),
+ * language, theme, streaming quality per network, album-aware shuffle, the library refresh. Each change applies at once and is kept on the phone.
  */
 function SettingsScreenContent() {
   const { t } = useTranslation();
+  const router = useRouter();
   const { colors, radius, space, type, scale } = useTheme();
   const session = useSession();
   const settings = useStoreValue(settingsStore);
@@ -70,7 +72,29 @@ function SettingsScreenContent() {
               onPress={() => void sessions.signOut()}
             />
           </>
+        ) : session.status === 'signedOut' ? (
+          <>
+            <Text style={caption}>{t('settings.signedOut')}</Text>
+            <Button
+              testID="settings-sign-in"
+              tone="primary"
+              title={t('signIn.submit')}
+              onPress={() => router.push('/sign-in')}
+            />
+          </>
         ) : null}
+      </Card>
+      <Card title={t('settings.mode')}>
+        <SegmentedControl<Settings['mode']>
+          label={t('settings.mode')}
+          value={settings.mode}
+          options={[
+            { value: 'simple', label: t('settings.modeSimple') },
+            { value: 'advanced', label: t('settings.modeAdvanced') },
+          ]}
+          onChange={(mode) => updateSettings({ mode })}
+        />
+        <Text style={caption}>{t('settings.modeHelpMobile')}</Text>
       </Card>
       <Card title={t('settings.language')}>
         <LanguageSwitch />
@@ -160,6 +184,9 @@ function SettingsScreenContent() {
           {t('settings.version', { version: Constants.expoConfig?.version ?? '0.0.0' })}
         </Text>
         <Text style={caption}>{t('settings.licence')}</Text>
+        {settings.mode === 'advanced' ? (
+          <Text style={caption}>{t('settings.diagnosticsLater')}</Text>
+        ) : null}
       </Card>
     </ScrollView>
   );

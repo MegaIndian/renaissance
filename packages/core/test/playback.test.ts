@@ -249,11 +249,14 @@ describe('Player', () => {
     expect(player.snapshot.queue.items.map((t) => t.id)).toEqual(['1', '2', '3']);
     expect(player.snapshot.status).toBe('playing');
     expect(audio.log.filter((l) => l.startsWith('load')).length).toBe(loads);
-    // The current song changed since (removed while playing): the old queue comes back paused.
+    // The current song changed since (removed while playing): the old queue comes back paused,
+    // at the start of its song, not at the position the other song had reached.
     player.removeAt(0);
+    audio.tick(90);
     player.revert(before);
     expect(player.snapshot.status).toBe('paused');
     expect(player.snapshot.queue.index).toBe(0);
+    expect(player.snapshot.position).toBe(0);
   });
 
   it('empty-queue adds start playback', () => {

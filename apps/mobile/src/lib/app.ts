@@ -30,12 +30,14 @@ export function startApp(queryClient: QueryClient): void {
       void startLibrary(state.adapter, state.session);
       restoreQueue(state.session.userId);
     } else if (state.status === 'signedOut') {
-      stopLibrary();
+      const closed = stopLibrary();
       getPlayer().clear();
       queryClient.clear();
       if (lastSession && state.reason !== 'expired') {
-        void deleteLibrary(lastSession);
-        forgetQueue(lastSession.userId);
+        const ended = lastSession;
+        // SQLite will not delete an open database: wait for the store to close first.
+        void closed.then(() => deleteLibrary(ended));
+        forgetQueue(ended.userId);
       }
       lastSession = null;
     }

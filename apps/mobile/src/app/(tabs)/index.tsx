@@ -5,18 +5,19 @@ import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 
 import { Button, LinkButton } from '@/components/Button';
-import { TrackCard } from '@/components/Cards';
+import { AlbumCard, TrackCard } from '@/components/Cards';
 import { EmptyState } from '@/components/EmptyState';
 import { Icon } from '@/components/Icon';
 import { Row, RowItem } from '@/components/Row';
 import { SyncStatus } from '@/components/SyncStatus';
 import { playNow } from '@/lib/actions';
 import { useLibrary, useRecentlyPlayed, useSession } from '@/lib/queries';
+import { useMode } from '@/lib/settings';
 import { useTheme } from '@/lib/theme';
 
 /**
- * Simple-mode home (F7, F84), mirroring web: greeting and three rows (My songs, Recently played,
- * Made for you) in big type. Signed out, one EmptyState carries the only primary action: Sign in.
+ * Home (F7, F84), mirroring web: greeting and three rows (My songs, Recently played, Made for you)
+ * in big type; advanced adds Recently added and Most played and names the phase mixes arrive in. Signed out, one EmptyState carries the only primary action: Sign in.
  */
 export default function Home() {
   const { t } = useTranslation();
@@ -24,6 +25,22 @@ export default function Home() {
   const session = useSession();
   const { snapshot, ready } = useLibrary();
   const recent = useRecentlyPlayed(12);
+  const mode = useMode();
+  const recentlyAdded = useMemo(
+    () =>
+      snapshot.albums.length
+        ? { albums: sortItems(snapshot.albums, 'dateAdded').slice(0, 12), tracks: [] as Track[] }
+        : { albums: [], tracks: sortItems(snapshot.tracks, 'dateAdded').slice(0, 12) },
+    [snapshot.albums, snapshot.tracks],
+  );
+  const mostPlayed = useMemo(
+    () =>
+      sortItems(
+        snapshot.tracks.filter((x) => x.playCount > 0),
+        'playCount',
+      ).slice(0, 12),
+    [snapshot.tracks],
+  );
   const favorites = useMemo(
     () =>
       sortItems(
@@ -140,6 +157,31 @@ export default function Home() {
       >
         {trackRow(recent)}
       </Row>
+      {mode === 'advanced' ? (
+        <>
+          <Row
+            title={t('home.recentlyAdded')}
+            empty={t('home.recentlyAddedEmpty')}
+            count={recentlyAdded.albums.length + recentlyAdded.tracks.length}
+            pending={!ready}
+          >
+            {recentlyAdded.albums.map((album) => (
+              <RowItem key={album.id}>
+                <AlbumCard album={album} />
+              </RowItem>
+            ))}
+            {trackRow(recentlyAdded.tracks)}
+          </Row>
+          <Row
+            title={t('home.mostPlayed')}
+            empty={t('home.mostPlayedEmpty')}
+            count={mostPlayed.length}
+            pending={!ready}
+          >
+            {trackRow(mostPlayed)}
+          </Row>
+        </>
+      ) : null}
       <View style={{ gap: space[2] }}>
         <Text
           accessibilityRole="header"
@@ -151,7 +193,11 @@ export default function Home() {
         >
           {t('home.mixes')}
         </Text>
-        <EmptyState title={t('home.mixesEmpty')} quiet />
+        <EmptyState
+          title={t('home.mixesEmpty')}
+          {...(mode === 'advanced' ? { description: t('home.mixesPhase') } : {})}
+          quiet={mode !== 'advanced'}
+        />
       </View>
       {snapshot.tracks.length ? (
         <Button

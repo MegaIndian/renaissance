@@ -173,11 +173,15 @@ export default function SignIn() {
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? undefined : 'height'}
       style={{ flex: 1 }}
     >
+      {/* iOS insets the scroll by the keyboard's real overlap (the header above made a padding
+          guess too short), so "Use Quick Connect instead" can always be scrolled into view. */}
       <ScrollView
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        keyboardDismissMode="interactive"
         contentContainerStyle={{ padding: space[4], gap: space[4] }}
         style={{ backgroundColor: colors.background }}
       >

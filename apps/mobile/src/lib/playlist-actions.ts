@@ -93,11 +93,13 @@ export async function deletePlaylist(
   }
 }
 
-function setPlaylistCount(playlistId: string, delta: number): void {
+/**
+ * Set a playlist's song count to a number, not by a delta: a patch made during a sync is replayed
+ * on the sync's result, which may already carry the server's new count.
+ */
+function setPlaylistCount(playlistId: string, count: number): void {
   patchItems('playlist', (p) =>
-    p.id === playlistId
-      ? { ...p, trackCount: Math.max(0, ((p as Playlist).trackCount ?? 0) + delta) }
-      : p,
+    p.id === playlistId ? { ...p, trackCount: Math.max(0, count) } : p,
   );
 }
 
@@ -116,8 +118,9 @@ export async function addToPlaylist(
       playlist.id,
       tracks.map((x) => x.id),
     );
-    setPlaylistCount(playlist.id, tracks.length);
+    setPlaylistCount(playlist.id, (playlist.trackCount ?? 0) + tracks.length);
     const entries = await adapter.library(session).playlistTracks(playlist.id);
+    setPlaylistCount(playlist.id, entries.length);
     queryClient.setQueryData(queryKeys.playlistTracks(playlist.id), entries);
     if (options.quiet) return;
     // Jellyfin appends: the added entries are the last ones.
@@ -157,8 +160,9 @@ export async function removeFromPlaylist(
   try {
     const { adapter, session } = current();
     await adapter.playlists.removeEntries(session, playlist.id, entryIds);
-    setPlaylistCount(playlist.id, -entryIds.length);
+    setPlaylistCount(playlist.id, (playlist.trackCount ?? 0) - entryIds.length);
     const entries = await adapter.library(session).playlistTracks(playlist.id);
+    setPlaylistCount(playlist.id, entries.length);
     queryClient.setQueryData(queryKeys.playlistTracks(playlist.id), entries);
     if (options.quiet) return;
     const removed = options.tracks;

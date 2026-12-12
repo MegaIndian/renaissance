@@ -58,6 +58,8 @@
     "errorLogFailed": "The request service could not be reached; showing this browser's own.",
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
-    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own."
+    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own.",
+    "signedOut": "Not signed in. Sign in to play your library on this phone.",
+    "modeHelpMobile": "Simple keeps the big type and three rows on Home. Advanced adds Recently added and Most played on Home, and the stream's details on the now-playing screen."
   }
 }

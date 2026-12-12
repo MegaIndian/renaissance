@@ -15,6 +15,7 @@ import { Row, RowItem } from '@/components/Row';
 import { TrackRow } from '@/components/TrackRow';
 import { PageShell } from '@/components/Shell';
 import { playNow, toggleFavorite } from '@/lib/actions';
+import { splitDiscography } from '@/lib/discography';
 import { openTrackMenu } from '@/lib/menu';
 import { artistNameOf } from '@/lib/names';
 import {
@@ -61,8 +62,7 @@ function ArtistPageContent() {
       </View>
     );
   }
-  const full = albums.filter((a) => (a.trackCount ?? 0) > 6);
-  const singles = albums.filter((a) => (a.trackCount ?? 0) <= 6);
+  const { albums: full, singles } = splitDiscography(albums);
   const bio = artist.bio?.trim();
   const shortBio = bio && bio.length > 280 && !bioOpen ? `${bio.slice(0, 280).trimEnd()}…` : bio;
   const heading = (text: string) => (

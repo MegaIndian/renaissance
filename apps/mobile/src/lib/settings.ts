@@ -6,6 +6,7 @@ import { createStore, defaultSettings, parseSettings } from '@renaissance/core';
 import type { Settings } from '@renaissance/core';
 
 import { getItem, setItem } from './kv';
+import { useStoreSlice } from './useStore';
 
 const STORAGE_KEY = 'renaissance.settings';
 
@@ -27,6 +28,11 @@ export function loadSettings(): void {
 
 export function updateSettings(patch: Partial<Settings>): void {
   settingsStore.set((s) => parseSettings({ ...s, ...patch }));
+}
+
+/** Simple or advanced (F84), live; advanced adds the details web shows in that mode. */
+export function useMode(): Settings['mode'] {
+  return useStoreSlice(settingsStore, (s) => s.mode);
 }
 
 settingsStore.subscribe((settings) => {

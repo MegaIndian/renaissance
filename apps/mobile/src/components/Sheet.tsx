@@ -1,10 +1,21 @@
 import type { ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/lib/theme';
 
-/** A bottom sheet over a dimmed screen; a tap outside closes it. The menu and the dialogs use it. */
+/**
+ * A bottom sheet over a dimmed screen; a tap outside closes it. The menu and the dialogs use it.
+ * The sheet rises with the keyboard, so a dialog's field and buttons stay above it.
+ */
 export function Sheet({
   title,
   visible,
@@ -27,7 +38,10 @@ export function Sheet({
       animationType={reducedMotion ? 'none' : 'slide'}
       onRequestClose={onClose}
     >
-      <View style={styles.fill}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.fill}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={closeLabel}
@@ -61,7 +75,7 @@ export function Sheet({
           </Text>
           {children}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

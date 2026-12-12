@@ -323,6 +323,20 @@ describe('LibraryController', () => {
     c.stop();
   });
 
+  it('a playlist created during a sync is still there when the sync lands', async () => {
+    const s = fakeServer();
+    const { p, stores } = platform();
+    const c = createLibraryController(p);
+    await c.start(s.adapter, session);
+    const running = c.refresh();
+    c.addItems('playlist', [playlist('p9')]);
+    await running;
+    expect(c.state.get().snapshot.playlists.map((x) => x.id)).toContain('p9');
+    const stored = await stores.get(libraryKey(session))?.read('playlist');
+    expect(stored?.map((x) => x.id)).toContain('p9');
+    void c.stop();
+  });
+
   it('applies pushed user data, fetches unknown ids, and keeps the ones it could not get', async () => {
     const s = fakeServer();
     s.extra.set('t9', track('t9'));
@@ -375,6 +389,30 @@ describe('LibraryController', () => {
     await starting;
     expect(close).toHaveBeenCalled();
     expect(c.key).toBeNull();
+  });
+
+  it('stop resolves only once the store is closed, so its file can then be deleted', async () => {
+    const s = fakeServer();
+    let closeStore: () => void = () => undefined;
+    const close = vi.fn(() => new Promise<void>((resolve) => (closeStore = resolve)));
+    const c = createLibraryController({
+      openStore: () =>
+        Promise.resolve({
+          store: Object.assign(new MemoryLibraryStore(), { close }),
+          persisted: true,
+        }),
+    });
+    await c.start(s.adapter, session);
+    let stopped = false;
+    const stopping = c.stop().then(() => (stopped = true));
+    await Promise.resolve();
+    expect(close).toHaveBeenCalled();
+    expect(stopped).toBe(false);
+    closeStore();
+    await stopping;
+    expect(stopped).toBe(true);
+    // Nothing to close: resolves at once.
+    await expect(c.stop()).resolves.toBeUndefined();
   });
 
   it('applyPatch keeps album artists in step with a patched artist list', () => {

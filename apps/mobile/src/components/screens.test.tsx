@@ -10,6 +10,7 @@ import { NowPlayingBar } from '@/components/NowPlayingBar';
 import { TrackRow } from '@/components/TrackRow';
 import { getPlayer, resetPlayerForTests } from '@/lib/player';
 import { sessions } from '@/lib/session';
+import { settingsStore } from '@/lib/settings';
 import { toastStore } from '@/lib/toast';
 import { album, server, setLibrary, signIn, signOutForTests, track } from '@/test/fixtures';
 import { renderWithApp } from '@/test/render';
@@ -75,6 +76,22 @@ describe('Home', () => {
     expect(
       screen.getByText('Mixes built from what you play appear here, each named in words'),
     ).toBeTruthy();
+  });
+});
+
+describe('Home in advanced mode', () => {
+  it('adds Recently added and Most played, and names the phase mixes arrive in', async () => {
+    signIn({ library: () => ({ recentlyPlayed: () => Promise.resolve([]) }) } as never);
+    setLibrary([{ ...tracks[0]!, playCount: 3 }, tracks[1]!]);
+    settingsStore.set((s) => ({ ...s, mode: 'advanced' }));
+    try {
+      await renderWithApp(<Home />);
+      expect(screen.getByText('Recently added')).toBeTruthy();
+      expect(screen.getByText('Most played')).toBeTruthy();
+      expect(screen.getByText('Mixes arrive in phase 4.')).toBeTruthy();
+    } finally {
+      settingsStore.set((s) => ({ ...s, mode: 'simple' }));
+    }
   });
 });
 

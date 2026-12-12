@@ -308,16 +308,18 @@ export class Player {
 
   /**
    * Put back an earlier queue (an undo). When the song playing now is still the current one there,
-   * it keeps playing and only the rest of the queue changes; otherwise the queue is restored paused.
+   * it keeps playing and only the rest of the queue changes; otherwise the queue is restored paused,
+   * at the position reached only when its current song is the one current now (else at the start).
    */
   revert(queue: QueueState): void {
     const key = queue.keys[queue.index];
-    if (key !== undefined && key === this.loadedKey && key === this.queue.keys[this.queue.index]) {
+    const same = key !== undefined && key === this.queue.keys[this.queue.index];
+    if (same && key === this.loadedKey) {
       this.patch({ queue });
       this.preloadNext(queue);
       return;
     }
-    this.restore(queue, this.snapshot.position);
+    this.restore(queue, same ? this.snapshot.position : 0);
   }
 
   playNext(tracks: Track[]): void {
