@@ -6,11 +6,13 @@
  * returned, and says how many suggestions it left out.
  */
 import { HubClientError } from '@renaissance/core';
+import { AboutTarget } from '@renaissance/core/about';
 import type { AskAction, AskResponse } from '@renaissance/core/ask';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { NotInLibrary, askClientSource, perform } from '../lib/ask';
+import { AboutPanel } from './AboutPanel';
 import { Button, LinkButton } from './Button';
 import { Icon } from './Icon';
 import { focusRing } from './focus';
@@ -193,8 +195,15 @@ function ActionCard({ action, onShow }: { action: AskAction; onShow?: () => void
     typeof action.input.query === 'string'
       ? action.input.query
       : undefined;
-  const source =
-    action.tool === 'explain' ? (action.result as { source?: unknown } | undefined)?.source : null;
+  const explained =
+    action.tool === 'explain'
+      ? (action.result as { source?: unknown; about?: unknown; subject?: { title?: unknown } })
+      : undefined;
+  const source = explained?.source;
+  // The same About note as the album and artist pages (F81), fetched by the panel itself.
+  const about = AboutTarget.safeParse(explained?.about);
+  const aboutName =
+    typeof explained?.subject?.title === 'string' ? explained.subject.title : action.summary;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2">
@@ -230,6 +239,11 @@ function ActionCard({ action, onShow }: { action: AskAction; onShow?: () => void
         >
           {t('answer.source')}
         </a>
+      ) : null}
+      {about.success ? (
+        <div className="w-full">
+          <AboutPanel kind={about.data.kind} id={about.data.id} name={aboutName} compact />
+        </div>
       ) : null}
     </div>
   );
