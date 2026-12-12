@@ -2,11 +2,22 @@ import { HubClientError } from '@renaissance/core';
 import type { HubClient } from '@renaissance/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { followHouse, houseStore, loadMe, meStore, resetHouseForTests } from './house-requests';
+import {
+  followHouse,
+  houseStore,
+  loadMe,
+  meStore,
+  putHouseRequest,
+  resetHouseForTests,
+  saveScope,
+  savedScope,
+} from './house-requests';
 import { EVENTS_RETRY_MS } from './hub';
+import { request } from '../test/hub';
 
 afterEach(() => {
   vi.useRealTimers();
+  localStorage.clear();
   resetHouseForTests();
 });
 
@@ -54,5 +65,22 @@ describe('the whole house (F63)', () => {
     stopDropped();
     await vi.advanceTimersByTimeAsync(EVENTS_RETRY_MS * 2);
     expect(dropped.requests).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the stream's newer copy over an admin's older retry answer", () => {
+    const failed = request({ status: 'failed', updatedAt: '2026-12-12T10:00:00.050Z' });
+    putHouseRequest(failed);
+    putHouseRequest(request({ status: 'requested', updatedAt: '2026-12-12T10:00:00.000Z' }));
+    expect(houseStore.get().requests.get(failed.id)?.status).toBe('failed');
+  });
+
+  it('remembers Mine or Whole house per profile', () => {
+    expect(savedScope('u1')).toBe('mine');
+    saveScope('u1', 'house');
+    expect(savedScope('u1')).toBe('house');
+    expect(savedScope('u2')).toBe('mine');
+    expect(savedScope(null)).toBe('mine');
+    saveScope('u1', 'mine');
+    expect(savedScope('u1')).toBe('mine');
   });
 });

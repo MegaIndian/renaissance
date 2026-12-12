@@ -50,6 +50,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.clear();
   setHubForTests(null);
   resetHouseForTests();
   updateSettings({ mode: 'simple' });
@@ -320,6 +321,94 @@ describe('Requests tab', () => {
     await user.click(screen.getByRole('radio', { name: 'Mine' }));
     expect(screen.getByText('Fireman')).toBeInTheDocument();
     expect(screen.queryByText('Tum Hi Ho')).toBeNull();
+  });
+
+  it("keeps a member's Failed in the whole house when the stream beats the retry's answer", async () => {
+    updateSettings({ mode: 'advanced' });
+    const moms = request({
+      id: '88888888-8888-4888-8888-888888888888',
+      title: 'Tum Hi Ho',
+      requestedBy: 'u-mom',
+      requestedByName: 'Mom',
+      status: 'failed',
+      reason: 'no_candidates',
+      updatedAt: '2026-12-12T09:00:00.000Z',
+    });
+    let emit: (e: HubEvent) => void = () => {};
+    const admin = client('admin', {
+      requests: vi.fn(async (scope?: string) => (scope === 'house' ? [moms] : [])),
+      retryRequest: vi.fn(async () => {
+        emit({
+          type: 'request',
+          request: { ...moms, status: 'failed', updatedAt: '2026-12-12T10:00:00.050Z' },
+        });
+        return {
+          ...moms,
+          status: 'requested',
+          reason: undefined,
+          updatedAt: '2026-12-12T10:00:00.000Z',
+        };
+      }),
+    });
+    emit = admin.emitHouse;
+    setHubForTests(admin.client);
+    renderWithI18n(<Requests />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: 'Whole house' }));
+    await user.click(await screen.findByRole('button', { name: 'Try again: Tum Hi Ho' }));
+    await act(async () => {});
+    expect(houseStore.get().requests.get(moms.id)?.status).toBe('failed');
+    expect(screen.getByText('Failed')).toBeInTheDocument();
+    expect(screen.queryByText('Requested')).toBeNull();
+  });
+
+  it('shows one row per person when two people asked for the same song', async () => {
+    updateSettings({ mode: 'advanced' });
+    const moms = request({
+      id: '88888888-8888-4888-8888-888888888888',
+      title: 'Tum Hi Ho',
+      artist: 'Arijit Singh',
+      requestedBy: 'u-mom',
+      requestedByName: 'Mom',
+    });
+    const dads = request({
+      ...moms,
+      id: '99999999-9999-4999-8999-999999999999',
+      requestedBy: 'u-dad',
+      requestedByName: 'Dad',
+    });
+    setHubForTests(
+      client('admin', {
+        requests: vi.fn(async (scope?: string) => (scope === 'house' ? [moms, dads] : [])),
+      }).client,
+    );
+    renderWithI18n(<Requests />);
+    await userEvent.setup().click(await screen.findByRole('radio', { name: 'Whole house' }));
+    expect(await screen.findByText(/asked by Mom/)).toBeInTheDocument();
+    expect(screen.getByText(/asked by Dad/)).toBeInTheDocument();
+    expect(screen.getByText('2 requests')).toBeInTheDocument();
+  });
+
+  it("opens on the admin's last choice after a reload, per profile", async () => {
+    updateSettings({ mode: 'advanced' });
+    const house = () =>
+      client('admin', { requests: vi.fn(async (scope?: string) => (scope === 'house' ? [] : [])) });
+    setHubForTests(house().client);
+    const first = renderWithI18n(<Requests />);
+    await userEvent.setup().click(await screen.findByRole('radio', { name: 'Whole house' }));
+    first.unmount();
+
+    resetHouseForTests();
+    setHubForTests(house().client);
+    const reloaded = renderWithI18n(<Requests />);
+    expect(await screen.findByRole('radio', { name: 'Whole house' })).toBeChecked();
+    reloaded.unmount();
+
+    // Another profile on the same device starts on Mine.
+    resetHouseForTests();
+    setHubForTests(house().client, 'u2');
+    renderWithI18n(<Requests />);
+    expect(await screen.findByRole('radio', { name: 'Mine' })).toBeChecked();
   });
 
   it('speaks Gujarati from the lazy namespace', async () => {

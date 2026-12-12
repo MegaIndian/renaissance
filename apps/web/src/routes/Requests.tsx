@@ -15,7 +15,16 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusPill } from '../components/StatusPill';
-import { followHouse, houseStore, loadMe, meStore, putHouseRequest } from '../lib/house-requests';
+import {
+  followHouse,
+  houseStore,
+  loadMe,
+  meStore,
+  putHouseRequest,
+  saveScope,
+  savedScope,
+} from '../lib/house-requests';
+import type { RequestScope } from '../lib/house-requests';
 import {
   cancelRequest,
   hubStore,
@@ -31,8 +40,6 @@ import { effectiveMode, settingsStore } from '../lib/settings';
 import { toast } from '../lib/toast';
 import { useStoreValue } from '../lib/useStore';
 
-type Scope = 'mine' | 'house';
-
 /**
  * Every song and album this profile asked the hub for, newest first, with where each one is (F61 to
  * F63): a status pill per row, progress in words while it downloads, a plain sentence when it
@@ -46,12 +53,18 @@ export function Requests() {
   const hub = useStoreValue(hubStore);
   const me = useStoreValue(meStore);
   const simple = effectiveMode(useStoreValue(settingsStore)) === 'simple';
-  const [scope, setScope] = useState<Scope>('mine');
+  // The admin's last choice, per profile; the switch (and so the house) shows only for an admin.
+  const [chosen, setChosen] = useState<{ userId: string | null; scope: RequestScope } | null>(null);
+  const scope = chosen?.userId === hub.userId ? chosen.scope : savedScope(hub.userId);
+  const setScope = (next: RequestScope): void => {
+    setChosen({ userId: hub.userId, scope: next });
+    saveScope(hub.userId, next);
+  };
   const admin = me.client === hub.client && me.profile?.role === 'admin';
   const house = admin && !simple && scope === 'house';
   const mine = requestList(useStoreValue(requestsStore));
   const houseState = useStoreValue(houseStore);
-  const list = house ? requestList(houseState.requests) : mine;
+  const list = house ? requestList(houseState.requests, { perPerson: true }) : mine;
   // Re-render when the library changes, so a Ready song finds its art and becomes playable.
   useStoreValue(libraryStore);
 
@@ -75,7 +88,7 @@ export function Requests() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-heading font-semibold">{t('nav.requests')}</h1>
         {admin && !simple ? (
-          <SegmentedControl<Scope>
+          <SegmentedControl<RequestScope>
             label={t('requests.scope')}
             value={scope}
             options={[

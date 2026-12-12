@@ -8,7 +8,7 @@
 import { HubClientError, createStore } from '@renaissance/core';
 import type { HubClient, MusicRequest, Profile } from '@renaissance/core';
 
-import { EVENTS_RETRY_MS } from './hub';
+import { EVENTS_RETRY_MS, putNewer } from './hub';
 import { swallow } from './log';
 
 export const meStore = createStore<{ client: HubClient | null; profile: Profile | null }>({
@@ -47,7 +47,10 @@ export interface HouseState {
 export const houseStore = createStore<HouseState>({ status: 'idle', requests: new Map() });
 
 export function putHouseRequest(request: MusicRequest): void {
-  houseStore.set((s) => ({ ...s, requests: new Map(s.requests).set(request.id, request) }));
+  houseStore.set((s) => {
+    const requests = putNewer(s.requests, request);
+    return requests === s.requests ? s : { ...s, requests };
+  });
 }
 
 /**
@@ -94,6 +97,30 @@ export function followHouse(client: HubClient): () => void {
     if (timer) clearTimeout(timer);
     stopEvents?.();
   };
+}
+
+export type RequestScope = 'mine' | 'house';
+
+const SCOPE_KEY = 'renaissance.requests.scope';
+
+/** The Mine / Whole house choice this profile made last on this device; Mine when none. */
+export function savedScope(userId: string | null): RequestScope {
+  if (!userId) return 'mine';
+  try {
+    return localStorage.getItem(`${SCOPE_KEY}.${userId}`) === 'house' ? 'house' : 'mine';
+  } catch {
+    return 'mine';
+  }
+}
+
+/** Remembers the choice for this profile, so a reload opens the same list. */
+export function saveScope(userId: string | null, scope: RequestScope): void {
+  if (!userId) return;
+  try {
+    localStorage.setItem(`${SCOPE_KEY}.${userId}`, scope);
+  } catch {
+    /* private window: the choice lasts the visit */
+  }
 }
 
 /** Tests: forget the profile and the house. */

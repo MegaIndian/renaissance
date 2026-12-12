@@ -6,10 +6,12 @@ import {
   canRetryRequest,
   createHubClient,
   isActiveRequest,
+  newerRequest,
   requestFailure,
   requestPercent,
   visibleProgress,
 } from '../src/index';
+import type { MusicRequest } from '../src/index';
 import en from '../src/i18n/locales/en/requests.json';
 
 describe('requestFailure: hub failure codes in plain words (F63)', () => {
@@ -111,5 +113,43 @@ describe('the hub client for the whole house', () => {
       'http://hub.test/events',
       'http://hub.test/events?scope=house',
     ]);
+  });
+});
+
+describe('newerRequest: an older copy never covers a newer one (F63)', () => {
+  const base: MusicRequest = {
+    id: '11111111-1111-4111-8111-111111111111',
+    kind: 'track',
+    title: 'Fireman',
+    artist: 'Lil Wayne',
+    requestedBy: 'u1',
+    requestedByName: 'Sahil',
+    status: 'requested',
+    createdAt: '2026-12-12T10:00:00.000Z',
+    updatedAt: '2026-12-12T10:00:00.000Z',
+    steps: [{ at: '2026-12-12T10:00:00.000Z', status: 'requested' }],
+  };
+  const failed: MusicRequest = {
+    ...base,
+    status: 'failed',
+    reason: 'no_results',
+    updatedAt: '2026-12-12T10:00:00.400Z',
+    steps: [
+      ...base.steps,
+      { at: '2026-12-12T10:00:00.400Z', status: 'failed', reason: 'no_results' },
+    ],
+  };
+
+  it('keeps the later updatedAt whichever arrives last', () => {
+    expect(newerRequest(undefined, base)).toBe(base);
+    expect(newerRequest(failed, base)).toBe(failed);
+    expect(newerRequest(base, failed)).toBe(failed);
+  });
+
+  it('on the same instant keeps the copy with more steps, else the incoming one', () => {
+    const sameInstant = { ...failed, updatedAt: base.updatedAt };
+    expect(newerRequest(sameInstant, base)).toBe(sameInstant);
+    const again = { ...base };
+    expect(newerRequest(base, again)).toBe(again);
   });
 });

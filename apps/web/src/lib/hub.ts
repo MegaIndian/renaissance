@@ -5,7 +5,13 @@
  * follows its request through the event stream ("on its way", then "Ready"). The person never sees
  * Lidarr or slskd: only these words.
  */
-import { HubClientError, createHubClient, createStore, normalize } from '@renaissance/core';
+import {
+  HubClientError,
+  createHubClient,
+  createStore,
+  newerRequest,
+  normalize,
+} from '@renaissance/core';
 import type { Track } from '@renaissance/core';
 import type {
   CatalogueAlbum,
@@ -210,8 +216,17 @@ function setAdd(id: string, state: AddState | null): void {
   });
 }
 
+/** Stores a request unless the store already holds a newer copy of it (`newerRequest`). */
+export function putNewer(
+  map: ReadonlyMap<string, MusicRequest>,
+  request: MusicRequest,
+): ReadonlyMap<string, MusicRequest> {
+  const kept = newerRequest(map.get(request.id), request);
+  return kept === map.get(request.id) ? map : new Map(map).set(request.id, kept);
+}
+
 function putRequest(request: MusicRequest): void {
-  requestsStore.set((current) => new Map(current).set(request.id, request));
+  requestsStore.set((current) => putNewer(current, request));
 }
 
 /**
@@ -358,9 +373,13 @@ export async function cancelRow(row: CatalogueRow, requestId: string, t: TFuncti
 /**
  * The Requests tab's list: newest first, and one row per song or album (asking again after a
  * failure or a cancel leaves the old request behind; the newest one stands). A cancelled request
- * stays, so it can be tried again (F63).
+ * stays, so it can be tried again (F63). `perPerson` (the whole house) keeps one row per song for
+ * each person who asked, so two people's requests for the same song stay two rows.
  */
-export function requestList(requests: ReadonlyMap<string, MusicRequest>): MusicRequest[] {
+export function requestList(
+  requests: ReadonlyMap<string, MusicRequest>,
+  { perPerson = false }: { perPerson?: boolean } = {},
+): MusicRequest[] {
   const seen = new Set<string>();
   return (
     [...requests.values()]
@@ -368,7 +387,7 @@ export function requestList(requests: ReadonlyMap<string, MusicRequest>): MusicR
       .filter((r) => !r.origin)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .filter((r) => {
-        const key = `${r.kind}:${normalize(r.title)}:${normalize(r.artist)}`;
+        const key = `${perPerson ? `${r.requestedBy}:` : ''}${r.kind}:${normalize(r.title)}:${normalize(r.artist)}`;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;

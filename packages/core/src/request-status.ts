@@ -4,7 +4,7 @@
  * person reads one of a few plain sentences instead, and the code stays in the advanced "What
  * happened" panel.
  */
-import type { RequestProgress, RequestStatus } from './hub';
+import type { MusicRequest, RequestProgress, RequestStatus } from './hub';
 
 /** The plain-words families a hub failure code falls into; each is one catalog key. */
 export const REQUEST_FAILURES = [
@@ -88,4 +88,21 @@ export function visibleProgress(
   if (status === 'downloading') return progress;
   if (status === 'finding' && progress.unit === 'songs') return progress;
   return undefined;
+}
+
+/**
+ * Of two copies of the same request, the one to keep: the later `updatedAt`, so an older answer
+ * never covers a newer one (the stream can say Failed before the HTTP answer to the add or retry
+ * that started it arrives). On the same instant the copy with more steps is the later one; still
+ * equal, the incoming copy wins.
+ */
+export function newerRequest(
+  current: MusicRequest | undefined,
+  incoming: MusicRequest,
+): MusicRequest {
+  if (!current) return incoming;
+  const a = Date.parse(current.updatedAt);
+  const b = Date.parse(incoming.updatedAt);
+  if (a !== b) return b > a ? incoming : current;
+  return current.steps.length > incoming.steps.length ? current : incoming;
 }
