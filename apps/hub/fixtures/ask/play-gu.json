@@ -1,0 +1,27 @@
+{
+  "utterance": "monkeys vagad",
+  "aliases": ["monkeys vagado", "monkeys વગાડો"],
+  "note": "play, asked in Gujarati (Latin letters or script): the line is in Gujarati whatever the app's language.",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "text",
+        "text": "તમારી લાઇબ્રેરીમાંથી Monkeys Spinning Monkeys વગાડું છું."
+      },
+      {
+        "type": "tool_use",
+        "name": "play",
+        "input": {
+          "itemId": "$library.tracks.0.id",
+          "kind": "track"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}

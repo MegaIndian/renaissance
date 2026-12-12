@@ -1,0 +1,5 @@
+{
+  "utterance": "what is playing in the kitchen",
+  "note": "the model call fails (overloaded): the answer says the assistant did not come through.",
+  "error": "overloaded"
+}

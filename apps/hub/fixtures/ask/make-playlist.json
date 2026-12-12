@@ -1,0 +1,26 @@
+{
+  "utterance": "get me sneaky",
+  "note": "make_playlist: a playlist of the library tracks found (Sneaky Snitch).",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "text",
+        "text": "A playlist with Sneaky Snitch in it."
+      },
+      {
+        "type": "tool_use",
+        "name": "make_playlist",
+        "input": {
+          "name": "Sneaky",
+          "trackIds": ["$library.tracks.0.id"]
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}

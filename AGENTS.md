@@ -46,12 +46,14 @@ be undone. Gujarati must fit. Every control has a label.
 
 ## The hub's rule: never invent a song
 
-The model acts only through the fixed tool set in `apps/hub/src/routes/ask.ts` (`search_library`,
+The model acts only through the fixed tool set in `apps/hub/src/ask/tools.ts` (`search_library`,
 `lookup_catalogue`, `play`, `queue`, `make_playlist`, `request`, `set_rule`, `explain`). It may not produce a
 song, album, artist or id that a tool did not return in the same call. Deterministic paths first: exact title
 matches, library hits and simple commands never call the model. One model call per utterance, strict JSON
 output. Intent and ranking use `claude-opus-5-5`; batch enrichment uses `claude-haiku-5-5` through the Batch
-API. Keys live on the hub only. See ADR 0007.
+API. Keys live on the hub only. The hub runs with no key (the Ask answer says the assistant is off), and
+`RENAISSANCE_ASK_RECORDED=apps/hub/fixtures/ask` replays recorded model turns for tests and judging. See
+ADR 0007 and ADR 0010.
 
 ## Strings
 

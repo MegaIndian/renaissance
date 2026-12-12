@@ -39,6 +39,7 @@ export async function requestRoutes(
     // The same song is already on its way (for anyone in the house): the caller now watches it.
     if (result.kind === 'duplicate')
       return reply.code(200).send({ alreadyRequested: true, request: result.request });
+    if (result.kind === 'unavailable') return reply.code(503).send({ error: 'not_configured' });
     return reply.code(201).send(result.request);
   });
 

@@ -1,3 +1,4 @@
+import Anthropic from '@anthropic-ai/sdk';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { LogController } from 'fastify';
@@ -20,7 +21,7 @@ import type { MusicBrainzClient } from './catalogue/musicbrainz.js';
 import { catalogueService } from './catalogue/service.js';
 import type { CatalogueService } from './catalogue/service.js';
 import type { HubConfig } from './config.js';
-import { ownerAccess, noRules, transientCollection } from './contracts.js';
+import { ownerAccess, transientCollection } from './contracts.js';
 import type { AmbiguityPicker, CollectionSink, RequestAccess, RuleSource } from './contracts.js';
 import { createStores } from './db/index.js';
 import type { Stores } from './db/index.js';
@@ -42,7 +43,13 @@ import type { JellyfinLibrary } from './jellyfin/library.js';
 import { teeLogger } from './log.js';
 import type { Logger } from './log.js';
 import { createRequestService } from './requests/service.js';
+import { createBudget } from './ask/budget.js';
+import { createEngine } from './ask/engine.js';
+import type { Engine, ModelClient } from './ask/engine.js';
+import { loadFixtures, recordedClient, RECORDED_MODEL } from './ask/recorded.js';
 import { askRoutes } from './routes/ask.js';
+import { budgetRoutes } from './routes/budget.js';
+import { ruleRoutes } from './routes/rules.js';
 import { catalogueRoutes } from './routes/catalogue.js';
 import { eventRoutes } from './routes/events.js';
 import { healthRoutes } from './routes/health.js';
@@ -83,6 +90,8 @@ export interface BuildOptions {
   /** The tie-break; default: the model when `config.modelPick`, else none. */
   picker?: AmbiguityPicker;
   fetch?: Fetch;
+  /** The intent model's client (tests); default: the recorded answers, else the SDK with the key. */
+  model?: ModelClient;
   /** Milliseconds between SSE keepalives; tests shorten it. */
   pingMs?: number;
   /** Milliseconds between Lidarr album polls. */
@@ -227,7 +236,10 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     catalogue,
     library,
     collection,
-    rules: options.rules ?? noRules,
+    // The rules a person saved from the Ask bar (`set_rule`) steer their own fetches (F80).
+    rules: options.rules ?? {
+      list: (profile: string) => stores.rules.list(profile).map((r) => r.text),
+    },
     ...(picker ? { picker } : {}),
     ...(slskd ? { slskd } : {}),
     ...(lidarr ? { lidarr } : {}),
@@ -260,6 +272,8 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     enqueue: (id, opts) => runner.enqueue(id, opts),
     promote: (id) => runner.promote(id),
     abandon: (req) => pipeline.abandon(req),
+    // A song needs slskd and Lidarr, an album Lidarr (the pipeline's own `not_configured`).
+    canFetch: (kind) => (kind === 'album' ? !!lidarr : !!slskd && !!lidarr),
   });
 
   if (config.corsOrigins.length > 0) {
@@ -319,8 +333,38 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     bus,
     ...(options.pingMs ? { pingMs: options.pingMs } : {}),
   });
-  // The intent engine (F76) replaces this stub; the box's add path never goes through it.
-  await askRoutes(app);
+  // The intent engine (F76, ADR 0010): the recorded answers when a folder is named (no model, no
+  // key needed), else the model when a key is set, else off (the rows and hits stand alone).
+  const budget = createBudget({
+    usage: stores.usage,
+    capUsd: config.ask.budgetUsdPerMonth,
+    model: config.ask.recordedDir ? RECORDED_MODEL : config.anthropic.intentModel,
+    dailyCalls: config.ask.dailyCalls,
+  });
+  const model: ModelClient | undefined =
+    options.model ??
+    (config.ask.recordedDir
+      ? recordedClient(
+          loadFixtures(config.ask.recordedDir, (file, why) =>
+            log.warn({ kind: 'ask', file, why }, 'recorded answer skipped'),
+          ),
+        )
+      : config.anthropic.apiKey
+        ? (new Anthropic({ apiKey: config.anthropic.apiKey, maxRetries: 1 }) as ModelClient)
+        : undefined);
+  const engine: Engine = createEngine({
+    client: model,
+    model: config.ask.recordedDir ? RECORDED_MODEL : config.anthropic.intentModel,
+    budget,
+    stores,
+    library,
+    catalogue,
+    requests,
+    log,
+  });
+  await askRoutes(app, { authenticator, engine, perMinute: config.ask.perMinute });
+  await budgetRoutes(app, { authenticator, budget });
+  await ruleRoutes(app, { authenticator, stores });
 
   app.decorate('hub', {
     stores,

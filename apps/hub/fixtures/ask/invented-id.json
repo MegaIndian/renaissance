@@ -1,0 +1,26 @@
+{
+  "utterance": "play the song from last night",
+  "note": "never invent: an id no tool returned; the hub refuses it (ungrounded_id).",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "text",
+        "text": "Playing last night's song."
+      },
+      {
+        "type": "tool_use",
+        "name": "play",
+        "input": {
+          "itemId": "jf-invented-0000",
+          "kind": "track"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}

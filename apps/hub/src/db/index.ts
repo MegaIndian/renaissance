@@ -6,10 +6,12 @@ import { errorLog } from './errors.js';
 import { hiddenItems } from '../discover/hidden.js';
 import { profileStore } from './profiles.js';
 import { requestStore } from './requests.js';
+import { ruleStore } from './rules.js';
+import { usageStore } from './usage.js';
 
 /**
- * The household database's stores that F61 uses. The schema (database.ts) also holds the
- * collection, rules and usage tables; their stores arrive with F86, F80 and F76.
+ * The household database's stores. The schema (database.ts) also holds the collection table; its
+ * store arrives with F86.
  */
 export interface Stores {
   db: DatabaseSync;
@@ -20,6 +22,10 @@ export interface Stores {
   hidden: ReturnType<typeof hiddenItems>;
   /** Problems the player reported and the hub's own warnings and errors. */
   errors: ReturnType<typeof errorLog>;
+  /** Standing preferences in a person's words (F80); the Ask bar's `set_rule` writes them. */
+  rules: ReturnType<typeof ruleStore>;
+  /** Model tokens and cost per profile per day, for the budget (F76). */
+  usage: ReturnType<typeof usageStore>;
   close(): void;
 }
 
@@ -32,6 +38,8 @@ export function createStores(path: string): Stores {
     cache: cacheStore(db),
     hidden: hiddenItems(db),
     errors: errorLog(db),
+    rules: ruleStore(db),
+    usage: usageStore(db),
     close: () => db.close(),
   };
 }

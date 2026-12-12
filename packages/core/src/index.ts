@@ -8,6 +8,7 @@ export * from './library-cache';
 export * from './artists';
 export * from './playlist-reorder';
 export * from './search';
+export { stripCommand } from './command';
 export * from './sort';
 export * from './mood';
 export * from './settings';
