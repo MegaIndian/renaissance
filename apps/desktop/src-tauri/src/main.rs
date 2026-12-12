@@ -10,7 +10,7 @@ mod downloads;
 mod smoke;
 mod tray;
 
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
@@ -216,9 +216,12 @@ fn main() {
         .expect("the Renaissance desktop app failed to start")
         .run(|app, event| {
             // macOS: a click on the Dock icon brings the hidden window back.
-            if let RunEvent::Reopen { .. } = event {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
                 show_window(app);
             }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
         });
 }
 
