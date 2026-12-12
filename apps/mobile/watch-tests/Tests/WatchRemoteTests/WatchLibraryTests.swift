@@ -130,12 +130,16 @@ final class WatchLibraryTests: XCTestCase {
     XCTAssertEqual(again.summary()["trackIds"] as? [String], ["t1"])
   }
 
-  func testAStrangeIdCannotNameAFileOutsideTheFolder() throws {
+  func testAStrangeIdIsRefusedAndAnOddTypeIsNamedMp3() throws {
     let library = WatchLibrary(files: files)
-    var odd = metadata("../../etc/passwd", bytes: 10)
+    XCTAssertEqual(
+      library.receiveFile(at: try incoming(10), metadata: metadata("../../etc/passwd", bytes: 10)),
+      .invalid)
+    var odd = metadata("t1", bytes: 10)
     odd["ext"] = "sh"
     XCTAssertEqual(library.receiveFile(at: try incoming(10), metadata: odd), .added)
-    XCTAssertEqual(library.song("../../etc/passwd")?.file, "etcpasswd.mp3")
+    XCTAssertEqual(library.song("t1")?.file, "t1.mp3")
+    XCTAssertEqual(WatchLibrary.safeName("../a b"), "ab")
   }
 
   func testAFileWithoutADescriptionIsDropped() throws {

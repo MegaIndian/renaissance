@@ -7,6 +7,7 @@
  * happened, retried until the server takes them.
  */
 import { ServerError, createStore } from '@renaissance/core';
+import * as Crypto from 'expo-crypto';
 import type { Session, Track } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 import { useEffect, useState } from 'react';
@@ -84,9 +85,18 @@ export function planWatchSend(
   };
 }
 
-/** The account a song was sent by; a play on the watch is reported only for that account. */
+/**
+ * The account a song was sent by, as the watch knows it: a random id per server and user, kept on
+ * the phone, so the watch holds neither the server's address nor the user id. A play on the watch is
+ * reported only for the account it names.
+ */
 export function accountKey(session: Session): string {
-  return `${session.server.id}:${session.userId}`;
+  const key = `${ACCOUNT_KEY}.${session.server.id}:${session.userId}`;
+  const known = getItem(key);
+  if (known) return known;
+  const created = Crypto.randomUUID();
+  setItem(key, created);
+  return created;
 }
 
 /** What the person is sending: one song, an album or a playlist. */
@@ -97,6 +107,8 @@ export interface WatchSendTarget {
   subtitle: string;
   tracks: readonly Track[];
 }
+
+const ACCOUNT_KEY = 'renaissance.watch.account';
 
 /** "120 MB" for the toasts and Settings. */
 export function formatBytes(bytes: number, language: string): string {
@@ -190,9 +202,12 @@ export function useWatchSend(module: RenaissanceWatchModule | null = Renaissance
 
 // MARK: Plays from the watch
 
+/** A server item id (Jellyfin: 32 hex digits); nothing that could change the request's path. */
+export const TRACK_ID = /^[A-Za-z0-9-]{1,64}$/;
+
 const playSchema = z.object({
   id: z.number().int().positive(),
-  trackId: z.string().min(1).max(200),
+  trackId: z.string().regex(TRACK_ID),
   playedAt: z.number().int().positive(),
   account: z.string().max(400),
 });
@@ -202,6 +217,8 @@ export type WatchPlay = z.infer<typeof playSchema>;
 const PLAYS_KEY = 'renaissance.watch.plays';
 /** Kept at most on the phone (as on the watch); the oldest go first. */
 const PLAYS_LIMIT = 1000;
+/** A play id is a time in ms; one more than a day ahead is junk (a clock jump) and is ignored. */
+const FUTURE_MS = 24 * 60 * 60_000;
 /** How long after a failure the phone tries the server again. */
 export const PLAYS_RETRY_MS = 5 * 60_000;
 
@@ -278,12 +295,17 @@ export function startWatchPlays(
   };
 
   const plays = module.addListener('onPlays', (message) => {
-    const list = z.array(playSchema).safeParse(message.plays);
+    const list = z.array(z.unknown()).safeParse(message.plays);
     if (!list.success) return;
+    const latest = Date.now() + FUTURE_MS;
+    const valid = list.data
+      .map((raw) => playSchema.safeParse(raw))
+      .flatMap((x) => (x.success && x.data.id <= latest ? [x.data] : []));
+    if (!valid.length) return;
     const state = watchPlaysStore.get();
     const known = new Set(state.pending.map((x) => x.id));
-    const fresh = list.data.filter((x) => x.id > state.highest && !known.has(x.id));
-    const highest = Math.max(state.highest, ...list.data.map((x) => x.id));
+    const fresh = valid.filter((x) => x.id > state.highest && !known.has(x.id));
+    const highest = Math.max(state.highest, ...valid.map((x) => x.id));
     save({
       pending: [...state.pending, ...fresh].sort((a, b) => a.id - b.id).slice(-PLAYS_LIMIT),
       highest,
@@ -294,9 +316,11 @@ export function startWatchPlays(
   });
 
   // A sign-in (or the same person back) reports what waited; a sign-out stops the sending.
-  let userKey: string | null = null;
+  const keyOf = (session: Session | null) =>
+    session ? `${session.server.id}:${session.userId}` : null;
+  let userKey = keyOf(sessionStore.get().session);
   const unsubscribe = sessionStore.subscribe((state) => {
-    const key = state.session ? accountKey(state.session) : null;
+    const key = keyOf(state.session);
     if (key === userKey) return;
     if (userKey !== null) module.cancelSends();
     userKey = key;

@@ -219,7 +219,7 @@ final class WatchLibrary: ObservableObject {
       let id = raw["id"] as? String, !id.isEmpty, id.count <= 220,
       let kind = (raw["kind"] as? String).flatMap(WatchCollection.Kind.init(rawValue:))
     else { return nil }
-    let trackIds = (raw["trackIds"] as? [String] ?? []).filter { !$0.isEmpty && $0.count <= 200 }
+    let trackIds = (raw["trackIds"] as? [String] ?? []).filter(isTrackId)
     return WatchCollection(
       id: "\(kind.rawValue):\(id)", kind: kind, title: raw["title"] as? String ?? "",
       subtitle: raw["subtitle"] as? String ?? "", trackIds: Array(trackIds.prefix(2_000)),
@@ -229,7 +229,7 @@ final class WatchLibrary: ObservableObject {
   static func song(from metadata: [String: Any]) -> WatchSong? {
     guard (metadata["v"] as? NSNumber)?.intValue == RemoteCommand.version,
       metadata["kind"] as? String == "song",
-      let trackId = metadata["trackId"] as? String, !trackId.isEmpty, trackId.count <= 200
+      let trackId = metadata["trackId"] as? String, isTrackId(trackId)
     else { return nil }
     return WatchSong(
       trackId: trackId,
@@ -240,6 +240,14 @@ final class WatchLibrary: ObservableObject {
       file: metadata["ext"] as? String ?? "mp3",
       bytes: (metadata["bytes"] as? NSNumber)?.int64Value ?? 0,
       account: metadata["account"] as? String ?? "")
+  }
+
+  /** A server item id (Jellyfin: 32 hex digits): ASCII letters, digits and dashes, up to 64. */
+  static func isTrackId(_ id: String) -> Bool {
+    !id.isEmpty && id.count <= 64
+      && id.unicodeScalars.allSatisfy {
+        $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "-")
+      }
   }
 
   /** A file name from a server id: letters, digits, dash and underscore only. */

@@ -42,11 +42,13 @@ There are two ways to get a song onto the watch:
 3. **The phone's native module does the sending** (`SendQueue` in `modules/renaissance-watch/ios`):
    - JavaScript hands it the collection's list, each song's address and description, and the header.
    - It downloads one song at a time over an ephemeral `URLSession` (no cache, no cookies), into
-     Caches.
+     Caches. A redirect that changes the scheme, host or port is refused, so the header cannot follow
+     one to another server or down to plain http.
    - It hands each file to `transferFile` with its description (title, artist, album, length, size,
-     the collection, and the `server:user` account). The header is held in memory only while a
-     download is still to come, and dropped on cancel and on sign-out. It is never written to disk
-     or put in a message to the watch.
+     the collection, and the account: a random id per server and user, kept on the phone, so the
+     watch holds neither the server's address nor the user id). The header is held in memory only
+     while a download is still to come, and dropped on cancel and on sign-out. It is never written
+     to disk or put in a message to the watch.
    - A failed download goes to the back of the queue and counts as failed after three tries. A
      failed transfer sends the same file again (the header may already be gone).
    - Files left over from a send the app did not see finish are swept on the next launch.
@@ -85,6 +87,9 @@ There are two ways to get a song onto the watch:
    - A failure other than "no such song" leaves the play for another try five minutes later.
    - A play is reported only for the account that sent the song; another account's plays wait on the
      phone until it signs in.
+   - The phone takes a play only with a server-shaped song id (ASCII letters, digits and dashes) and an
+     id no more than a day ahead of its clock, so a damaged play cannot change the request's path or
+     block the plays after it.
 
 7. **Two pages on the watch, swiped between:** "Remote" (F54, unchanged) and "On watch": the songs
    playing there, the collections (tap to play, swipe to remove), the room used against the limit,

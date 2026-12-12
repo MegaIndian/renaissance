@@ -465,7 +465,7 @@ final class Downloader: SendDownloader {
     configuration.urlCache = nil
     configuration.httpCookieStorage = nil
     configuration.timeoutIntervalForRequest = 60
-    session = URLSession(configuration: configuration)
+    session = URLSession(configuration: configuration, delegate: SameOrigin(), delegateQueue: nil)
   }
 
   func download(
@@ -516,6 +516,24 @@ final class Downloader: SendDownloader {
     case "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac", "audio/x-aac": return "m4a"
     default: return "mp3"
     }
+  }
+}
+
+/**
+ * The Authorization header must not follow a redirect to another server or down to plain http: a
+ * redirect that changes the scheme, host or port is refused and the download fails.
+ */
+final class SameOrigin: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    let from = task.originalRequest?.url
+    let to = request.url
+    let same =
+      from?.scheme?.lowercased() == to?.scheme?.lowercased()
+      && from?.host?.lowercased() == to?.host?.lowercased() && from?.port == to?.port
+    completionHandler(same ? request : nil)
   }
 }
 

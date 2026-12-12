@@ -127,7 +127,7 @@ describe('Send to watch', () => {
       artist: 'Kevin',
       album: 'Royalty Free',
       duration: 200,
-      account: 'demo.test:u1',
+      account: '00000000-0000-4000-8000-000000000000',
     });
     for (const song of request.songs) {
       expect(song.url).toContain('/Audio/');
@@ -178,7 +178,7 @@ describe('Send to watch', () => {
 
 describe('plays from the watch', () => {
   let stop: () => void = () => undefined;
-  const play = (id: number, trackId = 't1', account = 'demo.test:u1') => ({
+  const play = (id: number, trackId = 't1', account = '00000000-0000-4000-8000-000000000000') => ({
     id,
     trackId,
     playedAt: 1_765_500_000_000 + id,
@@ -271,11 +271,21 @@ describe('plays from the watch', () => {
     expect(watch.acks).toEqual([]);
   });
 
+  it('takes only server ids and ids not far in the future', async () => {
+    const markPlayed = jest.fn(() => Promise.resolve());
+    signIn({ markPlayed });
+    const watch = fakeWatch();
+    stop = startWatchPlays(watch.module);
+    watch.plays([play(1, '..'), play(2, 'a/b'), play(Date.now() + 2 * 86_400_000), play(3)]);
+    await flush();
+    expect(markPlayed).toHaveBeenCalledTimes(1);
+    expect(watch.acks).toEqual([3]);
+  });
+
   it('stops the sending when the person signs out', () => {
     signIn();
     const watch = fakeWatch();
     stop = startWatchPlays(watch.module);
-    signIn();
     signOutForTests();
     expect(watch.module.cancelSends).toHaveBeenCalled();
   });
