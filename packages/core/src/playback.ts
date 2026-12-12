@@ -8,6 +8,14 @@ import type { Track } from './models';
 import { PlaybackReporter } from './play-reporting';
 import type { NetworkClass, PlaybackSettings } from './playback-policy';
 import { decidePlayback, defaultPlaybackSettings } from './playback-policy';
+import type { ContentKind, SpeedMemory } from './playback-speed';
+import {
+  clampSpeed,
+  contentKindOf,
+  defaultSpeedMemory,
+  rememberSpeed,
+  speedFor,
+} from './playback-speed';
 import * as Q from './queue';
 import type { QueueState, RepeatMode } from './queue';
 import type { PlayMethod, ServerAdapter, Session, StreamQuality } from './server-adapter';
@@ -29,6 +37,11 @@ export interface AudioPort {
   pause(): void;
   seek(seconds: number): void;
   setVolume(volume: number): void;
+  /**
+   * Play at this speed with the pitch kept (F29), the loaded source and every later one. Optional:
+   * a port without it plays at 1×. Positions the port reports stay content time at any speed.
+   */
+  setPlaybackRate?(rate: number): void;
   /** Buffer the next source in the spare slot; `null` clears it. */
   preload(url: string | null): void;
   /** Make the preloaded source current (gapless). False when that url was not preloaded. */
@@ -49,6 +62,10 @@ export interface PlayerSnapshot {
   /** Seconds, 0 until the media reports it. */
   duration: number;
   volume: number;
+  /** Playback speed (F29), 1 for normal; positions and durations are content time at any speed. */
+  rate: number;
+  /** Talk or music, for the current item; `null` with nothing loaded. */
+  contentKind: ContentKind | null;
   method: PlayMethod | null;
   /** The cap the stream was asked for; `original` when none. */
   quality: StreamQuality | null;
@@ -65,6 +82,16 @@ export interface PlayerDeps {
   /** Replace the default reporter (tests); `null` turns reporting off. */
   reporter?: PlaybackReporter | null;
   onReportError?: (error: unknown) => void;
+  /**
+   * Where the speed memory lives (F29, settings on both apps). Without it every item plays at 1×
+   * unless `setRate` is called, and nothing is remembered.
+   */
+  speed?: {
+    memory: () => SpeedMemory;
+    remember: (memory: SpeedMemory) => void;
+    /** The library type of a track's library (Jellyfin `CollectionType`), when the app knows it. */
+    libraryType?: (track: Track) => string | undefined;
+  };
 }
 
 export const initialPlayerSnapshot: PlayerSnapshot = {
@@ -73,6 +100,8 @@ export const initialPlayerSnapshot: PlayerSnapshot = {
   position: 0,
   duration: 0,
   volume: 1,
+  rate: 1,
+  contentKind: null,
   method: null,
   quality: null,
   error: null,
@@ -125,6 +154,19 @@ export class Player {
     return this.snapshot.queue;
   }
 
+  private kindOf(track: Track): ContentKind {
+    return contentKindOf(track, this.deps.speed?.libraryType?.(track));
+  }
+
+  /** The speed an item starts at, from the memory: talk at the last talk speed, music at 1× or its pin. */
+  private rateFor(track: Track): { rate: number; contentKind: ContentKind } {
+    const contentKind = this.kindOf(track);
+    const memory = this.deps.speed?.memory() ?? defaultSpeedMemory;
+    const rate = this.deps.speed ? speedFor(contentKind, memory) : 1;
+    this.deps.audio.setPlaybackRate?.(rate);
+    return { rate, contentKind };
+  }
+
   private decide(track: Track) {
     const network = this.deps.network?.() ?? 'wifi';
     const settings = this.deps.settings?.() ?? defaultPlaybackSettings;
@@ -167,6 +209,7 @@ export class Player {
         status: 'idle',
         position: 0,
         duration: 0,
+        contentKind: null,
         method: null,
         quality: null,
         error: null,
@@ -190,6 +233,7 @@ export class Player {
       this.patch({ queue, status: 'error', error: 'signed-out', method: null, quality: null });
       return;
     }
+    const speed = this.rateFor(track);
     const tookOver = canTakeOver && this.deps.audio.takeOver(preloaded.url);
     if (!tookOver) this.deps.audio.load(stream.url, position);
     this.loadedKey = key;
@@ -198,6 +242,7 @@ export class Player {
       status: 'loading',
       position,
       duration: track.duration,
+      ...speed,
       method: stream.method,
       quality: stream.quality,
       error: null,
@@ -300,6 +345,7 @@ export class Player {
       status: 'paused',
       position: Math.max(0, position),
       duration: track.duration,
+      ...this.rateFor(track),
       method: decision.method,
       quality: decision.quality,
       error: null,
@@ -433,6 +479,21 @@ export class Player {
     const clamped = Math.min(1, Math.max(0, volume));
     this.deps.audio.setVolume(clamped);
     this.patch({ volume: clamped });
+  }
+
+  /**
+   * The user set a speed for the current item (F29). On talk it is remembered for every talk item;
+   * on music it lasts for this song unless `pin` is true (or a pin is already there), and `pin: false`
+   * drops the pin. Reports are not touched: positions stay content time.
+   */
+  setRate(rate: number, pin?: boolean): void {
+    const track = Q.current(this.queue);
+    if (!track) return;
+    const clamped = clampSpeed(rate);
+    const speed = this.deps.speed;
+    if (speed) speed.remember(rememberSpeed(speed.memory(), this.kindOf(track), clamped, pin));
+    this.deps.audio.setPlaybackRate?.(clamped);
+    this.patch({ rate: clamped });
   }
 
   setShuffle(shuffle: boolean, albumAware?: boolean): void {

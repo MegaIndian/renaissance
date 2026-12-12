@@ -5,6 +5,7 @@ import {
   parseSettings,
   playbackSettingsFrom,
   qualityBitrate,
+  speedMemoryFrom,
 } from '../src/settings';
 import { createStore } from '../src/store';
 
@@ -17,6 +18,19 @@ describe('settings', () => {
       cellularQuality: 'high',
       network: 'auto',
       albumAwareShuffle: false,
+      talkSpeed: 1,
+      musicSpeed: null,
+    });
+  });
+
+  it('keeps the speed memory (F29) and drops a speed outside 0.5× to 2×', () => {
+    const parsed = parseSettings({ talkSpeed: 1.5, musicSpeed: 3, mode: 'advanced' });
+    expect(parsed.talkSpeed).toBe(1.5);
+    expect(parsed.musicSpeed).toBeNull();
+    expect(parsed.mode).toBe('advanced');
+    expect(speedMemoryFrom(parseSettings({ musicSpeed: 1.25 }))).toEqual({
+      talkSpeed: 1,
+      musicSpeed: 1.25,
     });
   });
 

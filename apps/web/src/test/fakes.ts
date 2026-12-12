@@ -2,7 +2,14 @@
  * A signed-in state for component tests: a session in the store, a fake adapter that records calls,
  * a library snapshot in memory, and the real Player on a fake audio port.
  */
-import { LibraryIndex, Player, buildSnapshot, emptyQueue, ServerError } from '@renaissance/core';
+import {
+  LibraryIndex,
+  Player,
+  buildSnapshot,
+  emptyQueue,
+  ServerError,
+  speedMemoryFrom,
+} from '@renaissance/core';
 import type {
   Album,
   Artist,
@@ -18,6 +25,7 @@ import { vi } from 'vitest';
 
 import { libraryStore } from '../lib/library';
 import { sessionStore } from '../lib/session';
+import { settingsStore, updateSettings } from '../lib/settings';
 import * as playerModule from '../lib/player';
 
 export const session: Session = {
@@ -244,6 +252,10 @@ export function signInFake(options: FakeAdapterOptions = {}) {
     adapter,
     session: () => sessionStore.get().session,
     reporter: null,
+    speed: {
+      memory: () => speedMemoryFrom(settingsStore.get()),
+      remember: (memory) => updateSettings(memory),
+    },
   });
   vi.spyOn(playerModule, 'getPlayer').mockReturnValue(player);
   return { adapter, calls, player, audio, snapshot, emptyQueue };

@@ -103,6 +103,8 @@ export const Track = z.object({
   sampleRate: z.number().int().nonnegative().optional(),
   year: z.number().int().optional(),
   genres: z.array(z.string()).default([]),
+  /** The server's item type when it is not a plain song (Jellyfin `AudioBook`); talk detection reads it. */
+  itemType: z.string().optional(),
   imageId: z.string().optional(),
   dateAdded: z.iso.datetime({ offset: true }).optional(),
   /** When the server last saved this item (Jellyfin `DateLastSaved`); the delta refresh's watermark. */

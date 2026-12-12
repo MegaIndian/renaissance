@@ -11,5 +11,14 @@
   "mood": {
     "button": "Mood",
     "on": "Mood on"
+  },
+  "speed": {
+    "title": "Playback speed",
+    "button": "Playback speed, {{speed}}",
+    "slider": "Speed",
+    "presets": "Preset speeds",
+    "talkNote": "Kept for every podcast and audiobook until you change it.",
+    "musicNote": "Songs start at 1× unless you keep a speed for all music.",
+    "pinMusic": "Keep this speed for all music"
   }
 }
