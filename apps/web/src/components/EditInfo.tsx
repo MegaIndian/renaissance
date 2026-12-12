@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next';
 import { closeDialog } from '../lib/dialogs';
 import type { EditTarget } from '../lib/dialogs';
 import { announce, editApi, errorText, readImage, showEdited } from '../lib/edit';
+import { toast } from '../lib/toast';
 import { Artwork, colorIndex, decorativeAlt } from './Artwork';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
@@ -106,13 +107,25 @@ function EditForm({ view, title, reopen }: { view: EditView; title: string; reop
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const checked = cleanFields(view.kind, fieldsOf(draft));
+    // Only the fields the admin touched are sent: a stored value the tidying would change (two
+    // spaces, a genre twice) is not rewritten by a save that was about another field.
+    const opened = draftOf(view.fields);
+    const touched: Draft = {};
+    for (const [key, value] of Object.entries(draft) as [EditField, string | string[]][]) {
+      if (JSON.stringify(value) !== JSON.stringify(opened[key])) touched[key] = value;
+    }
+    const checked = cleanFields(view.kind, fieldsOf(touched));
     if (!checked.ok) {
       setWrong(checked.field);
       document.getElementById(`${id}-${checked.field}`)?.focus();
       return;
     }
     setWrong(null);
+    if (!Object.keys(checked.fields).length) {
+      closeDialog();
+      toast(t('edit.nothingChanged'));
+      return;
+    }
     setBusy(true);
     setProblem(null);
     try {
@@ -233,7 +246,7 @@ function TextField({
   );
 }
 
-/** A list of names as chips: Enter or a comma adds what is typed, each chip has its remove button. */
+/** A list of names as chips: Enter adds what is typed, each chip has its remove button. */
 export function ChipsInput({
   id,
   label,
@@ -249,14 +262,11 @@ export function ChipsInput({
 }) {
   const { t } = useTranslation();
   const [typed, setTyped] = useState('');
+  // A name may hold a comma ("Tyler, The Creator"): only Enter or leaving the field adds it.
   const add = () => {
-    const parts = typed
-      .split(',')
-      .map((p) => p.trim())
-      .filter(Boolean);
-    if (!parts.length) return;
-    const known = new Set(values.map((v) => v.toLowerCase()));
-    onChange([...values, ...parts.filter((p) => !known.has(p.toLowerCase()))]);
+    const name = typed.trim();
+    if (!name) return;
+    if (!values.some((v) => v.toLowerCase() === name.toLowerCase())) onChange([...values, name]);
     setTyped('');
   };
   return (
@@ -287,7 +297,7 @@ export function ChipsInput({
           placeholder={t('edit.addName')}
           onChange={(event) => setTyped(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ',') {
+            if (event.key === 'Enter') {
               if (!typed.trim()) return;
               event.preventDefault();
               add();
@@ -313,6 +323,9 @@ function CoverPicker({ view, title }: { view: EditView; title: string }) {
   const [looking, setLooking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [hasCover, setHasCover] = useState(!!view.hasCover);
+  /** Bumped on each new cover so the preview shows it, not the browser's copy of the old one. */
+  const [shown, setShown] = useState(0);
   const covers = useQuery({
     queryKey: ['edit', 'covers', view.id],
     queryFn: () => editApi.covers(view.id),
@@ -326,7 +339,11 @@ function CoverPicker({ view, title }: { view: EditView; title: string }) {
     try {
       const result = await editApi.cover(view.id, view.stamp, input);
       await showEdited(result.items, queryClient, { cover: true });
-      closeDialog();
+      // The dialog stays open: fields typed before the cover was picked are not lost.
+      setHasCover(true);
+      setShown((n) => n + 1);
+      setBusy(false);
+      setLooking(false);
       announce(result, t('edit.coverSet', { title }), t, queryClient, { cover: true });
     } catch (error) {
       setProblem(errorText(error, t));
@@ -352,7 +369,8 @@ function CoverPicker({ view, title }: { view: EditView; title: string }) {
       <div className="flex items-end gap-3">
         <div className="w-20 shrink-0">
           <Artwork
-            imageId={view.hasCover ? view.id : undefined}
+            key={shown}
+            imageId={hasCover ? view.id : undefined}
             label={title}
             index={colorIndex(view.id)}
             size="sm"
@@ -416,32 +434,51 @@ function CoverList({
   return (
     <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
       {query.data.map((cover) => (
-        <li key={cover.url}>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onPick(cover)}
-            aria-label={t('edit.coverUse', {
-              source: t(`edit.source.${cover.source}`),
-              title: cover.title,
-              artist: cover.artist,
-            })}
-            className={`flex w-full flex-col gap-1 rounded-sm text-left ${focusRing}`}
-          >
-            <img
-              src={cover.thumb}
-              alt={decorativeAlt}
-              loading="lazy"
-              className="aspect-square w-full rounded-sm border border-border object-cover"
-            />
-            <span className="truncate text-caption text-muted-foreground">
-              {t(`edit.source.${cover.source}`)}
-              {cover.year ? ` · ${cover.year}` : ''}
-            </span>
-          </button>
-        </li>
+        <CoverTile key={cover.url} cover={cover} busy={busy} onPick={onPick} />
       ))}
     </ul>
+  );
+}
+
+/** One cover to pick; a release group the Cover Art Archive has no picture for is left out. */
+function CoverTile({
+  cover,
+  busy,
+  onPick,
+}: {
+  cover: CoverChoice;
+  busy: boolean;
+  onPick: (cover: CoverChoice) => void;
+}) {
+  const { t } = useTranslation();
+  const [missing, setMissing] = useState(false);
+  if (missing) return null;
+  return (
+    <li>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => onPick(cover)}
+        aria-label={t('edit.coverUse', {
+          source: t(`edit.source.${cover.source}`),
+          title: cover.title,
+          artist: cover.artist,
+        })}
+        className={`flex w-full flex-col gap-1 rounded-sm text-left ${focusRing}`}
+      >
+        <img
+          src={cover.thumb}
+          alt={decorativeAlt}
+          loading="lazy"
+          onError={() => setMissing(true)}
+          className="aspect-square w-full rounded-sm border border-border object-cover"
+        />
+        <span className="truncate text-caption text-muted-foreground">
+          {t(`edit.source.${cover.source}`)}
+          {cover.year ? ` · ${cover.year}` : ''}
+        </span>
+      </button>
+    </li>
   );
 }
 

@@ -10,13 +10,16 @@ import type { ItemDto } from '@renaissance/core/edit';
 import { HttpError, httpJson, mediaBrowserAuth } from '../http.js';
 import type { Fetch } from '../http.js';
 
-/** The fields a read asks for: what the editor shows and what an update must send back. */
+/**
+ * The fields a read asks for: what the editor shows and what an update must send back. `Settings`
+ * is the one that brings `LockData`, `LockedFields` and `ForcedSortName`; without it an update would
+ * unlock a locked item and clear its forced sort name. `Genres` brings `GenreItems` with it.
+ */
 export const ITEM_FIELDS = [
   'ProviderIds',
   'Path',
   'Tags',
   'Genres',
-  'GenreItems',
   'Studios',
   'People',
   'Overview',
@@ -26,9 +29,7 @@ export const ITEM_FIELDS = [
   'Taglines',
   'OriginalTitle',
   'SortName',
-  'ForcedSortName',
-  'LockData',
-  'LockedFields',
+  'Settings',
 ].join(',');
 
 export const JELLYFIN_TYPE = { song: 'Audio', album: 'MusicAlbum', artist: 'MusicArtist' } as const;
@@ -124,23 +125,32 @@ export function editJellyfin(options: {
         doFetch,
       );
     },
-    /** The album's cover as it is now, to put back on Undo; null when it has none. */
+    /**
+     * The album's cover as it is now, to put back on Undo; null when it has none, and when it cannot
+     * be read (a cover file gone from disk, no answer in time): a broken cover must stay replaceable.
+     */
     async cover(id: string): Promise<CoverImage | null> {
-      const res = await doFetch(at(`/Items/${encodeURIComponent(id)}/Images/Primary`), {
-        headers: auth(),
-      }).catch((error: unknown) => {
-        throw new HttpError('jellyfin', 0, `jellyfin unreachable: ${(error as Error).message}`);
-      });
-      if (res.status === 404) {
-        await res.arrayBuffer().catch(() => undefined);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 30_000);
+      try {
+        const res = await doFetch(at(`/Items/${encodeURIComponent(id)}/Images/Primary`), {
+          headers: auth(),
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          await res.arrayBuffer().catch(() => undefined);
+          return null;
+        }
+        const bytes = Buffer.from(await res.arrayBuffer());
+        return {
+          type: (res.headers.get('content-type') ?? 'image/jpeg').split(';')[0]!.trim(),
+          data: bytes.toString('base64'),
+        };
+      } catch {
         return null;
+      } finally {
+        clearTimeout(timer);
       }
-      if (!res.ok) throw new HttpError('jellyfin', res.status, 'jellyfin answered on the cover');
-      const bytes = Buffer.from(await res.arrayBuffer());
-      return {
-        type: (res.headers.get('content-type') ?? 'image/jpeg').split(';')[0]!.trim(),
-        data: bytes.toString('base64'),
-      };
     },
     /** A picture the admin chose: Jellyfin takes the image as base64 in the body. */
     uploadCover(id: string, image: CoverImage): Promise<void> {

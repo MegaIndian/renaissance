@@ -133,16 +133,8 @@ describe('Edit info (F19)', () => {
     expect(post?.body).toEqual({
       kind: 'song',
       stamp: opened.stamp,
-      fields: {
-        title: 'Carefree (Live)',
-        artists: ['Kevin MacLeod'],
-        albumArtists: ['Kevin MacLeod'],
-        album: 'Royalty Free',
-        track: 2,
-        disc: 1,
-        year: 2010,
-        genres: ['Contemporary', 'Jazz'],
-      },
+      // Only the touched fields: the rest is left as the server has it.
+      fields: { title: 'Carefree (Live)', genres: ['Contemporary', 'Jazz'] },
     });
     const toast = toastStore.get();
     expect(toast?.message).toBe('Saved Carefree (Live)');
@@ -261,12 +253,15 @@ describe('Edit info (F19)', () => {
         name: 'Use the cover from Deezer: Royalty Free by Kevin MacLeod',
       }),
     );
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(toastStore.get()?.message).toBe('Changed the cover of Royalty Free'),
+    );
+    // The dialog stays open, so fields typed before are kept.
+    expect(screen.getByRole('dialog', { name: 'Edit album: Royalty Free' })).toBeInTheDocument();
     expect(hub.calls.find((c) => c.path === '/edit/albums/al1/cover')?.body).toEqual({
       stamp: view.stamp,
       url: 'https://cdn-images.dzcdn.net/a/500x500.jpg',
     });
-    expect(toastStore.get()?.message).toBe('Changed the cover of Royalty Free');
   });
 
   it('artist page: edits the name for admins', async () => {
@@ -297,5 +292,33 @@ describe('Edit info (F19)', () => {
     expect(libraryStore.get().snapshot.artists.find((a) => a.id === 'a1')?.name).toBe(
       'Kevin Macleod',
     );
+  });
+
+  it('a name with a comma stays one chip, and a save that touched nothing sends nothing', async () => {
+    const opened = viewOf(carefree, 'song');
+    const hub = signedInAdmin({
+      'GET /edit/items/t2?kind=song': () => ({ body: opened }),
+      'POST /edit/items/t2': () => ({ body: { undoId: 'u', items: [opened] } }),
+    });
+    const user = userEvent.setup();
+    let dialog = await openSongEditor(user);
+    await user.type(await within(dialog).findByLabelText('Artists'), 'Tyler, The Creator{Enter}');
+    expect(
+      within(dialog).getByRole('button', { name: 'Remove Tyler, The Creator' }),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(hub.calls.find((c) => c.method === 'POST')?.body).toMatchObject({
+      fields: { artists: ['Kevin MacLeod', 'Tyler, The Creator'] },
+    });
+
+    const row = screen.getAllByRole('listitem').find((r) => within(r).queryByText('Carefree'))!;
+    await user.click(within(row).getByRole('button', { name: 'More options for Carefree' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit info' }));
+    dialog = await screen.findByRole('dialog', { name: 'Edit info: Carefree' });
+    await within(dialog).findByLabelText('Title');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(toastStore.get()?.message).toBe('Nothing changed');
+    expect(hub.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 });

@@ -66,7 +66,10 @@ export async function editRoutes(
   };
   const badRequest = (reply: FastifyReply) => reply.code(400).send({ error: 'invalid' });
 
-  app.get('/edit/access', { preHandler: guard }, async () => ({ admin: true }));
+  // Without a Jellyfin key nothing can be saved: the apps keep the entries hidden.
+  app.get('/edit/access', { preHandler: guard }, async (_request, reply) =>
+    run(reply, async () => ({ admin: true })),
+  );
 
   app.get<{ Params: { id: string }; Querystring: { kind?: string } }>(
     '/edit/items/:id',

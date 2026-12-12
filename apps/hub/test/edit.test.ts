@@ -38,7 +38,9 @@ const song = (id: string, over: Partial<ItemDto>): ItemDto => ({
   People: [{ Name: 'Writer', Type: 'Composer' }],
   Overview: 'Notes',
   Path: `/music/${id}.flac`,
-  LockedFields: [],
+  LockedFields: ['Name'],
+  LockData: true,
+  ForcedSortName: `sort ${id}`,
   ...over,
 });
 
@@ -249,6 +251,12 @@ describe('saving an item', () => {
     expect(sent['People']).toEqual(original['People']);
     expect(sent['ProviderIds']).toEqual(original['ProviderIds']);
     expect(sent['GenreItems']).toEqual([{ Name: 'Pop', Id: 'g-pop' }, { Name: 'Soul' }]);
+    // A locked item stays locked, with its forced sort name: the read asks for `Settings`.
+    expect(sent['LockData']).toBe(true);
+    expect(sent['LockedFields']).toEqual(['Name']);
+    expect(sent['ForcedSortName']).toBe('sort hold-up');
+    const read = hubCalls.find((c) => c.method === 'GET' && c.path === '/Items');
+    expect(read).toBeDefined();
     // The demo was never written to.
     expect(demo.writes).toEqual([]);
   });
@@ -606,6 +614,64 @@ describe('editService', () => {
     expect((await edit.covers('album-1')).map((c) => c.url)).toEqual([
       'https://coverartarchive.org/release-group/rg-9/front-500',
     ]);
+    stores.close();
+  });
+
+  it('Undo checks the stamp of what Jellyfin kept, which may be spelled its own way', async () => {
+    const { items, jellyfin } = failing();
+    // This Jellyfin takes the existing artist's spelling, as Jellyfin does.
+    jellyfin.update = async (dto: ItemDto) => {
+      const fixed = structuredClone(dto);
+      fixed['ArtistItems'] = ((dto['ArtistItems'] as { Name: string }[]) ?? []).map((a) =>
+        a.Name.toLowerCase() === 'the beatles' ? { Name: 'The Beatles', Id: 'artist-tb' } : a,
+      );
+      items.set(dto.Id, fixed);
+    };
+    const stores = createStores(':memory:');
+    const edit = editService({
+      jellyfin,
+      cache: stores.cache,
+      musicBrainz: { searchReleaseGroups: async () => [] },
+      deezer: { searchAlbums: async () => [] },
+    });
+    const view = await edit.open('hold-up', 'song');
+    const saved = await edit.save('hold-up', 'song', view.stamp, { artists: ['the beatles'] }, 'S');
+    expect(saved.items[0]?.fields.artists).toEqual(['The Beatles']);
+    await edit.undo(saved.undoId!, 'S');
+    expect((await edit.open('hold-up', 'song')).fields.artists).toEqual(['Beyoncé']);
+    stores.close();
+  });
+
+  it('a save whose read-back fails still answers its Undo; an unreadable old cover is no bar', async () => {
+    const { jellyfin } = failing();
+    const stores = createStores(':memory:');
+    const edit = editService({
+      jellyfin,
+      cache: stores.cache,
+      musicBrainz: { searchReleaseGroups: async () => [] },
+      deezer: { searchAlbums: async () => [] },
+    });
+    const view = await edit.open('hold-up', 'song');
+    const read = jellyfin.item;
+    // The save's own read answers; the read-back after the write does not.
+    let reads = 0;
+    jellyfin.item = async (id: string) => {
+      reads += 1;
+      if (reads > 1) throw new Error('timeout');
+      return read(id);
+    };
+    const result = await edit.save('hold-up', 'song', view.stamp, { title: 'New' }, 'S');
+    expect(result.undoId).toBeTruthy();
+    expect(result.items).toEqual([]);
+    jellyfin.item = read;
+    const album = await edit.open('album-1', 'album');
+    const cover = await edit.setCover(
+      'album-1',
+      album.stamp,
+      { url: 'https://coverartarchive.org/release-group/x/front-500' },
+      'S',
+    );
+    expect(cover.undoId).toBeTruthy();
     stores.close();
   });
 });

@@ -61,6 +61,8 @@ const COVERS_TTL_MS = 24 * 60 * 60_000;
 
 interface ItemUndo {
   kind: EditKind;
+  /** The item as Jellyfin answered after the write (not kept with the undo record). */
+  now?: ItemDto | undefined;
   /** The item as Jellyfin had it before the save. */
   before: ItemDto;
   keys: EditField[];
@@ -134,11 +136,15 @@ export function editService(deps: {
         if (!keys.length) continue;
         const merged = mergeFields(step.before, step.kind, step.fields, step.idsFrom);
         await deps.jellyfin.update(merged);
+        // The stamp Undo checks comes from what Jellyfin kept, which may differ from what was sent
+        // (it takes an existing artist's spelling): read it back, or fall back on the body.
+        const now = (await deps.jellyfin.item(merged.Id).catch(() => null)) ?? undefined;
         done.push({
           kind: step.kind,
           before: step.before,
           keys,
-          after: stampOf(merged, step.kind),
+          after: stampOf(now ?? merged, step.kind),
+          now,
         });
       }
     } catch (error) {
@@ -157,24 +163,30 @@ export function editService(deps: {
   async function views(items: { id: string; kind: EditKind }[]): Promise<EditView[]> {
     const out: EditView[] = [];
     for (const { id, kind } of items) {
-      const dto = await deps.jellyfin.item(id);
+      // The write is done: a read that fails now leaves the item out, never the save.
+      const dto = await deps.jellyfin.item(id).catch(() => null);
       if (dto) out.push(viewOf(dto, kind));
     }
     return out;
   }
 
-  function finish(done: ItemUndo[], by: string): Promise<EditResult> {
+  function finish(done: ItemUndo[], by: string): EditResult {
     const undoId = done.length
-      ? remember({ type: 'items', items: done, by, at: now().toISOString() })
+      ? remember({
+          type: 'items',
+          items: done.map(({ now: _now, ...item }) => item),
+          by,
+          at: now().toISOString(),
+        })
       : null;
     deps.log?.info(
       { kind: 'edit', by, items: done.map((d) => ({ id: d.before.Id, fields: d.keys })) },
       'tags edited',
     );
-    return views(done.map((d) => ({ id: d.before.Id, kind: d.kind }))).then((items) => ({
+    return {
       undoId,
-      items,
-    }));
+      items: done.flatMap((d) => (d.now ? [viewOf(d.now, d.kind)] : [])),
+    };
   }
 
   return {
@@ -304,7 +316,7 @@ export function editService(deps: {
       const before = tagOf(album) ? await deps.jellyfin.cover(albumId) : null;
       if ('url' in input) await deps.jellyfin.downloadCover(albumId, input.url);
       else await deps.jellyfin.uploadCover(albumId, input.image);
-      const after = await deps.jellyfin.item(albumId);
+      const after = await deps.jellyfin.item(albumId).catch(() => null);
       const undoId = remember({
         type: 'cover',
         albumId,

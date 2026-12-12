@@ -20,7 +20,8 @@ overview, locks). Two admins, or an admin and library care, can edit the same it
    app learns whether to show "Edit info"). Jellyfin itself also refuses the update to a user who
    is not an administrator, so a member's token could not do it directly either.
 2. **Read whole, change only what was edited.** The hub reads the item with every field the update
-   sends back (`Fields=` the same list library care asks for, plus `GenreItems`) and replaces only
+   sends back (`Fields=` with `Settings`, which is what brings `LockData`, `LockedFields` and
+   `ForcedSortName`; without it the update would unlock a locked item) and replaces only
    the edited fields (`mergeFields` in `@renaissance/core/edit`). The plain and name-and-id copies
    of a list are kept in step (`Artists`/`ArtistItems`, `AlbumArtist`/`AlbumArtists`,
    `Genres`/`GenreItems`), keeping each known name's id. A new year also moves a release date that
@@ -30,7 +31,8 @@ overview, locks). Two admins, or an admin and library care, can edit the same it
    answers 409 `changed` when the stamp differs, writing nothing. The album's multi-song edit
    quotes the album's stamp and every song's, and refuses when a song was edited, added or removed.
 4. **Undo keeps the item as it was.** Each save stores the whole previous item, the edited fields
-   and the stamp right after the save, in the hub's cache for seven days, under an id the toast's
+   and the stamp of the item as Jellyfin answers right after the save (it may
+   respell a name to an existing artist's), in the hub's cache for seven days, under an id the toast's
    Undo quotes. Undo refuses (409 `undo_changed`) when the item no longer has that stamp, and
    otherwise writes the edited fields' old values back onto the item as it is now (not the whole
    old item, so a change to another field since, such as library care's hidden tag, stays). A
@@ -51,4 +53,5 @@ overview, locks). Two admins, or an admin and library care, can edit the same it
   their artists are edited (the album's multi-song edit sets album artists for every song).
 - Undo lives in the hub's cache: a hub with `:memory:` for a database forgets it on restart.
 - Library care (ADR 0023) has its own item client with the same read and update; the two share one
-  client when both are on main.
+  client when both are on main, with this field list (care's asks for the lock fields by names
+  Jellyfin does not know, so it needs `Settings` too).
