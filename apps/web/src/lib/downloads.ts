@@ -35,7 +35,7 @@ import type {
   StreamQuality,
   Track,
 } from '@renaissance/core';
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
 import { IndexedDbManifest, OpfsStorage } from './download-storage';
 import {
@@ -46,6 +46,7 @@ import {
   noteDownloadsLoaded,
 } from './downloaded';
 import { reportError } from './errors';
+import { isOffline, offlineStore } from './offline';
 import { getPlayer } from './player';
 import { sessionStore } from './session';
 import { settingsStore } from './settings';
@@ -119,7 +120,7 @@ function keptByAll(): Set<string> {
 function source(track: Track, quality: StreamQuality, account: string): string | null {
   const { session, adapter } = sessionStore.get();
   if (!session || !adapter || accountOf() !== account) return null;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  if (isOffline()) return null;
   return quality === 'original'
     ? adapter.downloadUrl(session, track)
     : adapter.streamUrl(session, track, quality);
@@ -461,7 +462,12 @@ export function startDownloads(): Promise<void> {
       publish(current.manager.snapshot, current.storage);
       current.manager.kick();
     });
-    window.addEventListener('online', () => current?.manager.kick());
+    // Back online (Q19): the songs that waited for a connection start.
+    offlineStore.subscribe(() => {
+      if (!isOffline()) current?.manager.kick();
+    });
+    // The screens that play downloads are kept on the device for a visit without a connection.
+    void import('./offline-watch').then((m) => m.keepOffline()).catch(() => undefined);
     // A song a remove left because a player used it goes once every tab's player moves on.
     let playing: string | undefined;
     getPlayer().subscribe((snapshot) => {
@@ -571,6 +577,26 @@ export function useDownloadGroup(
   const snapshot = useDownloads();
   const key = id ? keyFor(kind, id) : null;
   return key ? snapshot.groups.find((g) => g.group.key === key) : undefined;
+}
+
+/**
+ * The finished songs of a download, in its order: what a playlist page shows when the server cannot
+ * list the playlist (offline, Q19). `undefined` when this is not downloaded.
+ */
+export function useDownloadedTracks(
+  kind: DownloadKind,
+  id: string | undefined,
+): Track[] | undefined {
+  const view = useDownloadGroup(kind, id);
+  const done = useDownloads().done;
+  return useMemo(() => {
+    if (!view) return undefined;
+    const byId = new Map([...done.values()].map((record) => [record.trackId, record.track]));
+    return view.group.trackIds.flatMap((trackId) => {
+      const track = byId.get(trackId);
+      return track ? [track] : [];
+    });
+  }, [view, done]);
 }
 
 /** For tests: forget the manager, so the next call builds one over the storage as it is then. */

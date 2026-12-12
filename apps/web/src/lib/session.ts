@@ -7,6 +7,7 @@ import { JellyfinAdapter, ServerError, createStore } from '@renaissance/core';
 import type { Credentials, Server, Session } from '@renaissance/core';
 
 import { swallow } from './log';
+import { checkServer, noteServerAnswered, offlineStore } from './offline';
 import { clearSession, loadSession, saveSession } from './vault';
 import type { VaultMode } from './vault';
 
@@ -93,7 +94,16 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
     deviceId: deviceId(),
     version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0',
     fetch: async (input, init) => {
-      const response = await fetch(input, init);
+      // Offline mode (Q19) asks nothing of the server; a request with no answer starts the checks.
+      if (offlineStore.get().manual) throw new TypeError('offline mode');
+      let response: Response;
+      try {
+        response = await fetch(input, init);
+      } catch (error) {
+        if (!init?.signal?.aborted) checkServer();
+        throw error;
+      }
+      noteServerAnswered();
       if (
         response.status === 401 &&
         onUnauthorized &&

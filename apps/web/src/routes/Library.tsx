@@ -16,6 +16,7 @@ import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SignedOut } from '../components/SignedOut';
 import { downloadsSupported, useDownloadedIds } from '../lib/downloaded';
+import { useOffline } from '../lib/offline';
 import { SortBar } from '../components/SortBar';
 import type { View } from '../components/SortBar';
 import { SyncStatus } from '../components/SyncStatus';
@@ -77,7 +78,9 @@ export function Library() {
     params.get('view') === 'list' ? 'list' : section === 'tracks' ? 'list' : 'grid';
   const favoritesOnly = params.get('favorites') === '1';
   const canDownload = downloadsSupported();
-  const downloadedOnly = canDownload && params.get('downloaded') === '1';
+  // Offline (Q19) only downloaded songs play, so only they and their albums are listed.
+  const offline = useOffline();
+  const downloadedOnly = canDownload && (offline || params.get('downloaded') === '1');
   const downloadedIds = useDownloadedIds();
   const genre = params.get('genre');
   const yearParam = Number(params.get('year'));
@@ -240,7 +243,7 @@ export function Library() {
                 onFavoritesOnly: (v: boolean) => update({ favorites: v ? '1' : null }),
               }
             : {})}
-          {...((section === 'tracks' || section === 'albums') && canDownload
+          {...((section === 'tracks' || section === 'albums') && canDownload && !offline
             ? {
                 downloadedOnly,
                 onDownloadedOnly: (v: boolean) => update({ downloaded: v ? '1' : null }),

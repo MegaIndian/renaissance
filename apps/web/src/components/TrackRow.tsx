@@ -9,6 +9,7 @@ import { Icon } from './Icon';
 import { TrackMenu } from './TrackMenu';
 import type { MenuItem } from './Menu';
 import { useDownloaded } from '../lib/downloaded';
+import { useOffline } from '../lib/offline';
 import { titleOf } from '../lib/names';
 import { focusRing } from './focus';
 
@@ -65,6 +66,9 @@ export function TrackRow({
 }) {
   const { t } = useTranslation();
   const title = titleOf(track, t);
+  // Offline (Q19) a song that is not downloaded cannot play: dimmed, and its Play is off.
+  const downloaded = useDownloaded(track.id);
+  const unavailable = useOffline() && !downloaded;
   const sub =
     subtitle ??
     [track.artistName || t('library.unknownArtist'), track.albumTitle].filter(Boolean).join(' · ');
@@ -72,7 +76,7 @@ export function TrackRow({
     <div
       className={`group flex items-center gap-3 border-b border-border px-2 ${
         playing ? 'bg-muted/60 row-playing' : 'hover:bg-muted/40'
-      }`}
+      } ${unavailable ? 'opacity-50' : ''}`}
       style={{ height: `${TRACK_ROW_HEIGHT_REM}rem` }}
       data-playing={playing || undefined}
     >
@@ -112,11 +116,12 @@ export function TrackRow({
       <button
         type="button"
         onClick={onPlay}
+        disabled={unavailable}
         aria-label={
           playing && !paused ? t('actions.pause', { title }) : t('actions.play', { title })
         }
         aria-current={playing ? 'true' : undefined}
-        className={`flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-sm py-1 text-left ${focusRing}`}
+        className={`flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-sm py-1 text-left disabled:cursor-not-allowed ${focusRing}`}
       >
         <span className="w-full truncate text-body font-medium text-foreground">{title}</span>
         {sub ? (

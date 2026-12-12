@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { formatDuration, sortItems } from '@renaissance/core';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
@@ -9,6 +9,7 @@ import { addToQueue, playNext, playNow } from '../lib/actions';
 import { movePlaylistEntry, removeFromPlaylist } from '../lib/playlist-actions';
 import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
+import { useDownloadedTracks } from '../lib/downloads';
 import { usePlaylistTracks, useLibrary } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
@@ -45,7 +46,12 @@ export function PlaylistPage() {
   const rowHeight = useTrackRowHeight();
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
-  const tracks = entries.data ?? [];
+  // The server cannot list it (offline, Q19): the downloaded songs, in the playlist's order.
+  const kept = useDownloadedTracks('playlist', id);
+  const tracks = useMemo(
+    () => entries.data ?? kept?.map((track, i) => ({ ...track, entryId: `download-${i}` })) ?? [],
+    [entries.data, kept],
+  );
   const currentId = player.queue.items[player.queue.index]?.id;
   const paused = player.status !== 'playing' && player.status !== 'loading';
 

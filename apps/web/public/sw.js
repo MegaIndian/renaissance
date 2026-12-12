@@ -24,6 +24,36 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/assets/')) event.respondWith(cacheFirst(request, url));
 });
 
+// Offline mode (Q19) asks for the page and the files a page loaded before this worker controlled it
+// (the first visit's scripts, the screens that work offline), so a reload without a connection opens.
+// Only this origin's page and /assets/ files are taken; anything else in the list is ignored.
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || data.type !== 'keep' || !Array.isArray(data.urls)) return;
+  event.waitUntil(keep(data.urls).catch(() => undefined));
+});
+
+async function keep(urls) {
+  const cache = await caches.open(CACHE);
+  for (const href of urls) {
+    if (typeof href !== 'string') continue;
+    const url = new URL(href, self.location.origin);
+    if (url.origin !== self.location.origin) continue;
+    try {
+      if (url.pathname === PAGE) {
+        if (await cache.match(PAGE)) continue;
+        const response = await fetch(PAGE, { cache: 'no-cache' });
+        if (response.ok && !response.redirected && isType(response, 'text/html'))
+          await cache.put(PAGE, response);
+      } else if (url.pathname.startsWith('/assets/')) {
+        await cacheFirst(new Request(url.href), url);
+      }
+    } catch {
+      // Offline or gone: the next keep tries again.
+    }
+  }
+}
+
 async function shell(event) {
   const cache = await caches.open(CACHE);
   const cached = await cache.match(PAGE);
@@ -52,7 +82,9 @@ async function shell(event) {
 /** A hashed file never changes: from the cache when held, else fetched and kept if it is what it says. */
 async function cacheFirst(request, url) {
   const cache = await caches.open(CACHE);
-  const hit = await cache.match(request);
+  // A hashed name is one file whoever asks: a server that answers `Vary: Origin` (CORS for module
+  // scripts) must not hide a file kept for one request from another (Q19 keeps them by name).
+  const hit = await cache.match(request, { ignoreVary: true });
   if (hit) return hit;
   const response = await fetch(request);
   const wanted = url.pathname.endsWith('.css')

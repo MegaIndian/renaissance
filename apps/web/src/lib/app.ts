@@ -14,6 +14,7 @@ import { hasDownloads } from './downloaded';
 import { startHub } from './hub';
 import { i18n, setLanguage, withStrings } from './i18n';
 import { deleteLibrary, startLibrary, stopLibrary } from './library';
+import { startOffline } from './offline';
 import { cancelResume, forgetQueue, getPlayer, restoreQueue } from './player';
 import { followOtherTabs, restoreSession, sessionStore } from './session';
 import { settingsStore } from './settings';
@@ -73,6 +74,8 @@ export function startApp(queryClient: QueryClient): void {
       lastSession = null;
     }
   });
+  // Offline mode (Q19) follows the connection and the server from the start.
+  startOffline();
   // A sign-out in another tab of this browser ends the session here too (shared vault, revoked token).
   followOtherTabs();
   // The hub follows the session: its client is built from the signed-in Jellyfin token (F61).

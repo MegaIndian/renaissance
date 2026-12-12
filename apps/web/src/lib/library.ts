@@ -33,6 +33,7 @@ import { openDB } from 'idb';
 import type { DBSchema, IDBPDatabase } from 'idb';
 
 import { debug, swallow } from './log';
+import { isOffline, offlineStore } from './offline';
 
 interface LibrarySchema extends DBSchema {
   track: { key: string; value: Track };
@@ -233,6 +234,12 @@ export function dbName(session: Session): string {
 export function refreshLibrary(options: { full?: boolean } = {}): Promise<void> {
   const current = active;
   if (!current) return Promise.resolve();
+  // Offline (Q19) the library is what this browser holds: no sync runs (so none is shown as
+  // running), and it refreshes once back online.
+  if (isOffline()) {
+    if (libraryStore.get().sync.status === 'loading') patchSync({ status: 'idle', progress: null });
+    return Promise.resolve();
+  }
   if (syncing) {
     if (options.full && !syncingFull) return syncing.then(() => refreshLibrary({ full: true }));
     return syncing;
@@ -404,6 +411,11 @@ export async function startLibrary(adapter: ServerAdapter, session: Session): Pr
   const interval = setInterval(() => void refreshLibrary(), REFRESH_INTERVAL_MS);
   const onOnline = (): void => void refreshLibrary();
   window.addEventListener('online', onOnline);
+  let wasOffline = isOffline();
+  const stopOffline = offlineStore.subscribe(() => {
+    if (wasOffline && !isOffline()) void refreshLibrary();
+    wasOffline = isOffline();
+  });
   // Other tabs of this browser signed in as the same user: a change there is a refresh here.
   const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL);
   if (channel) {
@@ -431,6 +443,7 @@ export async function startLibrary(adapter: ServerAdapter, session: Session): Pr
       if (timer) clearTimeout(timer);
       if (retryTimer) clearTimeout(retryTimer);
       window.removeEventListener('online', onOnline);
+      stopOffline();
       channel?.close();
       void store.close?.().catch(swallow('store close failed'));
     },

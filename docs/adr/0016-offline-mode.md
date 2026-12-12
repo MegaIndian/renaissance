@@ -1,0 +1,46 @@
+# ADR 0016: Offline mode from one state, a skipping player and screens kept on the device
+
+Date: 2026-12-12. Status: accepted. Adds to ADR 0014 (app shell cache) and ADR 0015 (downloads).
+
+## Context
+
+F36 asks for an offline mode on web that turns on by itself when the server cannot be reached and by
+hand from a switch, with the downloaded music browsed and played without the server, after a reload
+too. ADR 0015 plays a downloaded song from its file whatever the server does, but the rest of the app
+still asked the server for everything, listed songs that could not play, and a reload without a
+connection opened only the screens the service worker had happened to keep.
+
+## Decision
+
+1. **One state in the shell.** `offlineStore` (`apps/web/src/lib/offline.ts`) holds `manual` (the
+   switch, kept in localStorage `renaissance.offline`) and `unreachable`; offline is either. The
+   browser's `offline` event sets `unreachable` at once. A request to the media server that gets no
+   answer (not one the app cancelled) starts a check; any answer clears `unreachable`.
+2. **The check is its own chunk.** `offline-watch.ts` asks `GET <server>/System/Ping` (`no-cors`, no
+   token, 5 s) and, while it gets nothing, again every 15 s and on the browser's `online` event.
+3. **The manual switch asks nothing of the server.** The adapter's `fetch` fails before the request
+   leaves; the library does not sync and the download queue waits. Turning it off checks the server
+   at once. Pictures are left to the browser, which shows the ones it holds.
+4. **What offline changes.** The core `Player` takes `offline()`: a song without a downloaded file is
+   passed over in the direction of travel (Next and the end of a song go forward, Previous goes back),
+   nothing is preloaded or reported for it, and with none left it stops with the error `offline`,
+   which the bar does not repeat. The Library lists only downloaded songs and their albums, other song
+   rows are dimmed with Play off, and a playlist the server cannot list shows its downloaded songs from
+   the manifest. The library refreshes and the queue resumes when the app is back online.
+5. **A line under the top bar** says which kind of offline it is, with Downloads and Go online or Try
+   again. It loads with the `downloads` strings and takes its state as props, so its chunk reaches no
+   module outside the shell's own chunks.
+6. **Screens kept on the device.** Once this browser holds downloads, the app loads the screens that
+   work offline (Library, album, artist, playlist, Downloads, queue, now playing, Settings, the line)
+   with their strings and posts `{ type: 'keep', urls }` to the service worker: the page and every
+   `/assets/` file the page has loaded, the first visit's included, which the worker did not see
+   because it did not control that page yet. The worker keeps only this origin's page and `/assets/`
+   files. Hashed files are matched ignoring `Vary`, since a server that varies on `Origin` (module
+   scripts are CORS requests) would otherwise hide a kept file from the page.
+
+## Consequences
+
+A reload without a connection opens the app from the device, signed in, on the downloaded music. The
+check costs one small request per 15 s while the server is away. Screens that need the server (Home's
+server rows, Search, Discover, Requests) say they cannot reach it as before. Mobile offline mode comes
+with mobile downloads.

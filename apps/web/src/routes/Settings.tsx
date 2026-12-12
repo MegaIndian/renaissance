@@ -10,6 +10,7 @@ import { setLanguage } from '../lib/i18n';
 import { refreshLibrary } from '../lib/library';
 import { useSettings } from '../lib/mode';
 import { networkFor } from '../lib/network';
+import { setOfflineMode, useOfflineState } from '../lib/offline';
 import { useLibrary, useSession } from '../lib/queries';
 import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
@@ -38,6 +39,7 @@ export function Settings() {
     !(sync.status === 'syncing' && !snapshot.syncedAt) &&
     !(sync.status === 'error' && !snapshot.syncedAt);
   const navigate = useNavigate();
+  const offline = useOfflineState();
   const language = (supportedLanguages as readonly string[]).includes(i18n.language)
     ? (i18n.language as Language)
     : 'en';
@@ -245,6 +247,23 @@ export function Settings() {
                   {t('settings.openDownloads')}
                 </LinkButton>
               </div>
+              <label className="flex items-start gap-3 text-body" htmlFor="offline-mode">
+                <span className="grid size-6 shrink-0 place-items-center">
+                  <input
+                    id="offline-mode"
+                    type="checkbox"
+                    checked={offline.manual}
+                    onChange={(e) => setOfflineMode(e.target.checked)}
+                    className={`size-4 accent-primary ${focusRing}`}
+                  />
+                </span>
+                <span className="flex flex-col">
+                  <span className="font-medium">{t('settings.offlineMode')}</span>
+                  <span className="text-caption text-muted-foreground">
+                    {t('settings.offlineModeHelp')}
+                  </span>
+                </span>
+              </label>
             </>
           ) : (
             <p className="text-caption text-muted-foreground">

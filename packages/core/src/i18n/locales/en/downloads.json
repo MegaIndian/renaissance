@@ -40,6 +40,10 @@
     "removed": "Removed {{name}}",
     "removeFailed": "{{name}} could not be removed",
     "progress": "Download of {{name}}",
-    "list": "Downloaded items"
+    "list": "Downloaded items",
+    "offlineOn": "Offline mode is on. Only downloaded music plays.",
+    "offlineUnreachable": "Can't reach your server. Only downloaded music plays.",
+    "goOnline": "Go online",
+    "tryAgain": "Try again"
   }
 }

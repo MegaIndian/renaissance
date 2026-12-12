@@ -70,6 +70,11 @@ export interface PlayerDeps {
    * download is played from the device first, whether or not the server can be reached.
    */
   localUrl?: (track: Track) => string | null;
+  /**
+   * True while the app is offline (Q19): a song without a downloaded file cannot play, so it is
+   * passed over in the direction of travel and nothing is asked of the server for it.
+   */
+  offline?: () => boolean;
 }
 
 export interface PlaybackSource {
@@ -158,10 +163,35 @@ export class Player {
     return decidePlayback(track, network, settings);
   }
 
+  /** Can this song play now: always online, and offline only from its downloaded file. */
+  private playable(track: Track): boolean {
+    return !this.deps.offline?.() || !!this.deps.localUrl?.(track);
+  }
+
+  /**
+   * The nearest queue position from `queue` on, moving with `step`, whose song can play now; `null`
+   * when there is none (each position is looked at once, so a repeating queue ends too).
+   */
+  private playableFrom(
+    queue: QueueState,
+    step: (queue: QueueState) => QueueState,
+  ): QueueState | null {
+    let at = queue;
+    for (let seen = 0; seen <= queue.items.length; seen++) {
+      const track = Q.current(at);
+      if (!track) return null;
+      if (this.playable(track)) return at;
+      const moved = step(at);
+      if (moved === at) return null;
+      at = moved;
+    }
+    return null;
+  }
+
   private streamFor(track: Track, playSessionId?: string): PlaybackSource | null {
     return chooseSource(this.deps.localUrl?.(track), () => {
       const session = this.deps.session();
-      if (!session) return null;
+      if (!session || this.deps.offline?.()) return null;
       const decision = this.decide(track);
       return {
         url: this.deps.adapter.streamUrl(
@@ -202,6 +232,28 @@ export class Player {
         method: null,
         quality: null,
         error: null,
+      });
+      return;
+    }
+    if (!this.playable(track)) {
+      // Offline: on to the next song kept on the device; with none left, the player stops here.
+      const found = this.playableFrom(queue, (q) => Q.next(q, { manual: true }));
+      if (found) {
+        this.start(found, 0);
+        return;
+      }
+      this.deps.audio.pause();
+      this.deps.audio.preload(null);
+      this.preloaded = null;
+      this.reporter?.stopped(this.snapshot.position);
+      this.loadedKey = undefined;
+      this.patch({
+        queue,
+        status: 'error',
+        error: 'offline',
+        position: 0,
+        method: null,
+        quality: null,
       });
       return;
     }
@@ -254,7 +306,11 @@ export class Player {
     if (this.preloaded?.key === key) return;
     const playSessionId = this.reporter?.newId();
     const stream = this.streamFor(nextTrack, playSessionId);
-    if (!stream) return;
+    if (!stream) {
+      this.preloaded = null;
+      this.deps.audio.preload(null);
+      return;
+    }
     this.preloaded = { key, url: stream.url, playSessionId };
     this.deps.audio.preload(stream.url);
   }
@@ -448,8 +504,10 @@ export class Player {
       this.seek(0);
       return;
     }
-    const queue = Q.previous(this.queue);
-    if (queue === this.queue) this.seek(0);
+    const back = Q.previous(this.queue);
+    // Offline, back means the nearest earlier song kept on the device.
+    const queue = back === this.queue ? null : this.playableFrom(back, (q) => Q.previous(q));
+    if (!queue) this.seek(0);
     else this.start(queue, 0);
   }
 

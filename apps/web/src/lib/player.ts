@@ -12,6 +12,7 @@ import {
 import type { AudioEvent, AudioPort, QueueState, RepeatMode, Track } from '@renaissance/core';
 
 import { localUrls } from './downloaded';
+import { isOffline } from './offline';
 import { i18n } from './i18n';
 import { libraryStore, noteSongStarting } from './library';
 import { debug } from './log';
@@ -490,6 +491,8 @@ export function getPlayer(): Player {
     settings: () => playbackSettingsFrom(settingsStore.get()),
     // A downloaded song plays from its file, with or without the server (F34).
     localUrl: (track) => localUrls.get(track.id) ?? null,
+    // Offline (Q19), only those play; the rest are passed over.
+    offline: () => isOffline(),
     onReportError: (error) =>
       reportError('report', 'Jellyfin did not take a play report', {}, error),
   });
@@ -501,7 +504,8 @@ export function getPlayer(): Player {
   // A song that would not play goes on the error log, once per song and reason.
   let lastError: string | null = null;
   created.subscribe((snapshot) => {
-    if (!snapshot.error) {
+    // Offline with nothing downloaded left to play is not a failure (Q19).
+    if (!snapshot.error || snapshot.error === 'offline') {
       lastError = null;
       return;
     }
