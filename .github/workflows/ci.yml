@@ -87,3 +87,29 @@ jobs:
           docker rm -f hub
           test "${ok:-0}" = 1
           echo "$body" | grep -F "\"version\":\"$expected\""
+
+  desktop:
+    name: Desktop (Tauri crate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: WebKitGTK and tray libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri
+      # The crate embeds the web build at compile time; a placeholder page is enough to check it.
+      - name: Placeholder web build
+        run: mkdir -p apps/web/dist && echo '<!doctype html>' > apps/web/dist/index.html
+      - name: Format
+        run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+      - name: Clippy
+        run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
