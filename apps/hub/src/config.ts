@@ -84,6 +84,19 @@ const schema = z.object({
   NAVIDROME_PASSWORD: secret,
   /** Sent to MusicBrainz as the User-Agent contact, as its etiquette asks. */
   RENAISSANCE_CONTACT: optionalText,
+  /**
+   * Seals the scrobbling credentials (Last.fm session keys, ListenBrainz tokens) in the database.
+   * Empty: the hub makes a random key in a file beside the database on first use.
+   */
+  RENAISSANCE_HUB_SECRET: secret,
+  /** The app's Last.fm API account (F60). Both or neither; without them Last.fm is not offered. */
+  LASTFM_API_KEY: secret,
+  LASTFM_API_SECRET: secret,
+  /** Last.fm's API and auth page; only a local stand-in changes them. */
+  LASTFM_API_URL: z.url().default('https://ws.audioscrobbler.com/2.0/'),
+  LASTFM_AUTH_URL: z.url().default('https://www.last.fm/api/auth/'),
+  /** ListenBrainz's API; a self-hosted ListenBrainz or a local stand-in changes it. */
+  LISTENBRAINZ_API_URL: z.url().default('https://api.listenbrainz.org'),
 });
 
 export interface HubConfig {
@@ -110,6 +123,18 @@ export interface HubConfig {
   lidarr: { url: string | undefined; apiKey: string | undefined; rootFolder: string | undefined };
   slskd: { url: string | undefined; apiKey: string | undefined };
   navidrome: { url: string | undefined; user: string | undefined; password: string | undefined };
+  /** Seals stored credentials; undefined means a key file beside the database. */
+  hubSecret: string | undefined;
+  /** Scrobbling (F60). `lastfm.apiKey` and `apiSecret` are both set or both undefined. */
+  scrobble: {
+    lastfm: {
+      apiKey: string | undefined;
+      apiSecret: string | undefined;
+      apiUrl: string;
+      authUrl: string;
+    };
+    listenbrainzUrl: string;
+  };
 }
 
 export class ConfigError extends Error {
@@ -154,6 +179,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     lidarr: { url: e.LIDARR_URL, apiKey: e.LIDARR_API_KEY, rootFolder: e.LIDARR_ROOT_FOLDER },
     slskd: { url: e.SLSKD_URL, apiKey: e.SLSKD_API_KEY },
     navidrome: { url: e.NAVIDROME_URL, user: e.NAVIDROME_USER, password: e.NAVIDROME_PASSWORD },
+    hubSecret: e.RENAISSANCE_HUB_SECRET,
+    scrobble: {
+      lastfm: {
+        // One without the other cannot sign a call: treated as not configured.
+        apiKey: e.LASTFM_API_KEY && e.LASTFM_API_SECRET ? e.LASTFM_API_KEY : undefined,
+        apiSecret: e.LASTFM_API_KEY && e.LASTFM_API_SECRET ? e.LASTFM_API_SECRET : undefined,
+        apiUrl: e.LASTFM_API_URL,
+        authUrl: e.LASTFM_AUTH_URL,
+      },
+      listenbrainzUrl: e.LISTENBRAINZ_API_URL,
+    },
   };
 }
 
@@ -180,5 +216,7 @@ export function describe(config: HubConfig): Record<string, string | number | bo
       config.navidrome.url !== undefined &&
       config.navidrome.user !== undefined &&
       config.navidrome.password !== undefined,
+    lastfm: config.scrobble.lastfm.apiKey !== undefined,
+    hubSecret: config.hubSecret !== undefined,
   };
 }

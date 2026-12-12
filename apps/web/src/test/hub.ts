@@ -110,3 +110,33 @@ export function useFakeHub(options: Parameters<typeof fakeHub>[0] = {}) {
 }
 
 export const busy = () => new HubClientError(503, 'busy');
+
+/**
+ * `HubClient.send` for the scrobbling routes, answering from plain functions the test can inspect
+ * (`scrobbleClient` in core turns each method into one of these calls).
+ */
+export function scrobbleSend(api: {
+  status?: () => unknown;
+  setEnabled?: (input: { enabled: boolean }) => unknown;
+  lastfmConnect?: (callback: string) => unknown;
+  lastfmSession?: (token: string, state: string) => unknown;
+  listenBrainzConnect?: (token: string) => unknown;
+  disconnect?: (service: 'lastfm' | 'listenbrainz') => unknown;
+  nowPlaying?: (input: unknown) => unknown;
+  listen?: (input: unknown) => unknown;
+}) {
+  return vi.fn(async (_schema: unknown, method: string, path: string, body?: unknown) => {
+    const b = (body ?? {}) as { enabled: boolean; callback: string; token: string; state: string };
+    if (method === 'GET' && path === '/scrobble') return api.status?.();
+    if (path === '/scrobble/settings') return api.setEnabled?.(b);
+    if (path === '/scrobble/lastfm/connect') return api.lastfmConnect?.(b.callback);
+    if (path === '/scrobble/lastfm/session') return api.lastfmSession?.(b.token, b.state);
+    if (path === '/scrobble/listenbrainz' && method === 'POST')
+      return api.listenBrainzConnect?.(b.token);
+    if (method === 'DELETE')
+      return api.disconnect?.(path.split('/').pop() as 'lastfm' | 'listenbrainz');
+    if (path === '/scrobble/now-playing') return api.nowPlaying?.(body);
+    if (path === '/scrobble/listen') return api.listen?.(body);
+    throw new Error(`no fake for ${method} ${path}`);
+  });
+}

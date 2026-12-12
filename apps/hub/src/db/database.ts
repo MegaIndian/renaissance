@@ -124,6 +124,47 @@ export const migrations: readonly string[] = [
      detail TEXT
    );
    CREATE INDEX error_log_by_at ON error_log (at);`,
+  // Scrobbling (F60): each profile's Last.fm and ListenBrainz connection (the credential sealed,
+  // scrobble/sealer.ts), its own on/off switch, the queue of scrobbles still to send, and the ones
+  // sent in the last two weeks so the same play is never counted twice.
+  `CREATE TABLE scrobble_accounts (
+     profile TEXT NOT NULL REFERENCES profiles(id),
+     service TEXT NOT NULL CHECK (service IN ('lastfm', 'listenbrainz')),
+     user_name TEXT NOT NULL,
+     credential TEXT NOT NULL,
+     connected_at TEXT NOT NULL,
+     last_scrobble_at TEXT,
+     last_scrobble TEXT,
+     error TEXT,
+     error_at TEXT,
+     PRIMARY KEY (profile, service)
+   );
+   CREATE TABLE scrobble_settings (
+     profile TEXT PRIMARY KEY REFERENCES profiles(id),
+     enabled INTEGER NOT NULL
+   );
+   CREATE TABLE scrobble_queue (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     profile TEXT NOT NULL REFERENCES profiles(id),
+     service TEXT NOT NULL,
+     item TEXT NOT NULL,
+     song TEXT NOT NULL,
+     listened_at INTEGER NOT NULL,
+     attempts INTEGER NOT NULL DEFAULT 0,
+     next_attempt_at INTEGER NOT NULL,
+     last_error TEXT,
+     created_at TEXT NOT NULL,
+     UNIQUE (profile, service, item, listened_at)
+   );
+   CREATE INDEX scrobble_queue_due ON scrobble_queue (next_attempt_at);
+   CREATE TABLE scrobble_sent (
+     profile TEXT NOT NULL,
+     service TEXT NOT NULL,
+     item TEXT NOT NULL,
+     listened_at INTEGER NOT NULL,
+     sent_at INTEGER NOT NULL,
+     PRIMARY KEY (profile, service, item, listened_at)
+   );`,
 ];
 
 /** The database file cannot be opened, written or migrated: a read-only volume, a full disk, a bad path. */

@@ -50,6 +50,11 @@ services:
       ANTHROPIC_INTENT_MODEL: claude-opus-5-5
       # Sent to MusicBrainz in the User-Agent, as its etiquette asks.
       RENAISSANCE_CONTACT: <an email or project url>
+      # Scrobbling (F60): seals stored credentials; empty writes /data/hub-secret.key on first use.
+      RENAISSANCE_HUB_SECRET: <a long random string>
+      # The app's Last.fm API account; leave both out and Last.fm is not offered.
+      LASTFM_API_KEY: <last.fm api key>
+      LASTFM_API_SECRET: <last.fm shared secret>
     healthcheck:
       test:
         [

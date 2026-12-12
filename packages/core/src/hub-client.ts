@@ -128,6 +128,16 @@ export function createHubClient(options: HubClientOptions) {
     reportErrors: (report: ClientErrorReport) => call(z.undefined(), 'POST', '/log', report),
     /** The error log, newest first: the player's and the hub's own problems. */
     errorLog: (limit = 200) => call(ErrorLogRow.array(), 'GET', `/log?limit=${limit}`),
+    /**
+     * Any call, its answer checked against `schema`. Feature clients (`scrobbleClient`) build on it
+     * so their shapes load with their screens, not with the page.
+     */
+    send: <T>(
+      schema: z.ZodType<T>,
+      method: 'GET' | 'POST' | 'DELETE',
+      path: string,
+      body?: unknown,
+    ): Promise<T> => call(schema, method, path, body),
     /** The caller's own requests and the ones they watch, newest first. */
     requests: () => call(MusicRequest.array(), 'GET', '/requests'),
     request: (id: string) => call(MusicRequest, 'GET', `/requests/${encodeURIComponent(id)}`),

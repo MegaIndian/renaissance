@@ -14,6 +14,7 @@ import { signOut } from '../lib/session';
 import { updateSettings } from '../lib/settings';
 import { Button } from '../components/Button';
 import { ErrorLog } from '../components/ErrorLog';
+import { ScrobbleSettings } from '../components/ScrobbleSettings';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
 import { focusRing } from '../components/focus';
@@ -21,8 +22,9 @@ import { focusRing } from '../components/focus';
 declare const __APP_VERSION__: string;
 
 /**
- * Settings (F67 shape, F84 switch, F27 quality, F5 token note): mode, appearance, language, playback
- * quality per network, album-aware shuffle, account and sign-out, library refresh, about.
+ * Settings (F67 shape, F84 switch, F27 quality, F5 token note, F60 scrobbling): mode, appearance,
+ * language, playback quality per network, album-aware shuffle, account and sign-out, scrobbling,
+ * library refresh, about.
  */
 export function Settings() {
   const { t, i18n } = useTranslation();
@@ -229,6 +231,12 @@ export function Settings() {
             </Button>
             <SyncStatus />
           </div>
+        </Section>
+      ) : null}
+
+      {session.status === 'signedIn' ? (
+        <Section title={t('scrobble.title')}>
+          <ScrobbleSettings />
         </Section>
       ) : null}
 

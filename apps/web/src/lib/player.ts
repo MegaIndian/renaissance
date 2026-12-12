@@ -360,6 +360,8 @@ export function forgetQueue(userId: string): void {
     localStorage.removeItem(positionKey(userId));
     sessionStorage.removeItem(playingKey(userId));
     localStorage.removeItem(playingKey(userId));
+    // Listens waiting for the hub (scrobble-feed.ts) name songs and times: they go with the rest.
+    localStorage.removeItem(`renaissance.scrobble.outbox.${userId}`);
   } catch {
     /* nothing to forget */
   }
@@ -470,6 +472,8 @@ export function unlockAudio(): void {
   domAudio?.unlock();
 }
 
+let scrobbleFeed: { stop(): void } | null = null;
+
 /** The one Player for the page, created on first use and kept across sign-ins (the session is read live). */
 export function getPlayer(): Player {
   if (player) return player;
@@ -518,6 +522,12 @@ export function getPlayer(): Player {
   attachMediaSession(created);
   // The library's startup refresh waits while a song is loading (first-load pass, 2026-12-06).
   created.subscribe((snapshot) => noteSongStarting(snapshot.status === 'loading'));
+  // Scrobbling (F60) in its own chunk: the first paint never pays for it.
+  void import('./scrobble-feed')
+    .then((m) => {
+      if (player === created) scrobbleFeed = m.attachScrobbling(created);
+    })
+    .catch(() => undefined);
   return created;
 }
 
@@ -746,6 +756,8 @@ function attachMediaSession(p: Player): void {
 
 /** For tests. */
 export function resetPlayerForTests(): void {
+  scrobbleFeed?.stop();
+  scrobbleFeed = null;
   player?.destroy();
   player = null;
   saveFailureReported = false;
