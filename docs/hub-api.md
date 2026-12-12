@@ -488,7 +488,8 @@ unknown one `404 not_found`.
 
 Songs are matched to what the caller's Jellyfin token lists, by MusicBrainz recording id first, then
 title and artist. ListenBrainz's answers are cached a week (a day when empty), the match a day
-(ADR 0033).
+(ADR 0033). A playlist or the recording names that cannot be read leave that part out and the answers
+are kept a day; Jellyfin failing during the match is `502 library_unreachable`.
 
 ## Rate limit
 

@@ -24,6 +24,26 @@ export const METADATA_CHUNK = 50;
 /** Largest answer read; a weekly playlist with metadata is a few hundred kB at most. */
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
+/** The body as text, cancelled once it passes the cap (a chunked answer has no length to check). */
+async function readCapped(res: Response, path: string): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new ListenBrainzReadError('failed', `ListenBrainz answer too large on ${path}`);
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
 export interface ListenBrainzReader {
   /** Ranked recording ids for `user`, or null when ListenBrainz has none for that account yet. */
   recommendations(user: string, token: string, count: number): Promise<unknown>;
@@ -63,7 +83,7 @@ export function listenBrainzReader(options: {
         await res.body?.cancel().catch(() => undefined);
         throw new ListenBrainzReadError('failed', `ListenBrainz answer too large on ${path}`);
       }
-      text = await res.text();
+      text = await readCapped(res, path);
     } catch (error) {
       if (error instanceof ListenBrainzReadError) throw error;
       throw new ListenBrainzReadError('unreachable', 'ListenBrainz did not answer');
@@ -73,7 +93,8 @@ export function listenBrainzReader(options: {
     if (res.status === 204 || empty.includes(res.status)) return null;
     if (!res.ok) {
       const code: ListenBrainzReadCode =
-        res.status === 401 || res.status === 403
+        // 401 is the token; a 403 on a read is one playlist kept private, not the account.
+        res.status === 401
           ? 'reconnect'
           : res.status === 429
             ? 'rate_limited'
@@ -83,8 +104,6 @@ export function listenBrainzReader(options: {
       // The path names the call; the token is in a header and never in a message.
       throw new ListenBrainzReadError(code, `ListenBrainz answered ${res.status} on ${path}`);
     }
-    if (text.length > MAX_BODY_BYTES)
-      throw new ListenBrainzReadError('failed', `ListenBrainz answer too large on ${path}`);
     try {
       return text.length ? (JSON.parse(text) as unknown) : null;
     } catch {

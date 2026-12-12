@@ -202,7 +202,10 @@ export function jellyfinLibrary(options: {
         );
         const page = res.body?.Items ?? [];
         out.push(...page);
-        if (page.length < ALL_TRACKS_PAGE || out.length >= (res.body?.TotalRecordCount ?? 0)) break;
+        // A server that leaves the total out is read until a short page.
+        const total = res.body?.TotalRecordCount;
+        if (page.length < ALL_TRACKS_PAGE || (typeof total === 'number' && out.length >= total))
+          break;
       }
       return out;
     },

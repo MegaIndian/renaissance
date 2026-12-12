@@ -7,7 +7,9 @@ import { staticAuthenticator } from '../src/auth/authenticator.js';
 import { loadConfig } from '../src/config.js';
 import { cacheStore } from '../src/db/cache.js';
 import { createStores } from '../src/db/index.js';
+import { ALL_TRACKS_PAGE, jellyfinLibrary } from '../src/jellyfin/library.js';
 import type { JellyfinItem } from '../src/jellyfin/library.js';
+import { HttpError } from '../src/http.js';
 import { silentLogger } from '../src/log.js';
 import {
   LB_FETCH_TTL_MS,
@@ -118,7 +120,8 @@ describe('ListenBrainz reader, against recorded responses', () => {
     expect(await unknown.recommendations('nobody', 'tok', 100)).toBeNull();
     for (const [status, code] of [
       [401, 'reconnect'],
-      [403, 'reconnect'],
+      // A 403 on a read is one private playlist, not a refused token.
+      [403, 'failed'],
       [429, 'rate_limited'],
       [503, 'unreachable'],
       [400, 'failed'],
@@ -139,6 +142,50 @@ describe('ListenBrainz reader, against recorded responses', () => {
       }) as typeof fetch,
     });
     await expect(down.playlist(JAMS_WEEK, 'tok')).rejects.toMatchObject({ code: 'unreachable' });
+  });
+});
+
+describe('reader and library limits', () => {
+  it('stops reading a chunked answer past 4 MB', async () => {
+    const chunk = new Uint8Array(1024 * 1024).fill(32);
+    let sent = 0;
+    const reader = listenBrainzReader({
+      url: 'https://lb.test',
+      fetch: (async () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              sent += 1;
+              if (sent > 20) controller.close();
+              else controller.enqueue(chunk);
+            },
+          }),
+          { status: 200 },
+        )) as typeof fetch,
+    });
+    await expect(reader.createdFor('lb-test', 'tok')).rejects.toMatchObject({ code: 'failed' });
+    expect(sent).toBeLessThan(10);
+  });
+
+  it('lists every song when Jellyfin leaves the total out', async () => {
+    const pages: string[] = [];
+    const lib = jellyfinLibrary({
+      url: 'http://jf.test',
+      apiKey: 'k',
+      fetch: (async (input: string | URL | Request) => {
+        const start = Number(new URL(String(input)).searchParams.get('StartIndex'));
+        pages.push(String(start));
+        const n = start < 2 * ALL_TRACKS_PAGE ? ALL_TRACKS_PAGE : 5;
+        return new Response(
+          JSON.stringify({
+            Items: Array.from({ length: n }, (_, i) => item(`jf-${start + i}`, `S${i}`, 'A')),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }) as typeof fetch,
+    });
+    expect(await lib.songsFor('tok')).toHaveLength(2 * ALL_TRACKS_PAGE + 5);
+    expect(pages).toEqual(['0', '1000', '2000']);
   });
 });
 
@@ -235,7 +282,7 @@ describe('the mix service: cache and rebuilds', () => {
     const service = listenBrainzMixService({
       reader,
       account: () => account,
-      refused: (p) => refused.push(p),
+      refused: (p, token) => refused.push(`${p}:${token}`),
       librarySongs: async (token) => {
         listings.push(token);
         return library;
@@ -329,11 +376,48 @@ describe('the mix service: cache and rebuilds', () => {
     const s = setup();
     s.fail(new ListenBrainzReadError('reconnect', 'ListenBrainz answered 401'));
     expect(await s.service.mix('u-sahil', 'jf')).toEqual({ status: 'reconnect' });
-    expect(s.refused).toEqual(['u-sahil']);
+    expect(s.refused).toEqual(['u-sahil:tok']);
     s.fail(new ListenBrainzReadError('unreachable', 'down'));
     await expect(s.service.mix('u-sahil', 'jf')).rejects.toThrow(ListenBrainzReadError);
     s.fail(null);
     expect((await s.service.mix('u-sahil', 'jf')).status).toBe('ready');
+  });
+
+  it('keeps the rest of the mix when one playlist fails, and asks again the next day', async () => {
+    let now = IN_THE_WEEK;
+    const recorded = listenBrainzReader({ url: 'https://lb.test', fetch: recordedFetch().fn });
+    let failExploration = true;
+    let createdForCalls = 0;
+    const reader: ListenBrainzReader = {
+      ...recorded,
+      createdFor: (...a) => (createdForCalls++, recorded.createdFor(...a)),
+      playlist: (id, token) =>
+        failExploration && id === EXPLORATION_WEEK
+          ? Promise.reject(new ListenBrainzReadError('failed', 'ListenBrainz answered 400'))
+          : recorded.playlist(id, token),
+    };
+    const service = listenBrainzMixService({
+      reader,
+      account: () => ({ user: 'lb-test', token: 't' }),
+      refused: () => undefined,
+      librarySongs: async () => [],
+      cache: cacheStore(createStores(':memory:').db),
+      log: silentLogger,
+      now: () => now,
+    });
+    const first = await service.mix('u-sahil', 'jf');
+    expect(first.status).toBe('ready');
+    if (first.status !== 'ready') return;
+    expect(first.mix.missing.some((x) => x.sources.includes('weekly-jams'))).toBe(true);
+    expect(first.mix.missing.some((x) => x.sources.includes('weekly-exploration'))).toBe(false);
+    failExploration = false;
+    now += LB_MATCH_TTL_MS + 1;
+    const next = await service.mix('u-sahil', 'jf');
+    expect(createdForCalls).toBe(2);
+    expect(
+      next.status === 'ready' &&
+        next.mix.missing.some((x) => x.sources.includes('weekly-exploration')),
+    ).toBe(true);
   });
 
   it('keeps an account with nothing yet for a day only', async () => {
@@ -377,13 +461,19 @@ describe('GET /profiles/:profile/listenbrainz-mix', () => {
     standin.fail('listenbrainz', 0, 'down');
   });
 
-  async function build() {
+  async function build(failLibrary = false) {
     const stores = memoryStores();
     const songs = [
       item('jf-monkeys', 'Monkeys Spinning Monkeys', 'Kevin MacLeod'),
       item('jf-awake', 'Awake', 'Tycho', { MusicBrainzTrack: AWAKE }),
     ];
-    const library = { ...fakeLibrary().library, songsFor: async () => songs };
+    const library = {
+      ...fakeLibrary().library,
+      songsFor: async () => {
+        if (failLibrary) throw new HttpError('jellyfin', 401, 'jellyfin answered 401 on /Items');
+        return songs;
+      },
+    };
     const app = await buildApp({
       config: loadConfig({
         RENAISSANCE_HUB_DB: ':memory:',
@@ -482,6 +572,28 @@ describe('GET /profiles/:profile/listenbrainz-mix', () => {
     expect(refused.json()).toEqual({ status: 'reconnect' });
     const status = await app.inject({ method: 'GET', url: '/scrobble', headers: auth() });
     expect(status.json().listenbrainz.error).toBe('reconnect');
+    await app.close();
+  });
+
+  it('answers 502 library_unreachable when Jellyfin fails during the match', async () => {
+    const app = await build(true);
+    await connect(app);
+    const res = await get(app, sahil.id);
+    expect(res.statusCode).toBe(502);
+    expect(res.json().error).toBe('library_unreachable');
+    await app.close();
+  });
+
+  it('leaves a reconnected account alone when the old token is refused mid-build', async () => {
+    const app = await build();
+    await connect(app);
+    // The service is told the old token failed; the stored one is the stand-in's.
+    app.hub.scrobble.listenBrainzRefused(sahil.id, 'an-older-token');
+    const status = await app.inject({ method: 'GET', url: '/scrobble', headers: auth() });
+    expect(status.json().listenbrainz.error).toBeUndefined();
+    app.hub.scrobble.listenBrainzRefused(sahil.id, STANDIN_LB_TOKEN);
+    const after = await app.inject({ method: 'GET', url: '/scrobble', headers: auth() });
+    expect(after.json().listenbrainz.error).toBe('reconnect');
     await app.close();
   });
 });

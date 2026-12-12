@@ -1,6 +1,6 @@
 import { listenBrainzUserUrl } from '@renaissance/core/listenbrainz-mix';
 import type { LbMix } from '@renaissance/core/listenbrainz-mix';
-import { sortItems } from '@renaissance/core';
+import { HubClientError, sortItems } from '@renaissance/core';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -37,12 +37,17 @@ export function ListenBrainz() {
   if (session.status === 'signedOut') return <SignedOut title={title} />;
 
   let body: React.ReactNode;
-  if (hub !== 'ready' && hub !== 'off') {
+  // No hub (none set up, away, or refusing this sign-in): the mix cannot come at all.
+  if (hub !== 'ready') {
     body = <EmptyState title={t('listenbrainz.hubAway')} />;
   } else if (query.isError) {
     body = (
       <EmptyState
-        title={t('listenbrainz.failed')}
+        title={t(
+          query.error instanceof HubClientError && query.error.code === 'library_unreachable'
+            ? 'listenbrainz.failedServer'
+            : 'listenbrainz.failed',
+        )}
         action={
           <Button tone="secondary" className="shrink-0" onClick={() => void query.refetch()}>
             {t('listenbrainz.retry')}

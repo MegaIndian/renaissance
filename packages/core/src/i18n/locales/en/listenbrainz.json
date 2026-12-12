@@ -23,6 +23,7 @@
     "empty": "ListenBrainz has no picks for you yet",
     "emptyBody": "It makes them once a week from your listens.",
     "failed": "ListenBrainz did not answer",
+    "failedServer": "Your music server did not answer",
     "retry": "Try again",
     "hubAway": "This mix comes through the hub, which is not answering",
     "loading": "Loading the picks from ListenBrainz"

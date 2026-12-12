@@ -268,8 +268,13 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
       return { user: account.userName, token };
     },
 
-    /** ListenBrainz refused the token on a read: the account waits for a new connect, as on a send. */
-    listenBrainzRefused(profile: string): void {
+    /**
+     * ListenBrainz refused `token` on a read: the account waits for a new connect, as on a send,
+     * but only while it still holds that token (a reconnect during the read keeps the new one).
+     */
+    listenBrainzRefused(profile: string, token: string): void {
+      const account = store.account(profile, 'listenbrainz');
+      if (!account || credential(account) !== token) return;
       store.setError(profile, 'listenbrainz', 'reconnect');
     },
 

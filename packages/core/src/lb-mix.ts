@@ -77,10 +77,13 @@ export function listenBrainzUserUrl(user: string, site = 'https://listenbrainz.o
   return `${site}/user/${encodeURIComponent(user)}/recommendations/`;
 }
 
-/** Whether Home shows the mix: always in advanced mode, in simple mode only with enough matches. */
-export function showMixOnHome(mode: 'simple' | 'advanced', mix: LbMix | undefined): boolean {
-  if (!mix || mix.inLibrary.length === 0) return false;
-  return mode === 'advanced' || mix.inLibrary.length >= LB_SIMPLE_MIN_MATCHES;
+/**
+ * Whether Home shows the mix, given how many of its songs the app can play now: in advanced mode
+ * any, in simple mode only enough of them.
+ */
+export function showMixOnHome(mode: 'simple' | 'advanced', playable: number): boolean {
+  if (playable <= 0) return false;
+  return mode === 'advanced' || playable >= LB_SIMPLE_MIN_MATCHES;
 }
 
 /** A Cover Art Archive 250 px thumbnail, from the ids ListenBrainz gives with a recording. */
@@ -110,33 +113,48 @@ export function recordingIdFrom(identifier: unknown): string | undefined {
 
 // ListenBrainz's answers, read loosely: a field it drops or renames loses that song, not the mix.
 
-const RecommendationsBody = z.object({
-  payload: z.object({
-    mbids: z.object({ recording_mbid: z.string(), score: z.number().optional() }).array().catch([]),
-  }),
+/** Each row of a list on its own: a row that does not parse is skipped, the rest are kept. */
+function rows<T>(list: unknown, row: z.ZodType<T>): T[] {
+  if (!Array.isArray(list)) return [];
+  const out: T[] = [];
+  for (const item of list) {
+    const parsed = row.safeParse(item);
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
+
+const RecommendationsBody = z.object({ payload: z.object({ mbids: z.unknown() }) });
+const RecommendationRow = z.object({
+  recording_mbid: z.string(),
+  score: z.number().nullish().catch(undefined),
 });
 
 /** `GET /1/cf/recommendation/user/{user}/recording`: the recording ids, best first. */
 export function recommendationIds(body: unknown): string[] {
   const parsed = RecommendationsBody.safeParse(body);
   if (!parsed.success) return [];
-  const rows = parsed.data.payload.mbids
+  const list = rows(parsed.data.payload.mbids, RecommendationRow)
     .map((row, i) => ({ id: z.uuid().safeParse(row.recording_mbid.toLowerCase()), row, i }))
     .filter((x) => x.id.success);
-  rows.sort((a, b) => (b.row.score ?? 0) - (a.row.score ?? 0) || a.i - b.i);
-  return [...new Set(rows.map((x) => x.id.data!))];
+  list.sort((a, b) => (b.row.score ?? 0) - (a.row.score ?? 0) || a.i - b.i);
+  return [...new Set(list.map((x) => x.id.data!))];
 }
 
 const RecordingMetadata = z.object({
-  recording: z.object({ name: z.string().min(1), length: z.number().optional() }),
+  recording: z.object({
+    name: z.string().min(1),
+    length: z.number().nullish().catch(undefined),
+  }),
   artist: z.object({ name: z.string().min(1) }),
   release: z
     .object({
-      name: z.string().optional(),
+      name: z.string().nullish().catch(undefined),
       caa_id: z.unknown().optional(),
       caa_release_mbid: z.unknown().optional(),
     })
-    .optional(),
+    .nullish()
+    .catch(undefined),
 });
 
 /**
@@ -169,18 +187,14 @@ export function metadataSongs(body: unknown, ids: readonly string[]): LbMixSong[
 const JSPF_PLAYLIST = 'https://musicbrainz.org/doc/jspf#playlist';
 const JSPF_TRACK = 'https://musicbrainz.org/doc/jspf#track';
 
-const CreatedForBody = z.object({
-  playlists: z
-    .object({
-      playlist: z.object({
-        title: z.string().min(1),
-        identifier: z.string(),
-        date: z.string().optional(),
-        extension: z.record(z.string(), z.unknown()).optional(),
-      }),
-    })
-    .array()
-    .catch([]),
+const CreatedForBody = z.object({ playlists: z.unknown() });
+const CreatedForRow = z.object({
+  playlist: z.object({
+    title: z.string().min(1),
+    identifier: z.string(),
+    date: z.string().nullish().catch(undefined),
+    extension: z.record(z.string(), z.unknown()).nullish().catch(undefined),
+  }),
 });
 
 const PlaylistExtension = z.object({
@@ -201,7 +215,7 @@ export interface LbPlaylistRef {
   url: string;
 }
 
-const time = (value: string | undefined): number => {
+const time = (value: string | null | undefined): number => {
   const t = value ? Date.parse(value) : NaN;
   return Number.isFinite(t) ? t : 0;
 };
@@ -214,7 +228,7 @@ export function pickWeeklyPlaylists(body: unknown, nowMs: number): LbPlaylistRef
   const parsed = CreatedForBody.safeParse(body);
   if (!parsed.success) return [];
   const best = new Map<LbPlaylistSource, { ref: LbPlaylistRef; at: number }>();
-  for (const { playlist } of parsed.data.playlists) {
+  for (const { playlist } of rows(parsed.data.playlists, CreatedForRow)) {
     const ext = PlaylistExtension.safeParse(playlist.extension?.[JSPF_PLAYLIST]);
     if (!ext.success) continue;
     const source = ext.data.additional_metadata?.algorithm_metadata?.source_patch;
@@ -246,20 +260,15 @@ function playlistIdFrom(identifier: string): string | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-const PlaylistBody = z.object({
-  playlist: z.object({
-    track: z
-      .object({
-        title: z.string().optional(),
-        creator: z.string().optional(),
-        album: z.string().optional(),
-        duration: z.number().optional(),
-        identifier: z.unknown().optional(),
-        extension: z.record(z.string(), z.unknown()).optional(),
-      })
-      .array()
-      .catch([]),
-  }),
+const PlaylistBody = z.object({ playlist: z.object({ track: z.unknown() }) });
+// Every field may be missing or of another type (read as absent); a track without a name is skipped.
+const PlaylistRow = z.object({
+  title: z.string().nullish().catch(undefined),
+  creator: z.string().nullish().catch(undefined),
+  album: z.string().nullish().catch(undefined),
+  duration: z.number().nullish().catch(undefined),
+  identifier: z.unknown().optional(),
+  extension: z.record(z.string(), z.unknown()).nullish().catch(undefined),
 });
 
 const TrackExtension = z.object({
@@ -273,7 +282,7 @@ export function playlistSongs(body: unknown, source: LbPlaylistSource): LbMixSon
   const parsed = PlaylistBody.safeParse(body);
   if (!parsed.success) return [];
   const out: LbMixSong[] = [];
-  for (const track of parsed.data.playlist.track) {
+  for (const track of rows(parsed.data.playlist.track, PlaylistRow)) {
     const title = track.title?.trim();
     const artist = track.creator?.trim();
     if (!title || !artist) continue;

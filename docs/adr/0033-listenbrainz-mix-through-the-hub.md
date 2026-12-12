@@ -17,15 +17,17 @@ after a request should join without waiting a week.
 1. **The hub reads ListenBrainz, with the person's own token**, the one the scrobbling connection
    holds; the apps call `GET /profiles/:profile/listenbrainz-mix` with their Jellyfin token. Only
    the signed-in profile's own mix is answered (403 for another profile, admins too; 404 for an
-   unknown one). A 401 or 403 from ListenBrainz marks the connection `reconnect`, as a refused
-   scrobble does.
+   unknown one). A 401 from ListenBrainz marks the connection `reconnect`, as a refused scrobble
+   does, and only while the connection still holds the token that was refused; a 403 on a read
+   (a private playlist) loses that playlist only.
 2. **Matching runs on the hub against the caller's view of Jellyfin**: every song the caller's token
    lists (names and provider ids only), matched by MusicBrainz recording id (`MusicBrainzTrack` or
    `MusicBrainzRecording`) first, then by the same title-and-artist rule that decides a request is
    already on the server (`matchesTrack`). A server song is used once.
 3. **Two caches**: what ListenBrainz said is kept a week (a day when it had nothing), the matched
-   mix a day and never past that week. One build per profile runs at a time. A failed read caches
-   nothing.
+   mix a day and never past that week. One build per profile runs at a time. A failed read of the
+   recommendations or the playlist list caches nothing; a playlist or the recording names that
+   fail leave that part out, and the rest is kept a day.
 4. **Songs the server lacks are catalogue rows** (`mb:recording:<mbid>`), so the page requests them
    through `POST /requests` and shows their progress exactly as search does.
 5. **The shapes and the parsing of ListenBrainz's JSON live in core** as their own entry

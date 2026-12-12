@@ -368,7 +368,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
       options.listenbrainzReader ??
       listenBrainzReader({ url: config.scrobble.listenbrainzUrl, fetch: doFetch }),
     account: (profile) => scrobble.listenBrainzAccount(profile),
-    refused: (profile) => scrobble.listenBrainzRefused(profile),
+    refused: (profile, token) => scrobble.listenBrainzRefused(profile, token),
     librarySongs: (token) => library.songsFor(token),
     cache: stores.cache,
     log,

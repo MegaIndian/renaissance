@@ -39,6 +39,8 @@ export const LB_MATCH_TTL_MS = 24 * 60 * 60_000;
 /** What ListenBrainz said, before any matching: kept a week per profile and account. */
 interface Fetched {
   fetchedAt: string;
+  /** A playlist or the recording names could not be read: kept a day, not a week. */
+  partial?: boolean;
   playlists: LbMixPlaylist[];
   songs: LbMixSong[];
 }
@@ -100,8 +102,8 @@ export interface LbMixDeps {
   reader: ListenBrainzReader;
   /** The profile's ListenBrainz account (the scrobbling connection, F60). */
   account(profile: string): { user: string; token: string } | 'reconnect' | null;
-  /** ListenBrainz refused the token on a read. */
-  refused(profile: string): void;
+  /** ListenBrainz refused this token on a read; the account is marked only if it still holds it. */
+  refused(profile: string, token: string): void;
   /** The songs the caller may see, by the caller's own Jellyfin token. */
   librarySongs(token: string): Promise<JellyfinItem[]>;
   cache: CacheStore;
@@ -123,12 +125,26 @@ export function listenBrainzMixService(deps: LbMixDeps) {
     ]);
     const ids = recommendationIds(recs);
     const refs = pickWeeklyPlaylists(createdFor, now());
-    const [metadata, ...lists] = await Promise.all([
+    // One playlist or the names failing loses that part of the mix, not the rest; a refused
+    // token still ends the build.
+    const [metadataResult, ...listResults] = await Promise.allSettled([
       ids.length ? reader.recordings(ids, token) : Promise.resolve({}),
       ...refs.map((ref) => reader.playlist(ref.id, token)),
     ]);
+    const settled = [metadataResult!, ...listResults];
+    for (const r of settled)
+      if (
+        r.status === 'rejected' &&
+        r.reason instanceof ListenBrainzReadError &&
+        r.reason.code === 'reconnect'
+      )
+        throw r.reason;
+    const partial = settled.some((r) => r.status === 'rejected');
+    const value = (r: PromiseSettledResult<unknown> | undefined) =>
+      r?.status === 'fulfilled' ? r.value : null;
+    const metadata = value(metadataResult);
     const bySource = new Map(
-      refs.map((ref, i) => [ref.source, playlistSongs(lists[i], ref.source)]),
+      refs.map((ref, i) => [ref.source, playlistSongs(value(listResults[i]), ref.source)]),
     );
     const songs = mergeMixSongs([
       bySource.get('weekly-jams') ?? [],
@@ -137,6 +153,7 @@ export function listenBrainzMixService(deps: LbMixDeps) {
     ]);
     return {
       fetchedAt: new Date(now()).toISOString(),
+      ...(partial ? { partial: true } : {}),
       playlists: refs.map((r) => ({ source: r.source, title: r.title, url: r.url })),
       songs,
     };
@@ -154,7 +171,7 @@ export function listenBrainzMixService(deps: LbMixDeps) {
         fetched = await fetchFromListenBrainz(user, token);
       } catch (error) {
         if (error instanceof ListenBrainzReadError && error.code === 'reconnect') {
-          deps.refused(profile);
+          deps.refused(profile, token);
           return { status: 'reconnect' };
         }
         throw error;
@@ -162,7 +179,7 @@ export function listenBrainzMixService(deps: LbMixDeps) {
       cache.set(
         fetchedKey(profile, user),
         fetched,
-        fetched.songs.length ? LB_FETCH_TTL_MS : LB_EMPTY_TTL_MS,
+        fetched.songs.length && !fetched.partial ? LB_FETCH_TTL_MS : LB_EMPTY_TTL_MS,
         now(),
       );
       log.info(
@@ -179,8 +196,9 @@ export function listenBrainzMixService(deps: LbMixDeps) {
       inLibrary,
       missing,
     };
-    // Never past the fetch's own week: the next build after that asks ListenBrainz again.
-    const left = Date.parse(fetched.fetchedAt) + LB_FETCH_TTL_MS - now();
+    // Never past the fetch's own lifetime: the next build after that asks ListenBrainz again.
+    const fetchTtl = fetched.songs.length && !fetched.partial ? LB_FETCH_TTL_MS : LB_EMPTY_TTL_MS;
+    const left = Date.parse(fetched.fetchedAt) + fetchTtl - now();
     cache.set(mixKey(profile, user), mix, Math.max(0, Math.min(LB_MATCH_TTL_MS, left)), now());
     return { status: 'ready', mix };
   }

@@ -20,7 +20,8 @@ export default function ListenBrainzRow() {
   const { data } = useListenBrainzMix();
   const mix = data?.status === 'ready' ? data.mix : undefined;
   const tracks = useMixTracks(mix?.inLibrary);
-  if (!showMixOnHome(mode, mix) || tracks.length === 0) return null;
+  // Counted on the songs this browser can play now, not on the hub's matches.
+  if (!showMixOnHome(mode, tracks.length)) return null;
   const row = tracks.slice(0, LB_ROW_LENGTH);
   return (
     <Row

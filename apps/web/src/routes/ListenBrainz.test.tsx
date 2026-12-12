@@ -142,6 +142,20 @@ describe('From ListenBrainz page', () => {
     expect(hub.send.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('says the hub is needed when there is none, and blames the server when Jellyfin failed', async () => {
+    setLanguage('en');
+    signInFake();
+    setHubForTests(null);
+    const view = renderApp('/listenbrainz');
+    expect(
+      await screen.findByText('This mix comes through the hub, which is not answering'),
+    ).toBeInTheDocument();
+    view.unmount();
+    lbHub(() => new HubClientError(502, 'library_unreachable'));
+    renderApp('/listenbrainz');
+    expect(await screen.findByText('Your music server did not answer')).toBeInTheDocument();
+  });
+
   it('reads in Gujarati', async () => {
     setLanguage('gu');
     signInFake();
@@ -196,6 +210,22 @@ describe('From ListenBrainz on Home', () => {
     renderWithI18n(<Home />);
     const row = await screen.findByRole('region', { name: 'From ListenBrainz' });
     expect(within(row).getAllByRole('button', { name: /^Play Mix song/ })).toHaveLength(10);
+  });
+
+  it('counts the songs this browser can play, not the hub matches, for simple mode', async () => {
+    setLanguage('en');
+    settingsStore.set({ ...settingsStore.get(), mode: 'simple' });
+    signInFake();
+    // Ten matched on the hub, two of them in this browser's cache.
+    const ids = ['t1', 't2', ...Array.from({ length: 8 }, (_, i) => `x${i}`)];
+    const hub = lbHub(() => ({
+      status: 'ready',
+      mix: mix({ inLibrary: ids.map((id) => inLib(id, id)) }),
+    }));
+    renderWithI18n(<Home />);
+    await waitFor(() => expect(hub.send).toHaveBeenCalled());
+    await screen.findByRole('region', { name: 'Made for you' });
+    expect(screen.queryByRole('region', { name: 'From ListenBrainz' })).not.toBeInTheDocument();
   });
 
   it('shows nothing without ListenBrainz connected', async () => {

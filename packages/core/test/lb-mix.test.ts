@@ -15,7 +15,7 @@ import {
   recordingIdFrom,
   showMixOnHome,
 } from '../src/listenbrainz-mix';
-import type { LbMix, LbMixSong } from '../src/listenbrainz-mix';
+import type { LbMixSong } from '../src/listenbrainz-mix';
 
 const A = '5b44c236-cbb0-4e54-a8b1-c344b76e1b8f';
 const B = '72d364a2-3cfc-432d-8430-1b45efb99bca';
@@ -239,24 +239,63 @@ describe('mergeMixSongs', () => {
 });
 
 describe('showMixOnHome', () => {
-  const mix = (n: number): LbMix => ({
-    user: 'lb',
-    builtAt: '2026-12-12T00:00:00.000Z',
-    playlists: [],
-    inLibrary: Array.from({ length: n }, (_, i) => ({
-      title: `Song ${i}`,
-      artist: 'A',
-      sources: ['recommended' as const],
-      libraryId: `jf-${i}`,
-    })),
-    missing: [],
+  it('shows in advanced mode with any playable song, in simple mode only with enough', () => {
+    expect(showMixOnHome('advanced', 1)).toBe(true);
+    expect(showMixOnHome('advanced', 0)).toBe(false);
+    expect(showMixOnHome('simple', LB_SIMPLE_MIN_MATCHES - 1)).toBe(false);
+    expect(showMixOnHome('simple', LB_SIMPLE_MIN_MATCHES)).toBe(true);
   });
-  it('shows in advanced mode with any match, in simple mode only with enough', () => {
-    expect(showMixOnHome('advanced', mix(1))).toBe(true);
-    expect(showMixOnHome('advanced', mix(0))).toBe(false);
-    expect(showMixOnHome('simple', mix(LB_SIMPLE_MIN_MATCHES - 1))).toBe(false);
-    expect(showMixOnHome('simple', mix(LB_SIMPLE_MIN_MATCHES))).toBe(true);
-    expect(showMixOnHome('simple', undefined)).toBe(false);
+});
+
+describe('one strange row', () => {
+  it('loses that row only, in every list', () => {
+    expect(
+      recommendationIds({
+        payload: {
+          mbids: [{ recording_mbid: A, score: null }, { recording_mbid: 7 }, { recording_mbid: B }],
+        },
+      }),
+    ).toEqual([A, B]);
+    expect(
+      playlistSongs(
+        {
+          playlist: {
+            track: [
+              { title: 'Apricots', creator: 'Bicep', album: null, duration: 'long' },
+              'not a track',
+              { title: null, creator: 'Bicep' },
+              { title: 'Lydia', creator: 'Dauwd' },
+            ],
+          },
+        },
+        'weekly-jams',
+      ).map((x) => x.title),
+    ).toEqual(['Apricots', 'Lydia']);
+    const good = {
+      playlist: {
+        identifier: `https://listenbrainz.org/playlist/${PL1}`,
+        title: 'Weekly Jams',
+        date: null,
+        extension: {
+          [JSPF]: { additional_metadata: { algorithm_metadata: { source_patch: 'weekly-jams' } } },
+        },
+      },
+    };
+    expect(
+      pickWeeklyPlaylists({ playlists: [{ playlist: { title: null } }, good] }, 0).map((p) => p.id),
+    ).toEqual([PL1]);
+    expect(
+      metadataSongs(
+        {
+          [A]: {
+            recording: { name: 'Awake', length: null },
+            artist: { name: 'Tycho' },
+            release: null,
+          },
+        },
+        [A],
+      ),
+    ).toEqual([{ recordingId: A, title: 'Awake', artist: 'Tycho', sources: ['recommended'] }]);
   });
 });
 

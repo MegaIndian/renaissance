@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Authenticator } from '../auth/authenticator.js';
 import { requireProfile } from '../auth/plugin.js';
 import type { ProfileStore } from '../db/profiles.js';
+import { HttpError } from '../http.js';
 import { ListenBrainzReadError } from '../listenbrainz/reader.js';
 import type { ListenBrainzMixService } from '../listenbrainz/mix.js';
 
@@ -39,6 +40,12 @@ export async function listenBrainzMixRoutes(
           return reply.code(error.code === 'rate_limited' ? 503 : 502).send({
             error: 'listenbrainz_unreachable',
             message: 'ListenBrainz did not answer; try again shortly.',
+          });
+        // Jellyfin, read for the match: its failure is the server's, not ListenBrainz's.
+        if (error instanceof HttpError)
+          return reply.code(502).send({
+            error: 'library_unreachable',
+            message: 'The music server did not answer.',
           });
         throw error;
       }
