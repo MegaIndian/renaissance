@@ -8,6 +8,8 @@ import { closeTrackMenu, trackMenuStore } from '@/lib/menu';
 import { titleOf } from '@/lib/names';
 import { movePlaylistEntry, removeFromPlaylist } from '@/lib/playlist-actions';
 import { useStoreValue } from '@/lib/useStore';
+import { useWatchStatus } from '@/lib/watch';
+import { sendToWatch, songTarget } from '@/lib/watch-send';
 
 import { Icon } from './Icon';
 import { Sheet, SheetItem } from './Sheet';
@@ -18,6 +20,7 @@ export function TrackMenu() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const state = useStoreValue(trackMenuStore);
+  const watch = useWatchStatus();
   const track = state?.track;
   const close = closeTrackMenu;
   const then = (action: () => void) => () => {
@@ -115,6 +118,15 @@ export function TrackMenu() {
           >
             <Icon name={track.isFavorite ? 'heartFilled' : 'heart'} />
           </SheetItem>
+          {watch.paired && watch.installed ? (
+            <SheetItem
+              testID="menu-send-to-watch"
+              label={t('watch.send')}
+              onPress={then(() => sendToWatch(songTarget(track, t), t))}
+            >
+              <Icon name="arrowDown" />
+            </SheetItem>
+          ) : null}
           {track.albumId ? (
             <SheetItem
               label={t('track.goToAlbum')}
