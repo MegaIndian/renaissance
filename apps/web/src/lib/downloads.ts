@@ -20,8 +20,10 @@ import {
   downloadAccount,
   downloadKey,
   downloadQualityFor,
+  downloadsAllowed,
   emptyDownloads,
   groupKey,
+  parseSettings,
   peekNext,
   playbackSettingsFrom,
 } from '@renaissance/core';
@@ -47,6 +49,7 @@ import {
   noteDownloadsLoaded,
 } from './downloaded';
 import { reportError } from './errors';
+import { networkFor } from './network';
 import { isOffline, offlineStore } from './offline';
 import { libraryStore } from './library';
 import { getPlayer } from './player';
@@ -77,12 +80,14 @@ type Command =
   | { op: 'pause' | 'resume' | 'retry'; key: string }
   | { op: 'remove'; key: string; tab: string; keep: string[] }
   | { op: 'inUse'; tab: string; keys: string[] }
-  | { op: 'removeAccount'; account: string };
+  | { op: 'removeAccount'; account: string }
+  | { op: 'clear'; account: string; tab: string; keep: string[] }
+  | { op: 'redownload'; account: string; tab: string; keep: string[] };
 
 type Message =
   | { type: 'changed' }
   | { type: 'command'; id: string; command: Command }
-  | { type: 'reply'; id: string; error: string | null };
+  | { type: 'reply'; id: string; error: string | null; value?: number };
 
 /** How long a tab waits for the downloading tab to answer. */
 const REPLY_MS = 10_000;
@@ -114,7 +119,10 @@ let releaseLock: (() => void) | null = null;
 let channel: BroadcastChannel | null = null;
 /** In the downloading tab: per tab, the songs its player uses, whose files a remove leaves. */
 const keeps = new Map<string, ReadonlySet<string>>();
-const waiting = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
+const waiting = new Map<
+  string,
+  { resolve: (value?: number) => void; reject: (error: Error) => void }
+>();
 
 function keptByAll(): Set<string> {
   return new Set([...keeps.values()].flatMap((keys) => [...keys]));
@@ -124,11 +132,24 @@ function keptByAll(): Set<string> {
 function source(track: Track, quality: StreamQuality, account: string): string | null {
   const { session, adapter } = sessionStore.get();
   if (!session || !adapter || accountOf() !== account) return null;
-  if (isOffline()) return null;
+  if (isOffline() || !allowedNow()) return null;
   return quality === 'original'
     ? adapter.downloadUrl(session, track)
     : adapter.streamUrl(session, track, quality);
 }
+
+/**
+ * True when Wi-Fi only (F35) lets a download run on this network. The network is the one playback
+ * uses (`networkFor`): what the browser reports, else a computer as Wi-Fi and a phone as unknown,
+ * which waits; the Network setting overrides either.
+ */
+function allowedNow(): boolean {
+  const settings = settingsStore.get();
+  return downloadsAllowed(settings, networkFor(settings));
+}
+
+/** Whether downloads may run on this network now; follows the settings and the connection. */
+export const allowedStore = createStore<boolean>(true);
 
 function qualityOf(track: Track): StreamQuality {
   const settings = settingsStore.get();
@@ -263,7 +284,7 @@ function attach(rt: Runtime): void {
 }
 
 /** Runs what a tab asked for; only the tab that downloads does. */
-async function run(command: Command): Promise<void> {
+async function run(command: Command): Promise<number | void> {
   const manager = current?.manager;
   if (!manager) throw new Error('The downloads are not running');
   switch (command.op) {
@@ -289,6 +310,18 @@ async function run(command: Command): Promise<void> {
       return;
     case 'removeAccount':
       await manager.removeAccount(command.account);
+      return;
+    case 'clear':
+      keeps.set(command.tab, new Set(command.keep));
+      for (const view of manager.snapshot.groups) {
+        if (view.group.account === command.account) {
+          await manager.remove(view.group.key, keptByAll());
+        }
+      }
+      return;
+    case 'redownload':
+      keeps.set(command.tab, new Set(command.keep));
+      return manager.redownload(command.account, keptByAll());
   }
 }
 
@@ -296,22 +329,19 @@ async function run(command: Command): Promise<void> {
  * Here when this tab downloads (or no other tab can be told); otherwise sent to the one that does,
  * resolving when it answers.
  */
-async function act(command: Command): Promise<void> {
+async function act(command: Command): Promise<number | void> {
   const out = channel;
-  if (holder || !out) {
-    await run(command);
-    return;
-  }
+  if (holder || !out) return run(command);
   const id = newId();
-  await new Promise<void>((resolve, reject) => {
+  return new Promise<number | void>((resolve, reject) => {
     const timer = setTimeout(() => {
       waiting.delete(id);
       reject(new Error('The downloading tab did not answer'));
     }, REPLY_MS);
     waiting.set(id, {
-      resolve: () => {
+      resolve: (value) => {
         clearTimeout(timer);
-        resolve();
+        resolve(value);
       },
       reject: (error) => {
         clearTimeout(timer);
@@ -331,10 +361,15 @@ function openChannel(): void {
     const message = event.data;
     if (message.type === 'command') {
       if (!holder) return;
-      const reply = (error: string | null) =>
-        channel?.postMessage({ type: 'reply', id: message.id, error } satisfies Message);
+      const reply = (error: string | null, value?: number) =>
+        channel?.postMessage({
+          type: 'reply',
+          id: message.id,
+          error,
+          ...(value === undefined ? {} : { value }),
+        } satisfies Message);
       run(message.command).then(
-        () => reply(null),
+        (value) => reply(null, value ?? undefined),
         (error: unknown) => {
           report('A download request from another tab failed', error);
           reply(error instanceof Error ? error.message : String(error));
@@ -345,7 +380,7 @@ function openChannel(): void {
     if (message.type === 'reply') {
       const wait = waiting.get(message.id);
       waiting.delete(message.id);
-      if (message.error === null) wait?.resolve();
+      if (message.error === null) wait?.resolve(message.value);
       else wait?.reject(new Error(message.error));
       return;
     }
@@ -479,6 +514,7 @@ async function keepPlaylists(playlists: readonly Playlist[]): Promise<void> {
 
 /** Start at sign-in: the queue carries on, and follows the session and the connection. */
 export function startDownloads(): Promise<void> {
+  if (typeof navigator !== 'undefined') followConnection();
   if (!following && typeof window !== 'undefined') {
     following = true;
     sessionStore.subscribe(() => {
@@ -631,6 +667,114 @@ export function useDownloadedTracks(
       return track ? [track] : [];
     });
   }, [view, done]);
+}
+
+const SETTINGS_KEY = 'renaissance.settings';
+
+/**
+ * Wi-Fi only (F35): when the settings or the connection change, songs that waited start, or the
+ * ones downloading stop where they are (what arrived stays for a `Range` resume). The settings are
+ * read again when another tab changes them, since the queue runs in one tab only.
+ */
+let connectionFollowed: EventTarget | undefined;
+
+/** Listens to the browser's connection for `change` (once per connection object). */
+function followConnection(): void {
+  const connection = (navigator as Navigator & { connection?: EventTarget }).connection;
+  if (!connection || connection === connectionFollowed) return;
+  connectionFollowed = connection;
+  connection.addEventListener('change', recheckNetwork);
+}
+
+function recheckNetwork(): void {
+  const allowed = allowedNow();
+  allowedStore.set(allowed);
+  if (allowed) current?.manager.kick();
+  else if (holder) {
+    void current?.manager
+      .interrupt()
+      .catch((error: unknown) => report('The downloads could not be stopped', error));
+  }
+}
+
+function followNetwork(): void {
+  const recheck = recheckNetwork;
+  allowedStore.set(allowedNow());
+  followConnection();
+  settingsStore.subscribe(recheck);
+  window.addEventListener('online', recheck);
+  window.addEventListener('offline', recheck);
+  window.addEventListener('storage', (event) => {
+    if (event.key !== SETTINGS_KEY || !event.newValue) return;
+    try {
+      settingsStore.set(parseSettings(JSON.parse(event.newValue)));
+    } catch {
+      /* the other tab's value is unreadable: keep this one's */
+    }
+  });
+}
+
+if (typeof window !== 'undefined') followNetwork();
+
+export function useDownloadsAllowed(): boolean {
+  return useSyncExternalStore(allowedStore.subscribe, allowedStore.get);
+}
+
+/** Finished songs of the signed-in account kept at another quality than a new download would be. */
+export function outdatedCount(): number {
+  const account = accountOf();
+  return account && current ? current.manager.outdated(account).length : 0;
+}
+
+/** Bytes of finished downloads of every account on this browser, the signed-in one's included. */
+export function browserDownloadBytes(): number {
+  return current?.manager.snapshot.bytes ?? 0;
+}
+
+/**
+ * Downloads the signed-in account's `outdated` songs again at the quality set now; the song playing
+ * and the next keep their files. Resolves with how many songs were queued.
+ */
+export async function redownloadOutdated(): Promise<number> {
+  const account = accountOf();
+  if (!account || !(await ensureDownloads())) return 0;
+  const queued = await act({ op: 'redownload', account, tab: TAB, keep: [...inUse()] });
+  return queued ?? 0;
+}
+
+/**
+ * Removes every download of the signed-in account from this browser (F35, Clear all); other
+ * accounts' stay, and the song playing keeps its file until the player moves on. Resolves with what
+ * an undo needs: each group, with its songs, to ask for again (they download again).
+ */
+export async function clearDownloads(): Promise<{ target: DownloadTarget; tracks: Track[] }[]> {
+  const account = accountOf();
+  const rt = await ensureDownloads();
+  if (!account || !rt) return [];
+  const undo = downloadsStore.get().groups.map(({ group }) => ({
+    target: {
+      kind: group.kind,
+      id: group.id,
+      name: group.name,
+      subtitle: group.subtitle,
+      imageId: group.imageId,
+    },
+    tracks: group.trackIds.flatMap((id) => {
+      const record = rt.manager.recordOf(group.account, id);
+      return record ? [record.track] : [];
+    }),
+  }));
+  await act({ op: 'clear', account, tab: TAB, keep: [...inUse()] });
+  return undo.filter((item) => item.tracks.length > 0);
+}
+
+/** Asks again for groups a Clear all removed, in their order; false when any could not be. */
+export async function restoreDownloads(
+  items: readonly { target: DownloadTarget; tracks: Track[] }[],
+): Promise<boolean> {
+  let ok = true;
+  for (const item of items) ok = (await download(item.target, item.tracks)) && ok;
+  return ok;
 }
 
 /** For tests: forget the manager, so the next call builds one over the storage as it is then. */

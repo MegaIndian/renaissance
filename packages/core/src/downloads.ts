@@ -273,6 +273,11 @@ export interface DownloadRequest {
   imageId?: string | undefined;
 }
 
+/** Bits per second a download at this quality is kept at; 0 is the original file. */
+export function bitrateOf(quality: StreamQuality): number {
+  return quality === 'original' ? 0 : quality.maxBitrate;
+}
+
 export class DownloadManager {
   readonly store: Store<DownloadsSnapshot> = createStore(emptyDownloads);
   private readonly deps: Required<Omit<DownloadManagerDeps, 'sleep' | 'now'>> &
@@ -525,6 +530,55 @@ export class DownloadManager {
   }
 
   /**
+   * This account's finished songs kept at another quality than a download starting now would ask
+   * for (F35: the download quality changed).
+   */
+  outdated(account: string): DownloadRecord[] {
+    return [...this.records.values()].filter(
+      (record) =>
+        record.account === account &&
+        record.state === 'done' &&
+        record.file !== undefined &&
+        record.file.bitrate !== bitrateOf(this.deps.quality(record.track)),
+    );
+  }
+
+  /**
+   * Downloads this account's `outdated` songs again at the quality asked for now; each file is
+   * replaced when its song starts again. A song in `keep` (web: the one playing and the next) keeps
+   * its file and is left for a later call. Resolves with how many songs were queued.
+   */
+  async redownload(account: string, keep: ReadonlySet<string> = new Set()): Promise<number> {
+    let queued = 0;
+    for (const record of this.outdated(account)) {
+      if (keep.has(record.key)) continue;
+      await this.write({
+        ...record,
+        state: 'queued',
+        attempts: 0,
+        failure: undefined,
+        file: undefined,
+        partialBitrate: undefined,
+      });
+      queued += 1;
+    }
+    if (queued) {
+      this.halted = null;
+      this.emit();
+      this.pump();
+    }
+    return queued;
+  }
+
+  /**
+   * Stops the songs downloading now, keeping what arrived; each goes back to the queue, and starts
+   * again when `source` gives it a URL (F35: Wi-Fi only and the network changed to mobile data).
+   */
+  async interrupt(): Promise<void> {
+    await Promise.all([...this.running.values()].map((run) => this.stop(run, 'pause')));
+  }
+
+  /**
    * How many songs download at once; 0 holds the queue (web: another tab of the same browser is
    * downloading). Raising it starts the queue.
    */
@@ -706,7 +760,7 @@ export class DownloadManager {
     quality: StreamQuality,
   ): Promise<Outcome> {
     const { storage } = this.deps;
-    const bitrate = quality === 'original' ? 0 : quality.maxBitrate;
+    const bitrate = bitrateOf(quality);
     let offset = await storage.size(record.key);
     if (offset > 0 && record.partialBitrate !== bitrate) {
       // Bytes of another encoding (or of unknown origin): start the file over.

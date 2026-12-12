@@ -18,6 +18,7 @@ describe('settings', () => {
       network: 'auto',
       albumAwareShuffle: false,
       downloadQuality: 'streaming',
+      downloadWifiOnly: false,
     });
   });
 

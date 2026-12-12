@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DownloadManager,
+  bitrateOf,
   containerFor,
   downloadAccount,
   downloadKey,
@@ -23,7 +24,12 @@ import type {
 import { current } from '../src/queue';
 import { chooseSource, Player } from '../src/playback';
 import type { AudioEvent, AudioPort } from '../src/playback';
-import { defaultSettings, downloadQualityFor, parseSettings } from '../src/settings';
+import {
+  defaultSettings,
+  downloadQualityFor,
+  downloadsAllowed,
+  parseSettings,
+} from '../src/settings';
 import type { ServerAdapter, StreamQuality } from '../src/server-adapter';
 import type { Track } from '../src/models';
 import { session, track } from './fixtures';
@@ -820,6 +826,61 @@ describe('download manager', () => {
     expect(manager.snapshot.done.size).toBe(0);
   });
 
+  it('lists the songs kept at another quality and downloads them again, all but those kept', async () => {
+    const env = setup();
+    for (const id of ['t1', 't2', 't3']) env.server.add(id);
+    const manager = env.make();
+    await manager.init();
+    await manager.add(
+      albumRequest(),
+      ['t1', 't2', 't3'].map((id) => track(id)),
+    );
+    await manager.add({ ...albumRequest('other'), account: 'someone-else' }, [track('t1')]);
+    await until(() => manager.snapshot.done.size === 4, 'all done');
+    expect(manager.outdated(SERVER)).toEqual([]);
+    env.setQuality({ maxBitrate: 128_000 });
+    expect(manager.outdated(SERVER).map((r) => r.trackId)).toEqual(['t1', 't2', 't3']);
+    expect(manager.outdated('someone-else')).toHaveLength(1);
+    const playing = new Set([downloadKey(SERVER, 't2')]);
+    const before = env.server.requests.length;
+    expect(await manager.redownload(SERVER, playing)).toBe(2);
+    await until(() => manager.snapshot.done.size === 4, 'again');
+    const again = env.server.requests.slice(before);
+    expect(again.map((r) => r.id)).toEqual(['t1', 't3']);
+    // Whole files: the old encoding is not resumed from.
+    expect(again.every((r) => r.range === undefined)).toBe(true);
+    expect(manager.downloaded(SERVER, 't1')?.file?.bitrate).toBe(128_000);
+    expect(manager.downloaded(SERVER, 't2')?.file?.bitrate).toBe(0);
+    expect(manager.downloaded('someone-else', 't1')?.file?.bitrate).toBe(0);
+    expect(manager.outdated(SERVER).map((r) => r.trackId)).toEqual(['t2']);
+    expect(await manager.redownload(SERVER)).toBe(1);
+    await until(() => manager.outdated(SERVER).length === 0, 'none left');
+    expect(await manager.redownload(SERVER)).toBe(0);
+  });
+
+  it('interrupt stops the songs downloading, keeps what arrived and resumes with Range', async () => {
+    const env = setup();
+    env.server.add('t1', 40);
+    env.server.stallAfter = 12;
+    const manager = env.make({ concurrency: 1, checkpointBytes: 1000 });
+    await manager.init();
+    await manager.add(albumRequest(), [track('t1')]);
+    await until(() => (manager.snapshot.groups[0]?.bytes ?? 0) === 12, '12 bytes');
+    // Wi-Fi only and the network turned to mobile data: no source until it is Wi-Fi again.
+    env.setSource(false);
+    await manager.interrupt();
+    await flush();
+    expect(env.server.active).toBe(0);
+    expect(manager.snapshot.groups[0]?.status).toBe('queued');
+    expect(env.storage.files.get(downloadKey(SERVER, 't1'))?.length).toBe(12);
+    env.server.release();
+    env.setSource(true);
+    manager.kick();
+    await until(() => manager.snapshot.done.size === 1, 'done');
+    expect(env.server.requests.map((r) => r.range)).toEqual([undefined, 'bytes=12-']);
+    expect(env.storage.files.get(downloadKey(SERVER, 't1'))).toEqual(env.server.files.get('t1'));
+  });
+
   it('pausing one of two groups that share a song keeps that song downloading', async () => {
     const env = setup();
     env.server.add('t1');
@@ -882,6 +943,36 @@ describe('download helpers', () => {
       downloadQualityFor({ ...defaultSettings, wifiQuality: 'low', downloadQuality: 'original' }),
     ).toBe('original');
     expect(parseSettings({ downloadQuality: 'nonsense' }).downloadQuality).toBe('streaming');
+  });
+
+  it('caps a download at a fixed step whatever the streaming quality, or keeps the original', () => {
+    const lossless = { ...defaultSettings, wifiQuality: 'lossless' as const };
+    expect(downloadQualityFor({ ...lossless, downloadQuality: 'high' })).toEqual({
+      maxBitrate: 320_000,
+    });
+    expect(downloadQualityFor({ ...lossless, downloadQuality: 'medium' })).toEqual({
+      maxBitrate: 192_000,
+    });
+    expect(
+      downloadQualityFor({ ...lossless, wifiQuality: 'high', downloadQuality: 'low' }),
+    ).toEqual({ maxBitrate: 128_000 });
+    expect(
+      downloadQualityFor({ ...lossless, downloadQuality: 'original' }, { codec: 'flac' }),
+    ).toBe('original');
+    expect(bitrateOf('original')).toBe(0);
+    expect(bitrateOf({ maxBitrate: 128_000 })).toBe(128_000);
+    expect(parseSettings({ downloadQuality: 'low' }).downloadQuality).toBe('low');
+  });
+
+  it('Wi-Fi only allows a download on Wi-Fi alone; off, on any network', () => {
+    const on = { downloadWifiOnly: true };
+    expect(downloadsAllowed(on, 'wifi')).toBe(true);
+    expect(downloadsAllowed(on, 'cellular')).toBe(false);
+    expect(downloadsAllowed(on, 'unknown')).toBe(false);
+    expect(downloadsAllowed(on, 'offline')).toBe(false);
+    expect(downloadsAllowed({ downloadWifiOnly: false }, 'cellular')).toBe(true);
+    expect(downloadsAllowed({ downloadWifiOnly: false }, 'unknown')).toBe(true);
+    expect(parseSettings({ downloadWifiOnly: 'yes' }).downloadWifiOnly).toBe(false);
   });
 
   it('keeps the original file only in a codec the device plays', () => {
