@@ -9,6 +9,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./care": "./src/care.ts",
     "./i18n": "./src/i18n/index.ts",
     "./locales/*": "./src/i18n/locales/*.json"
   },

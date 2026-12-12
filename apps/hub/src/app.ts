@@ -10,6 +10,10 @@ import type { DeezerClient } from './catalogue/deezer.js';
 import { discoverJobs } from './discover/jobs.js';
 import { discoverService } from './discover/service.js';
 import type { DiscoverService } from './discover/service.js';
+import { careJellyfin } from './care/jellyfin.js';
+import type { CareJellyfin } from './care/jellyfin.js';
+import { careService } from './care/service.js';
+import { careRoutes } from './routes/care.js';
 import { discoverRoutes } from './routes/discover.js';
 import { tagRoutes } from './routes/tags.js';
 import { tagService } from './tags/service.js';
@@ -78,6 +82,10 @@ export interface BuildOptions {
   discoverTickMs?: number;
   /** How often the mood tagger looks for new songs; 0 turns it off (tests). */
   tagTickMs?: number;
+  /** Library care's Jellyfin reads and writes (F83); tests pass a stand-in. */
+  careJellyfin?: CareJellyfin;
+  /** How often the weekly library check looks whether it is due. Default hourly; 0 turns it off. */
+  careTickMs?: number;
   /** Household rules for the ranking (F80); default: none. */
   rules?: RuleSource;
   /** The tie-break; default: the model when `config.modelPick`, else none. */
@@ -314,6 +322,25 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     log,
   });
   await tagRoutes(app, { authenticator, tags });
+  // Library care (F83): duplicates and bad tags, weekly and on demand, admins only.
+  const careLibrary =
+    options.careJellyfin ??
+    careJellyfin({
+      url: config.jellyfin.url,
+      apiKey: config.jellyfin.apiKey,
+      fetch: doFetch,
+      dryRun: config.dryRun,
+      log,
+    });
+  const care = careService({
+    store: stores.care,
+    jellyfin: careLibrary,
+    musicBrainz,
+    deezer: options.deezer ?? deezer,
+    cache: stores.cache,
+    log,
+  });
+  await careRoutes(app, { authenticator, care, configured: careLibrary.configured });
   await eventRoutes(app, {
     authenticator,
     bus,
@@ -351,8 +378,17 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
       tagTimer.unref();
     });
   }
+  let careTimer: NodeJS.Timeout | undefined;
+  const careTickMs = options.careTickMs ?? 60 * 60_000;
+  if ((options.startRunner ?? true) && careTickMs > 0) {
+    app.addHook('onReady', async () => {
+      careTimer = setInterval(() => void care.tick().catch(() => undefined), careTickMs);
+      careTimer.unref();
+    });
+  }
   app.addHook('onClose', async () => {
     runner.stop();
+    if (careTimer) clearInterval(careTimer);
     if (discoverTimer) clearInterval(discoverTimer);
     if (tagTimer) clearInterval(tagTimer);
     if (!options.stores) stores.close();

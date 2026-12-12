@@ -435,6 +435,29 @@ when MusicBrainz then answered 503 past the retries or not at all, the rows the 
 `busy`. It goes to the profile that typed them alone; the app shows it when the box still holds those
 words.
 
+## Library care (F83)
+
+Admins only: every route answers 403 to a member and 401 without a token. The hub reads and writes
+Jellyfin with its own API key (`JELLYFIN_API_KEY`); without one, `POST /care/scan`, apply and undo
+answer 503 `jellyfin_not_configured`. A scan also runs weekly (checked every hour). ADR 0023.
+
+| Route                             | What                                                                         |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `GET /care`                       | `{ scan, findings }`: the last or running scan's progress and every finding  |
+| `GET /care/summary`               | `{ open, scan }`: the count Settings shows                                   |
+| `POST /care/scan`                 | 202 `{ scan }`; starts a scan unless one is running                          |
+| `GET /care/log?limit=`            | Newest first: scans, applies, undos, ignores, show-agains, failed scans      |
+| `POST /care/findings/:id/apply`   | Applies the proposed fix; 409 `not_open`, `no_fix`, `stale` (server changed) |
+| `POST /care/findings/:id/undo`    | Puts back what the fix replaced; 409 `not_applied`, `changed` (edited since) |
+| `POST /care/findings/:id/ignore`  | An open finding leaves the list and stays out across scans; 409 `not_open`   |
+| `POST /care/findings/:id/restore` | An ignored finding is open again; 409 `not_ignored`                          |
+
+A finding (`CareRecord` in `@renaissance/core/care`) has a `kind` (`duplicate-song`, `split-album`,
+`missing-album-artist`, `missing-year`, `missing-track`, `unknown-artist`, `artist-spelling`,
+`missing-cover`), the `items` it is about (paths and quality for duplicates), a `fix` (`tags` with
+per-song changes, `cover` with a Deezer image, or `hide` with the copy kept and the copies hidden) or
+null, the `source` of the proposal, and its `status` (`open`, `applied`, `ignored`).
+
 ## Rate limit
 
 Every route but `/health` is limited per client address: `RENAISSANCE_HUB_RATE_LIMIT` requests a

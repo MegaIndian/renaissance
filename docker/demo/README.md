@@ -25,3 +25,17 @@ What the script does after `docker compose up -d`, through the Jellyfin 10.10 AP
 Running it again is safe: the saved password is reused, the wizard and library steps are skipped, and
 only a scan is triggered. If the server was set up by hand before this script existed, it says so and
 leaves it alone. The audio files and the Jellyfin `config/` folder are ignored by Git.
+
+## Library care stand-in
+
+`care-standin.mjs` is an in-memory Jellyfin for trying library care (F83) without writing to a real
+library: the item, cover and user-policy endpoints the hub's care job uses, seeded with a duplicate,
+an album split by its album artist, an album without year or cover, one without track numbers and a
+song by "Unknown Artist". Writes change memory only and are printed.
+
+```sh
+node docker/demo/care-standin.mjs     # http://127.0.0.1:8791, API key "standin"
+JELLYFIN_URL=http://127.0.0.1:8791 JELLYFIN_API_KEY=standin pnpm --filter hub dev
+```
+
+The stand-in answers `GET /Users/Me` for any token: `member` is a member, anything else an admin.

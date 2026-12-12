@@ -57,6 +57,12 @@
     "errorLogFailed": "The request service could not be reached; showing this browser's own.",
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
-    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own."
+    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own.",
+    "care": "Library care",
+    "careHelp": "Duplicates and tag problems the weekly check found, with a fix for each.",
+    "careOpen": "Open library care",
+    "careCount_one": "{{count, number}} thing to look at",
+    "careCount_other": "{{count, number}} things to look at",
+    "careTidy": "Nothing to look at"
   }
 }
