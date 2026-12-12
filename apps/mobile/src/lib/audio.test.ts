@@ -46,6 +46,15 @@ describe('RntpAudioPort', () => {
     expect(TrackPlayer.updateOptions).toHaveBeenCalledWith(
       expect.objectContaining({ progressUpdateEventInterval: 1 }),
     );
+    // The lock screen and the notification offer play, pause, Next, Previous and a seek bar.
+    const options = (TrackPlayer.updateOptions as jest.Mock).mock.calls[0][0] as {
+      capabilities: string[];
+      compactCapabilities: string[];
+    };
+    expect(options.capabilities).toEqual(
+      expect.arrayContaining(['play', 'pause', 'skip-to-next', 'skip-to-previous', 'seek-to']),
+    );
+    expect(options.compactCapabilities).toEqual(['skip-to-previous', 'play', 'skip-to-next']);
   });
 
   it('loads one stream with its title, seeks to the start position, plays, pauses, sets volume', async () => {
