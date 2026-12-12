@@ -136,6 +136,9 @@ export interface FakeAdapterCalls {
   favorites: { id: string; favorite: boolean }[];
   reports: PlaybackReport[];
   playlists: string[];
+  /** Lyrics files saved to and removed from the server (F41), by song id. */
+  savedLyrics: { id: string; text: string; fileName: string }[];
+  removedLyrics: string[];
 }
 
 export interface FakeAdapterOptions {
@@ -144,11 +147,19 @@ export interface FakeAdapterOptions {
   favoritesGate?: () => Promise<void>;
   /** What `/Audio/{id}/Lyrics` answers; none by default. */
   lyrics?: (trackId: string) => Promise<Lyrics | null>;
+  /** The server's answer to a lyrics save: a status refuses it with a `ServerError`. */
+  saveLyricsStatus?: number;
 }
 
 export function fakeAdapter(options: FakeAdapterOptions = {}) {
   const fail = options.fail ?? {};
-  const calls: FakeAdapterCalls = { favorites: [], reports: [], playlists: [] };
+  const calls: FakeAdapterCalls = {
+    favorites: [],
+    reports: [],
+    playlists: [],
+    savedLyrics: [],
+    removedLyrics: [],
+  };
   const page = <T>(items: T[]): Promise<{ items: T[]; total: number }> =>
     Promise.resolve({ items, total: items.length });
   const adapter = {
@@ -221,6 +232,16 @@ export function fakeAdapter(options: FakeAdapterOptions = {}) {
       recentlyPlayed: () => Promise.resolve([tracks[1]]),
     }),
     lyrics: (_s: Session, id: string) => options.lyrics?.(id) ?? Promise.resolve(null),
+    saveLyrics: (_s: Session, id: string, text: string, fileName: string) => {
+      if (options.saveLyricsStatus)
+        return Promise.reject(new ServerError(options.saveLyricsStatus, `/Audio/${id}/Lyrics`));
+      calls.savedLyrics.push({ id, text, fileName });
+      return Promise.resolve();
+    },
+    deleteLyrics: (_s: Session, id: string) => {
+      calls.removedLyrics.push(id);
+      return Promise.resolve();
+    },
     subscribe: () => () => undefined,
     signOut: () => Promise.resolve(),
   } as unknown as JellyfinAdapter;

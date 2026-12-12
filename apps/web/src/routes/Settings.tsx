@@ -173,6 +173,23 @@ export function Settings() {
             </span>
           </span>
         </label>
+        <label className="flex items-start gap-3 text-body" htmlFor="online-lyrics">
+          <span className="grid size-6 shrink-0 place-items-center">
+            <input
+              id="online-lyrics"
+              type="checkbox"
+              checked={settings.onlineLyrics}
+              onChange={(e) => updateSettings({ onlineLyrics: e.target.checked })}
+              className={`size-4 accent-primary ${focusRing}`}
+            />
+          </span>
+          <span className="flex flex-col">
+            <span className="font-medium">{t('lyrics.onlineSetting')}</span>
+            <span className="text-caption text-muted-foreground">
+              {t('lyrics.onlineSettingHelp')}
+            </span>
+          </span>
+        </label>
       </Section>
 
       <Section title={t('settings.account')}>

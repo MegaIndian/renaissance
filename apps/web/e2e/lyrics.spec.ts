@@ -236,6 +236,144 @@ test.describe('lyrics against the demo Jellyfin', () => {
     await page.getByRole('contentinfo').getByRole('button', { name: 'Pause' }).click();
   });
 
+  test('a song the server has none for gets LrcLib’s through the hub; an admin saves them and undoes it, against a stand-in', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await stubLyrics(page);
+    const ids = await trackIds();
+    const monkeys = ids['Monkeys Spinning Monkeys'] ?? '';
+    expect(monkeys).not.toBe('');
+    // Never write lyrics to the demo server: any save or removal not answered below is refused.
+    await page.route('**/Audio/*/Lyrics**', (route) =>
+      route.request().method() === 'GET' ? route.fallback() : route.abort(),
+    );
+    // The hub: its own requests list (so it reads as reachable) and LrcLib's matches for one song.
+    const hub = (u: URL) => u.port === '8787';
+    await page.route(
+      (u) => hub(u) && u.pathname === '/requests',
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: '[]',
+        }),
+    );
+    const LRC = '[00:01.00]Monkeys in the morning\n[00:03.00]Spinning all day';
+    const asked: string[] = [];
+    await page.route(
+      (u) => hub(u) && u.pathname.startsWith('/lyrics/'),
+      (route) => {
+        asked.push(new URL(route.request().url()).pathname);
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({
+            canSave: true,
+            matches: [
+              {
+                id: 1,
+                synced: true,
+                text: LRC,
+                title: 'Monkeys Spinning Monkeys',
+                artist: 'Kevin MacLeod',
+              },
+              {
+                id: 2,
+                synced: false,
+                text: 'A plain guess\nAnother line',
+                title: 'Monkeys Spinning Monkeys',
+                artist: 'Kevin MacLeod',
+              },
+            ],
+          }),
+        });
+      },
+    );
+    // Saving and removing are answered here and never reach the demo server; once saved, the
+    // server's lyrics read back what was saved.
+    const writes: { method: string; fileName: string | null; body: string | null }[] = [];
+    let saved: string | null = null;
+    await page.route(`**/Audio/${monkeys}/Lyrics**`, (route) => {
+      const request = route.request();
+      const method = request.method();
+      if (method === 'POST' || method === 'DELETE') {
+        writes.push({
+          method,
+          fileName: new URL(request.url()).searchParams.get('fileName'),
+          body: request.postData(),
+        });
+        saved = method === 'POST' ? request.postData() : null;
+        return route.fulfill({
+          status: method === 'POST' ? 200 : 204,
+          headers: { 'access-control-allow-origin': '*' },
+          contentType: 'application/json',
+          body: method === 'POST' ? '{"Lyrics":[]}' : '',
+        });
+      }
+      if (method === 'OPTIONS')
+        return route.fulfill({
+          status: 204,
+          headers: {
+            'access-control-allow-origin': '*',
+            'access-control-allow-methods': 'GET, POST, DELETE',
+            'access-control-allow-headers': '*',
+          },
+        });
+      if (saved === null)
+        return route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } });
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({
+          Metadata: {},
+          Lyrics: [
+            { Text: 'Monkeys in the morning', Start: 10_000_000 },
+            { Text: 'Spinning all day', Start: 30_000_000 },
+          ],
+        }),
+      });
+    });
+    await signIn(page);
+    await playCarefree(page, 'lang=en&theme=dark&mode=simple');
+    await page.getByRole('contentinfo').getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('contentinfo').getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Open now playing' }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Lyrics' }).click();
+    const main = page.getByRole('main');
+    await expect(main.getByText('Monkeys Spinning Monkeys · Kevin MacLeod')).toBeVisible();
+    await expect(main.getByText('From LrcLib')).toBeVisible({ timeout: 15_000 });
+    await expect(main.getByTestId('lyric-line')).toHaveCount(2);
+    expect(asked).toContain(`/lyrics/${monkeys}`);
+
+    // Wrong lyrics: the next match, and back with the toast's undo.
+    await main.getByRole('button', { name: 'Wrong lyrics?' }).click();
+    await main.getByRole('button', { name: 'Try another match' }).click();
+    await expect(main.getByText('A plain guess')).toBeVisible();
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(main.getByText('Monkeys in the morning')).toBeVisible();
+
+    // Save to server: the stand-in gets the LRC file, and the screen reads the server's copy.
+    await main.getByRole('button', { name: 'Save to server' }).click();
+    await expect(page.getByText('Saved to the server for everyone')).toBeVisible();
+    await expect(main.getByText('From LrcLib')).toBeHidden();
+    await expect(main.getByText('Monkeys in the morning')).toBeVisible();
+    expect(writes[0]).toEqual({
+      method: 'POST',
+      fileName: 'lyrics.lrc',
+      body: LRC,
+    });
+
+    // Undo removes it from the server again; LrcLib's copy is back.
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(main.getByText('From LrcLib')).toBeVisible();
+    expect(writes.map((w) => w.method)).toEqual(['POST', 'DELETE']);
+    await page.getByRole('contentinfo').getByRole('button', { name: 'Pause' }).click();
+  });
+
   test('on a phone with reduced motion and in Gujarati: the jump is instant and the bar stays', async ({
     page,
   }) => {
