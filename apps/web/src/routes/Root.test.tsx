@@ -67,7 +67,7 @@ describe('Root shell', () => {
     expect(await screen.findByRole('link', { name: 'Home' })).toBeInTheDocument();
   });
 
-  it('names every screen in the tab title, in the chosen language, and moves focus into the new screen on navigation (design AH)', async () => {
+  it('names every screen in the tab title, in the chosen language, and moves focus to the new screen heading on navigation (design AH, F68)', async () => {
     setViewport(1280);
     renderApp('/library');
     const user = userEvent.setup();
@@ -77,13 +77,21 @@ describe('Root shell', () => {
     expect(document.activeElement).toBe(document.body);
     await user.click(within(screen.getByRole('complementary')).getByRole('link', { name: 'Home' }));
     await waitFor(() => expect(document.title).toBe('Home · Renaissance'));
-    expect(document.activeElement).toBe(screen.getByRole('main'));
+    // The heading takes focus, so a screen reader reads the screen's name.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })),
+    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('tabindex', '-1');
     expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
     await user.click(
       within(screen.getByRole('complementary')).getByRole('link', { name: 'Library' }),
     );
     await waitFor(() => expect(document.title).toBe('Library · Renaissance'));
-    expect(document.activeElement).toBe(screen.getByRole('main'));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('heading', { level: 1, name: 'Library' }),
+      ),
+    );
     // The next Tab goes into the screen (its Sign in), not back to the sidebar.
     await user.tab();
     expect(document.activeElement).toBe(

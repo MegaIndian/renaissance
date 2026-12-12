@@ -21,7 +21,7 @@ describe('TrackRow', () => {
     renderWithI18n(
       <TrackRow track={{ ...tracks[0]!, title: '' }} index={0} onPlay={() => undefined} />,
     );
-    expect(screen.getByRole('button', { name: 'Play Untitled' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Play Untitled(,|$)/ })).toBeInTheDocument();
     expect(screen.queryByText('(untitled)')).not.toBeInTheDocument();
   });
 
@@ -39,7 +39,9 @@ describe('TrackRow', () => {
           showNumber={showNumber}
         />,
       );
-      expect(screen.getByRole('button', { name: `Pause ${track.title}` })).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: new RegExp(`^Pause ${track.title}(,|$)`) }),
+      ).toBeInTheDocument();
       expect(glyph(playingView.container)).toBe(iconPaths.pause);
       playingView.unmount();
 
@@ -53,7 +55,9 @@ describe('TrackRow', () => {
           showNumber={showNumber}
         />,
       );
-      expect(screen.getByRole('button', { name: `Play ${track.title}` })).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: new RegExp(`^Play ${track.title}(,|$)`) }),
+      ).toBeInTheDocument();
       expect(glyph(pausedView.container)).toBe(iconPaths.play);
       pausedView.unmount();
     }
@@ -66,7 +70,9 @@ describe('TrackRow', () => {
     const { container } = renderWithI18n(
       <TrackRow track={track} index={4} onPlay={() => undefined} showNumber />,
     );
-    expect(screen.getByRole('button', { name: `Play ${track.title}` })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: new RegExp(`^Play ${track.title}(,|$)`) }),
+    ).toBeInTheDocument();
     expect(container.querySelector('[aria-hidden]')?.textContent).toBe(
       String(track.trackNumber ?? 5),
     );

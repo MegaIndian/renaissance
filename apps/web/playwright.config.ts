@@ -2,7 +2,9 @@ import { defineConfig, devices } from '@playwright/test';
 
 /**
  * Browser tests against the built app (`pnpm --filter web build` first): what jsdom cannot measure,
- * the rendered focus outline and the size of every control (accessibility.spec.ts), the phase 1
+ * the rendered focus outline and the size of every control (accessibility.spec.ts), axe, reflow,
+ * touch targets and the keyboard on every screen against a Jellyfin stand-in (screens.a11y.spec.ts,
+ * F68), the phase 1
  * exit test against a real Jellyfin (demo.spec.ts, skipped without the RENAISSANCE_DEMO_* variables;
  * see docs/testing.md), and the one search box against the real hub (search-box.spec.ts; the hub
  * runs `apps/hub/scripts/e2e-hub.mjs`, stand-ins for every outside service, on the web app's

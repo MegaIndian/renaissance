@@ -26,7 +26,7 @@ describe('Library', () => {
     ).toEqual(['Artists', 'Albums', 'Songs', 'Playlists']);
     expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
     expect(screen.getByText('4 songs')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Play Carefree' }));
+    await user.click(screen.getByRole('button', { name: /^Play Carefree(,|$)/ }));
     expect(player.snapshot.queue.items.map((t) => t.id)).toEqual(['t2', 't3', 't4', 't1']);
     expect(player.snapshot.queue.index).toBe(0);
     await user.click(

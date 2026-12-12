@@ -22,7 +22,10 @@ describe('PlaceholderArt', () => {
     const art = screen.getByTestId('placeholder-art');
     expect(art).toHaveAttribute('aria-hidden');
     expect(art.style.background).toBe(hexToRgb(PLACEHOLDER_COLORS[7 % 5] as string));
-    expect(screen.getByText('A')).toHaveClass('text-chart-ink');
+    // The label is generated content: drawn, not text a card's name has to repeat.
+    const label = art.querySelector('[data-label="A"]');
+    expect(label).toHaveClass('text-chart-ink', 'placeholder-label');
+    expect(label).toBeEmptyDOMElement();
     expect(chartInk).toBe('#111118');
   });
 
@@ -54,7 +57,7 @@ describe('PlaceholderArt', () => {
     }
     // The small placeholder carries no label; it would not fit in 36 px.
     render(<Artwork imageId={undefined} label="A" index={1} size="xs" />);
-    expect(screen.queryByText('A')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-label]')).toBeNull();
   });
 
   it('a track row is 3.5 rem tall and its art is the xs box whether or not the cover exists', () => {
