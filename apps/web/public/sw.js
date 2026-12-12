@@ -72,6 +72,17 @@ async function shell(event) {
     if (!response.ok || response.redirected || !isType(response, 'text/html')) return;
     const html = await response.text();
     if (html === before) return;
+    // The new page replaces the old one only once the files it names are kept too, so a reload
+    // without a connection (offline mode, Q19) never opens a page whose scripts are not here.
+    try {
+      for (const path of named(html)) {
+        const url = new URL(path, self.location.origin);
+        const kept = await cacheFirst(new Request(url.href), url);
+        if (!kept.ok) return;
+      }
+    } catch {
+      return;
+    }
     await cache.put(PAGE, new Response(html, { headers: response.headers }));
     await prune(cache, [before, html]);
   });
@@ -101,6 +112,11 @@ async function cacheFirst(request, url) {
   return response;
 }
 
+/** The /assets/ files a page names. */
+function named(html) {
+  return [...html.matchAll(/\/assets\/[^"'\s)]+/g)].map((m) => m[0]);
+}
+
 function isType(response, part) {
   return (response.headers.get('content-type') || '').toLowerCase().includes(part);
 }
@@ -110,13 +126,11 @@ function isType(response, part) {
  * old, so a page still open from the build before keeps the chunks it loads later.
  */
 async function prune(cache, pages) {
-  const named = new Set(
-    pages.flatMap((html) => [...html.matchAll(/\/assets\/[^"'\s)]+/g)].map((m) => m[0])),
-  );
+  const names = new Set(pages.flatMap(named));
   const now = Date.now();
   for (const request of await cache.keys()) {
     const path = new URL(request.url).pathname;
-    if (!path.startsWith('/assets/') || named.has(path)) continue;
+    if (!path.startsWith('/assets/') || names.has(path)) continue;
     const response = await cache.match(request);
     const date = Date.parse(response?.headers.get('date') || '');
     if (!Number.isFinite(date) || now - date > KEEP_OLD_MS) await cache.delete(request);

@@ -66,9 +66,10 @@ export function TrackRow({
 }) {
   const { t } = useTranslation();
   const title = titleOf(track, t);
-  // Offline (Q19) a song that is not downloaded cannot play: dimmed, and its Play is off.
+  // Offline (Q19) a song that is not downloaded cannot play: dimmed, and its Play is off. The one
+  // playing keeps its button, which pauses it.
   const downloaded = useDownloaded(track.id);
-  const unavailable = useOffline() && !downloaded;
+  const unavailable = useOffline() && !downloaded && !playing;
   const sub =
     subtitle ??
     [track.artistName || t('library.unknownArtist'), track.albumTitle].filter(Boolean).join(' · ');

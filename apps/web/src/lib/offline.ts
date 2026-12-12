@@ -84,5 +84,12 @@ export function startOffline(): void {
   started = true;
   window.addEventListener('offline', () => offlineStore.set((s) => ({ ...s, unreachable: true })));
   window.addEventListener('online', checkServer);
-  if (isOffline()) void watch().then((m) => m.startWatch());
+  // The screens kept for offline are read from the browser's list of loaded files (`keepOffline`):
+  // room for a long visit's pictures and every script.
+  try {
+    performance.setResourceTimingBufferSize(2000);
+  } catch {
+    /* the default room */
+  }
+  if (isOffline()) checkServer();
 }

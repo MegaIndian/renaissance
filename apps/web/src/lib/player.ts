@@ -493,8 +493,10 @@ export function getPlayer(): Player {
     localUrl: (track) => localUrls.get(track.id) ?? null,
     // Offline (Q19), only those play; the rest are passed over.
     offline: () => isOffline(),
-    onReportError: (error) =>
-      reportError('report', 'Jellyfin did not take a play report', {}, error),
+    // Offline (Q19) the server cannot take one: not an error worth the log.
+    onReportError: (error) => {
+      if (!isOffline()) reportError('report', 'Jellyfin did not take a play report', {}, error);
+    },
   });
   player = created;
   // The saved volume goes on before anything listens: a change seen by the queue's saver before

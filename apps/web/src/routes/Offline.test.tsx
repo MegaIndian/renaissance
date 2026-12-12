@@ -90,6 +90,22 @@ describe('offline mode, turned on by the person', () => {
     expect(player.snapshot.queue.items[player.snapshot.queue.index]?.id).toBe('t2');
   });
 
+  it('still lets a person sign in, which carries no token', async () => {
+    const fetch = vi.fn((_url: string) =>
+      Promise.resolve(
+        new Response(JSON.stringify({ User: { Id: 'u1', Name: 'Sahil' }, AccessToken: 't' }), {
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    setOfflineMode(true);
+    await createAdapter(session.server).signIn({ userName: 'sahil', password: 'pw' });
+    expect(fetch.mock.calls.map((c) => String(c[0]))).toContainEqual(
+      expect.stringContaining('/Users/AuthenticateByName'),
+    );
+  });
+
   it('asks nothing of the server: requests fail before they leave', async () => {
     const fetch = vi.fn(() => Promise.resolve(new Response('{}')));
     vi.stubGlobal('fetch', fetch);
@@ -124,6 +140,33 @@ describe('offline because the server does not answer', () => {
     await waitFor(() =>
       expect(screen.queryByText(/Can't reach your server/)).not.toBeInTheDocument(),
     );
+  });
+
+  it('a request that times out, or a proxy saying the server is gone, checks the server too', async () => {
+    signInFake();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        if (url.endsWith('/System/Ping'))
+          return Promise.resolve(new Response(null, { status: 502 }));
+        if (url.includes('/Users/Me')) return Promise.resolve(new Response(null, { status: 502 }));
+        const signal = init?.signal;
+        return new Promise<Response>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason as Error));
+        });
+      }),
+    );
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation(() => AbortSignal.abort(new DOMException('t', 'TimeoutError')));
+    const adapter = createAdapter(session.server);
+    await expect(adapter.library(session).albums()).rejects.toThrow();
+    await waitFor(() => expect(offlineStore.get().unreachable).toBe(true));
+    timeout.mockRestore();
+    resetWatchForTests();
+    act(() => offlineStore.set({ manual: false, unreachable: false }));
+    await expect(adapter.me(session)).rejects.toThrow();
+    await waitFor(() => expect(offlineStore.get().unreachable).toBe(true));
   });
 
   it('any answer from the server ends it', async () => {
@@ -163,6 +206,12 @@ describe('a downloaded playlist without the server', () => {
     act(() => setOfflineMode(true));
     renderApp('/playlist/p1');
     expect(await screen.findByRole('button', { name: 'Play Fluffing a Duck' })).toBeEnabled();
+    // These rows are not the server's entries: nothing that changes the playlist is offered.
+    expect(screen.queryByRole('img', { name: 'Drag to reorder' })).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getByRole('menuitem', { name: 'Delete playlist' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeDisabled();
   });
 });
 

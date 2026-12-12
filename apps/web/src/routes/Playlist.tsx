@@ -48,6 +48,8 @@ export function PlaylistPage() {
   const [over, setOver] = useState<number | null>(null);
   // The server cannot list it (offline, Q19): the downloaded songs, in the playlist's order.
   const kept = useDownloadedTracks('playlist', id);
+  // Then the rows are not the server's entries: nothing that changes the playlist is offered.
+  const fromDownloads = !entries.data && !!kept;
   const tracks = useMemo(
     () => entries.data ?? kept?.map((track, i) => ({ ...track, entryId: `download-${i}` })) ?? [],
     [entries.data, kept],
@@ -86,8 +88,10 @@ export function PlaylistPage() {
           </h1>
           <p className="text-caption text-muted-foreground">
             {[
-              t('library.tracksCount', { count: tracks.length || playlist.trackCount }),
-              total ? formatDuration(total) : null,
+              t('library.tracksCount', {
+                count: fromDownloads ? playlist.trackCount : tracks.length || playlist.trackCount,
+              }),
+              fromDownloads || !total ? null : formatDuration(total),
               t('playlist.synced'),
             ]
               .filter(Boolean)
@@ -123,6 +127,7 @@ export function PlaylistPage() {
                   key: 'rename',
                   label: t('playlist.rename'),
                   icon: 'edit',
+                  disabled: fromDownloads,
                   onSelect: () => openDialog({ kind: 'renamePlaylist', playlist }),
                 },
                 {
@@ -144,6 +149,7 @@ export function PlaylistPage() {
                   label: t('playlist.delete'),
                   icon: 'trash',
                   tone: 'danger',
+                  disabled: fromDownloads,
                   onSelect: () =>
                     openDialog({
                       kind: 'deletePlaylist',
@@ -165,75 +171,85 @@ export function PlaylistPage() {
           rowHeight={rowHeight}
           label={t('library.tracks')}
           keyOf={(entry) => entry.entryId}
-          renderItem={(entry, i) => (
-            <DraggableRow
-              onDragStart={() => setDragging(i)}
-              onDragOver={() => setOver(i)}
-              onDragLeave={() => setOver((o) => (o === i ? null : o))}
-              onDrop={() => drop(i)}
-              onDragEnd={() => {
-                setDragging(null);
-                setOver(null);
-              }}
-              target={over === i && dragging !== i}
-            >
+          renderItem={(entry, i) =>
+            fromDownloads ? (
               <TrackRow
                 track={entry}
                 index={i}
                 playing={entry.id === currentId}
                 paused={paused}
                 onPlay={() => playNow(tracks, i)}
-                dragHandleProps={{ 'aria-label': t('queue.dragHandle'), role: 'img' }}
-                menuExtra={[
-                  {
-                    key: 'up',
-                    label: t('queue.moveUp'),
-                    icon: 'arrowUp',
-                    disabled: i === 0,
-                    onSelect: () =>
-                      void movePlaylistEntry(
-                        playlist,
-                        entry.entryId,
-                        i - 1,
-                        titleOf(entry, t),
-                        t,
-                        queryClient,
-                      ),
-                  },
-                  {
-                    key: 'down',
-                    label: t('queue.moveDown'),
-                    icon: 'arrowDown',
-                    disabled: i === tracks.length - 1,
-                    onSelect: () =>
-                      void movePlaylistEntry(
-                        playlist,
-                        entry.entryId,
-                        i + 1,
-                        titleOf(entry, t),
-                        t,
-                        queryClient,
-                      ),
-                  },
-                  {
-                    key: 'remove',
-                    label: t('playlist.removeFrom'),
-                    icon: 'close',
-                    tone: 'danger',
-                    onSelect: () =>
-                      void removeFromPlaylist(
-                        playlist,
-                        [entry.entryId],
-                        titleOf(entry, t),
-                        t,
-                        queryClient,
-                        { tracks: [entry] },
-                      ),
-                  },
-                ]}
               />
-            </DraggableRow>
-          )}
+            ) : (
+              <DraggableRow
+                onDragStart={() => setDragging(i)}
+                onDragOver={() => setOver(i)}
+                onDragLeave={() => setOver((o) => (o === i ? null : o))}
+                onDrop={() => drop(i)}
+                onDragEnd={() => {
+                  setDragging(null);
+                  setOver(null);
+                }}
+                target={over === i && dragging !== i}
+              >
+                <TrackRow
+                  track={entry}
+                  index={i}
+                  playing={entry.id === currentId}
+                  paused={paused}
+                  onPlay={() => playNow(tracks, i)}
+                  dragHandleProps={{ 'aria-label': t('queue.dragHandle'), role: 'img' }}
+                  menuExtra={[
+                    {
+                      key: 'up',
+                      label: t('queue.moveUp'),
+                      icon: 'arrowUp',
+                      disabled: i === 0,
+                      onSelect: () =>
+                        void movePlaylistEntry(
+                          playlist,
+                          entry.entryId,
+                          i - 1,
+                          titleOf(entry, t),
+                          t,
+                          queryClient,
+                        ),
+                    },
+                    {
+                      key: 'down',
+                      label: t('queue.moveDown'),
+                      icon: 'arrowDown',
+                      disabled: i === tracks.length - 1,
+                      onSelect: () =>
+                        void movePlaylistEntry(
+                          playlist,
+                          entry.entryId,
+                          i + 1,
+                          titleOf(entry, t),
+                          t,
+                          queryClient,
+                        ),
+                    },
+                    {
+                      key: 'remove',
+                      label: t('playlist.removeFrom'),
+                      icon: 'close',
+                      tone: 'danger',
+                      onSelect: () =>
+                        void removeFromPlaylist(
+                          playlist,
+                          [entry.entryId],
+                          titleOf(entry, t),
+                          t,
+                          queryClient,
+                          { tracks: [entry] },
+                        ),
+                    },
+                  ]}
+                />
+              </DraggableRow>
+            )
+          }
         />
       )}
     </div>

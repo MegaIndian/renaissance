@@ -25,17 +25,19 @@ export const OFFLINE_SCREENS = [
   'settings',
 ];
 
-/** Does the server answer at all? Any answer counts (the check needs no token and reads nothing). */
+/**
+ * Does the server answer? Its ping must say OK: a proxy's 502 for a stopped server is no answer.
+ * The check needs no token and reads nothing.
+ */
 export async function serverAnswers(url: string): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
   try {
-    await fetch(`${url}/System/Ping`, {
-      mode: 'no-cors',
+    const response = await fetch(`${url}/System/Ping`, {
       cache: 'no-store',
       credentials: 'omit',
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
     });
-    return true;
+    return response.ok;
   } catch {
     return false;
   }

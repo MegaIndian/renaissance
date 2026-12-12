@@ -32,14 +32,24 @@ const Dialogs = lazy(() =>
 
 /**
  * While offline (Q19), a line under the top bar says so; its code and strings (`downloads`) load only
- * then. Offline with nothing kept on the device, it stays away rather than raise an error page.
+ * then. When they cannot load (offline, not kept on the device) there is no line this time, and the
+ * next offline spell tries again.
  */
-const OfflineBanner = lazy(() =>
-  withStrings(() => import('../components/OfflineBanner'), ['downloads'])().then(
-    (m) => ({ default: m.OfflineBanner }),
-    () => ({ default: (_: ComponentProps<typeof OfflineBannerType>): ReactNode => null }),
-  ),
-);
+function loadOfflineBanner() {
+  return lazy(() =>
+    withStrings(() => import('../components/OfflineBanner'), ['downloads'])().then(
+      (m) => ({ default: m.OfflineBanner }),
+      () => {
+        OfflineBanner = loadOfflineBanner();
+        return { default: NoBanner };
+      },
+    ),
+  );
+}
+function NoBanner(_: ComponentProps<typeof OfflineBannerType>): ReactNode {
+  return null;
+}
+let OfflineBanner = loadOfflineBanner();
 
 /**
  * The shell. Desktop (768 px and up): Sidebar, the Ask bar as a top bar, content, player.

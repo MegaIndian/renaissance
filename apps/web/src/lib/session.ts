@@ -94,16 +94,22 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
     deviceId: deviceId(),
     version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0',
     fetch: async (input, init) => {
-      // Offline mode (Q19) asks nothing of the server; a request with no answer starts the checks.
-      if (offlineStore.get().manual) throw new TypeError('offline mode');
+      // Offline mode (Q19) asks nothing of the server for the signed-in person; signing in (no
+      // token) still goes, so the switch never locks anyone out.
+      if (offlineStore.get().manual && carriesToken(init)) throw new TypeError('offline mode');
       let response: Response;
       try {
         response = await fetch(input, init);
       } catch (error) {
-        if (!init?.signal?.aborted) checkServer();
+        // No answer, a timeout included, starts the checks; a request the app cancelled does not.
+        const reason: unknown = init?.signal?.reason;
+        const timedOut = reason instanceof DOMException && reason.name === 'TimeoutError';
+        if (!init?.signal?.aborted || timedOut) checkServer();
         throw error;
       }
-      noteServerAnswered();
+      // A proxy in front of a stopped server answers for it: that is no answer from the server.
+      if (GATEWAY.has(response.status)) checkServer();
+      else noteServerAnswered();
       if (
         response.status === 401 &&
         onUnauthorized &&
@@ -118,6 +124,9 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
   });
   return adapter;
 }
+
+/** What a proxy in front of the server says when the server behind it is not there. */
+const GATEWAY = new Set([502, 503, 504]);
 
 function carriesToken(init: RequestInit | undefined): boolean {
   const headers = init?.headers;
