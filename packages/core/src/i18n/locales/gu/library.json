@@ -34,7 +34,23 @@
     "noAlbum": "સિંગલ",
     "everythingOnServer": "સર્વર પરનું બધું",
     "genreTracks": "{{genre}} પ્રકારનાં ગીતો",
-    "yearTracks": "{{year}} નાં ગીતો"
+    "yearTracks": "{{year}} નાં ગીતો",
+    "filterMine": "મારું",
+    "mineEmpty": "અહીં હજી તમારા સંગ્રહમાં કંઈ નથી",
+    "whose": "કોનો સંગ્રહ",
+    "whoseMine": "મારો",
+    "whoseHouse": "આખું ઘર",
+    "houseLoading": "આખા ઘરના સંગ્રહ લોડ થાય છે…",
+    "houseFailed": "આખા ઘરના સંગ્રહ અત્યારે બતાવી શકાતા નથી",
+    "houseEmpty": "ઘરમાં હજી કોઈએ કંઈ ઉમેર્યું નથી",
+    "houseSomeone": "કોઈક",
+    "houseKind": {
+      "track": "ગીત",
+      "album": "આલ્બમ",
+      "artist": "કલાકાર"
+    },
+    "houseCount": "{{count, number}} વસ્તુઓ",
+    "houseCount_one": "{{count, number}} વસ્તુ"
   },
   "playlist": {
     "empty": "હજી કોઈ પ્લેલિસ્ટ નથી",

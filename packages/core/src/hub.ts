@@ -207,25 +207,40 @@ export const AlreadyRequested = z.object({
 });
 export type AlreadyRequested = z.infer<typeof AlreadyRequested>;
 
-// Collection entries (F61 answers one; the collection itself is F86)
+// Per-profile collections (F86): what each person in the house added, asked for or imported. The
+// hub keeps only who holds which Jellyfin item; the files and their details stay Jellyfin's.
 
+/** How an item got into a profile's collection: a request turned Ready, an instant add, an import. */
 export const CollectionSource = z.enum(['request', 'add', 'import', 'favourite']);
 export type CollectionSource = z.infer<typeof CollectionSource>;
+
+export const CollectionKind = z.enum(['track', 'album', 'artist']);
+export type CollectionKind = z.infer<typeof CollectionKind>;
 
 export const CollectionItem = z.object({
   id: z.number().int(),
   profile: z.string().min(1),
-  /** Jellyfin item id when the item is on the server, otherwise the catalogue id. */
+  /**
+   * Jellyfin item id when the item is on the server; `mb:recording:<id>` or
+   * `mb:release-group:<id>` for a Ready request Jellyfin had not listed yet (the hub swaps in the
+   * Jellyfin id once it does).
+   */
   item: z.string().min(1),
-  kind: RequestKind,
+  kind: CollectionKind,
   title: z.string().min(1),
   artist: z.string().min(1),
   album: z.string().optional(),
   addedBy: z.string().min(1),
   addedAt: z.iso.datetime(),
   source: CollectionSource,
+  /** The profile's Jellyfin name, on `?scope=house` rows only (F86's whole-house list). */
+  profileName: z.string().optional(),
 });
 export type CollectionItem = z.infer<typeof CollectionItem>;
+
+/** `POST /collection`: a Jellyfin item already on the server becomes the caller's, at once. */
+export const NewCollectionEntry = z.object({ item: z.string().min(1).max(64) });
+export type NewCollectionEntry = z.infer<typeof NewCollectionEntry>;
 
 /** What `POST /requests` answers when the song is already on the server (F86). */
 export const AlreadyHere = z.object({

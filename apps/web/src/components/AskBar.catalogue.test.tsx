@@ -2,12 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { setHubForTests } from '../lib/hub';
+import { collectionStore, setHubForTests } from '../lib/hub';
 import { setLanguage } from '../lib/i18n';
 import * as library from '../lib/library';
 import { toastStore } from '../lib/toast';
 import { signInFake } from '../test/fakes';
-import { answer, busy, fireman, request, useFakeHub } from '../test/hub';
+import { answer, busy, entry, fireman, request, useFakeHub } from '../test/hub';
 import { renderWithI18n } from '../test/render';
 import { AskBar } from './AskBar';
 
@@ -163,6 +163,76 @@ describe('AskBar: the catalogue under the library hits (F61)', () => {
     await user.click(here);
     expect(player.snapshot.queue.items[0]?.id).toBe('t2');
     expect(hub.created).toHaveLength(1);
+  });
+
+  it('a song the server has takes the "+" in the box: filed at once, plays, Undo, then says so (F86)', async () => {
+    setLanguage('en');
+    const { player } = signInFake();
+    const hub = useFakeHub({ collection: [] });
+    collectionStore.load([]);
+    renderWithI18n(<AskBar />);
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('combobox'), 'carefree');
+    const option = await screen.findByRole('option', { name: /Carefree/ });
+    await user.click(within(option).getByRole('button', { name: 'Add Carefree to my collection' }));
+    expect(hub.client.addToCollection).toHaveBeenCalledWith('t2');
+    expect(hub.created).toEqual([]);
+    expect(player.snapshot.queue.items[0]?.id).toBe('t2');
+    expect(toastStore.get()?.message).toBe('Added Carefree to your collection');
+    expect(toastStore.get()?.undo).toBeTypeOf('function');
+    const after = screen.getByRole('option', { name: /Carefree/ });
+    expect(after).toHaveTextContent('In your collection');
+    expect(within(after).queryByRole('button', { name: /^Add / })).toBeNull();
+    // Undo takes it out again and the "+" is back.
+    toastStore.get()?.undo?.();
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('option', { name: /Carefree/ })).getByRole('button', {
+          name: 'Add Carefree to my collection',
+        }),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it('an album the server has takes the "+" too, and a song held shows none', async () => {
+    setLanguage('en');
+    signInFake();
+    const hub = useFakeHub({ collection: [] });
+    collectionStore.load([entry('t1', { title: 'Sneaky Snitch' })]);
+    renderWithI18n(<AskBar />);
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('combobox'), 'royalty');
+    const album = await screen.findByRole('option', { name: /Royalty Free/ });
+    await user.click(
+      within(album).getByRole('button', { name: 'Add Royalty Free to my collection' }),
+    );
+    expect(hub.client.addToCollection).toHaveBeenCalledWith('al1');
+    await user.clear(screen.getByRole('combobox'));
+    await user.type(screen.getByRole('combobox'), 'sneaky');
+    const held = await screen.findByRole('option', { name: /Sneaky Snitch/ });
+    expect(held).toHaveTextContent('In your collection');
+    expect(within(held).queryByRole('button')).toBeNull();
+  });
+
+  it('a catalogue song by an artist held is in your collection, with no "+" (F86)', async () => {
+    setLanguage('en');
+    signInFake();
+    useFakeHub({
+      collection: [],
+      search: (q) =>
+        answer(q, {
+          songs: [
+            { id: 'mb:recording:x', title: 'Carefree', artist: 'Kevin MacLeod', libraryId: 't2' },
+          ],
+        }),
+    });
+    collectionStore.load([entry('a1', { kind: 'artist', title: 'Kevin MacLeod' })]);
+    renderWithI18n(<AskBar />);
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('combobox'), 'zz carefree');
+    const row = await screen.findByRole('option', { name: /Carefree/ });
+    expect(row).toHaveTextContent('In your collection');
+    expect(screen.queryByRole('option', { name: /^Add Carefree/ })).toBeNull();
   });
 
   it('reads in Gujarati', async () => {

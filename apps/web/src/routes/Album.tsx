@@ -3,13 +3,17 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 
 import { addToQueue, playNext, playNow } from '../lib/actions';
+import { removeFromMine } from '../lib/collection-actions';
 import { openDialog } from '../lib/dialogs';
+import { collectionStore } from '../lib/hub';
 import { useMode } from '../lib/mode';
 import { titleOf } from '../lib/names';
 import { isNotFound, useAlbum, useAlbumTracks } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
+import { useStoreSlice } from '../lib/useStore';
 import { Artwork, colorIndex } from '../components/Artwork';
+import { AddToMine } from '../components/AddToMine';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { FavoriteButton } from '../components/FavoriteButton';
@@ -29,6 +33,8 @@ export function AlbumPage() {
   const player = usePlayer();
   const currentId = player.queue.items[player.queue.index]?.id;
   const paused = player.status !== 'playing' && player.status !== 'loading';
+  // Filed in this profile's collection itself (F86): the menu can take it out.
+  const mine = useStoreSlice(collectionStore, (s) => s.items?.find((i) => i.item === id));
 
   if (!album) {
     // Say so while the server is asked, not a blank page (design AE); a 404 means gone, any other
@@ -96,6 +102,7 @@ export function AlbumPage() {
               <Icon name="shuffle" className="size-4" />
               {t('album.shuffle')}
             </Button>
+            <AddToMine id={album.id} title={title} through={album.artistIds} label />
             <FavoriteButton kind="album" item={album} />
             <Menu
               label={t('actions.more')}
@@ -118,6 +125,16 @@ export function AlbumPage() {
                   icon: 'playlist',
                   onSelect: () => openDialog({ kind: 'addToPlaylist', tracks }),
                 },
+                ...(mine
+                  ? [
+                      {
+                        key: 'mine',
+                        label: t('collection.remove'),
+                        icon: 'close' as const,
+                        onSelect: () => void removeFromMine(mine, t),
+                      },
+                    ]
+                  : []),
                 ...(mode === 'advanced'
                   ? [
                       {

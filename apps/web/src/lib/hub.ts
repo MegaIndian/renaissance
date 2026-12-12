@@ -7,16 +7,19 @@
  */
 import {
   HubClientError,
+  createCollectionCache,
   createHubClient,
   createStore,
   newerRequest,
   normalize,
+  plusAction,
 } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
 import type {
   CatalogueAlbum,
   CatalogueSearch,
   CatalogueSong,
+  CollectionIndex,
   HubClient,
   HubEvent,
   MusicRequest,
@@ -25,6 +28,7 @@ import type {
 import type { TFunction } from 'i18next';
 
 import { playNext, playNow } from './actions';
+import { expandedIndex, libraryThrough } from './collection-index';
 import { libraryStore, refreshLibrary } from './library';
 import { getPlayer, unlockAudio } from './player';
 import { setErrorSender } from './errors';
@@ -64,6 +68,32 @@ hubStore.subscribe(({ client }) => {
 /** Requests this profile can see, by id, as the hub last reported them. */
 export const requestsStore = createStore<ReadonlyMap<string, MusicRequest>>(new Map());
 
+/**
+ * This profile's collection (F86) as the hub last reported it, plus what this device added since;
+ * `index` is `null` until the hub answered (no "+" on library items until then).
+ */
+export const collectionStore = createCollectionCache();
+
+/**
+ * Reads the collection again; a failure keeps what was known. An answer that arrives after a
+ * sign-out or a profile switch is dropped, and one that crossed an add or a removal on this device
+ * is read again, so neither puts back what is no longer true.
+ */
+export async function loadCollection(client: HubClient, tries = 2): Promise<void> {
+  const before = collectionStore.get();
+  try {
+    const items = await client.collection();
+    if (hubStore.get().client !== client) return;
+    if (collectionStore.get() !== before) {
+      if (tries > 1) await loadCollection(client, tries - 1);
+      return;
+    }
+    collectionStore.load(items);
+  } catch {
+    /* an older hub without /collection, or the hub away: the rows offer no instant add */
+  }
+}
+
 /** A full catalogue answer that arrived on the stream after the typeahead could not wait for it. */
 export const lateCatalogueStore = createStore<CatalogueSearch | null>(null);
 
@@ -74,7 +104,7 @@ export type AddState =
   /** Someone in the house is already fetching it; this profile now watches that request. */
   | { kind: 'watching'; requestId: string; name: string; mine: boolean }
   /** Already on the server: nothing to fetch, added at once. */
-  | { kind: 'already' }
+  | { kind: 'already'; mine?: true }
   | { kind: 'failed'; code?: string };
 
 export const addsStore = createStore<ReadonlyMap<string, AddState>>(new Map());
@@ -147,22 +177,32 @@ export type RowStatus =
   | { kind: 'adding' }
   | { kind: 'onItsWay'; request: MusicRequest; watching?: { name: string; mine: boolean } }
   | { kind: 'ready'; request?: MusicRequest }
-  | { kind: 'already' }
+  /** On the server; `mine` when it is in this profile's collection too (F86). */
+  | { kind: 'already'; mine?: boolean }
   | { kind: 'failed'; request?: MusicRequest; code?: string };
 
 export function rowStatus(
   row: CatalogueRow,
   adds: ReadonlyMap<string, AddState>,
   requests: ReadonlyMap<string, MusicRequest>,
+  index: CollectionIndex | null = expandedIndex(collectionStore.get().index),
 ): RowStatus {
+  const through = libraryThrough(row.item.libraryId);
   const added = adds.get(row.item.id);
   if (added?.kind === 'adding') return { kind: 'adding' };
-  if (added?.kind === 'already') return { kind: 'already' };
+  // Taken out of the collection since (on another screen): the row offers its "+" again.
+  const removed =
+    added?.kind === 'already' && plusAction(row.item.libraryId, index, through) === 'add';
+  if (added?.kind === 'already' && !removed) return { kind: 'already', mine: !!added.mine };
   if (added?.kind === 'failed')
     return added.code ? { kind: 'failed', code: added.code } : { kind: 'failed' };
   const request = requestForRow(row, adds, requests);
   if (!request) {
-    if (row.item.libraryId) return { kind: 'already' };
+    // One "+" (F86): on the server and not this profile's is an instant add; not on the server is
+    // a request; the collection still unknown keeps the plain "in your library".
+    const plus = plusAction(row.item.libraryId, index, through);
+    if (plus === 'mine') return { kind: 'already', mine: true };
+    if (plus === 'unknown') return { kind: 'already' };
     return { kind: 'none' };
   }
   if (request.status === 'ready') return { kind: 'ready', request };
@@ -180,7 +220,7 @@ export function rowStatusText(status: RowStatus, t: TFunction): string {
     case 'adding':
       return t('catalogue.adding');
     case 'already':
-      return t('catalogue.already');
+      return status.mine ? t('catalogue.mine') : t('catalogue.already');
     case 'ready':
       return t('catalogue.ready');
     case 'failed':
@@ -297,6 +337,40 @@ function previewWhileFetching(row: CatalogueRow): void {
   void playSample(row.item);
 }
 
+/**
+ * The "+" on a library row of the search box (F86): files the song or album, which the server
+ * already has, in this profile's collection at once, with Undo. A song then plays (or goes next),
+ * as the catalogue's instant add does. Shell strings only: the search box is in the shell.
+ */
+export async function addLibraryItem(
+  id: string,
+  title: string,
+  t: TFunction,
+  track?: Track,
+): Promise<void> {
+  const client = hubStore.get().client;
+  if (!client) {
+    toast(t('catalogue.toastFailed', { title }), { tone: 'danger' });
+    return;
+  }
+  // Still inside the tap: iPhone Safari refuses sound that starts after the round trip.
+  if (track) unlockAudio();
+  try {
+    const entry = await client.addToCollection(id);
+    collectionStore.put(entry);
+    if (track) playOrQueue(track, t);
+    toast(t('catalogue.toastAddedMine', { title }), {
+      undo: () =>
+        void client
+          .removeFromCollection(entry.id)
+          .then(() => collectionStore.drop(entry.item))
+          .catch(() => toast(t('catalogue.toastUndoFailed'), { tone: 'danger' })),
+    });
+  } catch {
+    toast(t('catalogue.toastFailed', { title }), { tone: 'danger' });
+  }
+}
+
 export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState> {
   const { client, userId } = hubStore.get();
   if (!client) {
@@ -313,9 +387,44 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
   previewWhileFetching(row);
   let state: AddState;
   try {
+    const libraryId = row.item.libraryId;
+    const held = expandedIndex(collectionStore.get().index);
+    if (libraryId && plusAction(libraryId, held, libraryThrough(libraryId)) === 'add') {
+      // On the server already: filed in this profile's collection at once, nothing fetched.
+      const entry = await client.addToCollection(libraryId).catch((error: unknown) => {
+        if (error instanceof HubClientError && error.code === 'not_in_library') return null;
+        throw error;
+      });
+      if (entry) {
+        collectionStore.put(entry);
+        state = { kind: 'already', mine: true };
+        setAdd(id, state);
+        // Filed and on the server: a song plays (or goes next), as a tap on it did before.
+        const track =
+          row.kind === 'song'
+            ? (libraryStore.get().snapshot.tracks.find((tr) => tr.id === libraryId) ??
+              findLibraryTrack(title, row.item.artist))
+            : undefined;
+        if (track) playOrQueue(track, t);
+        else stopPreview();
+        toast(t('catalogue.toastAddedMine', { title }), {
+          undo: () =>
+            void client
+              .removeFromCollection(entry.id)
+              .then(() => {
+                collectionStore.drop(entry.item);
+                setAdd(id, null);
+              })
+              .catch(() => toast(t('catalogue.toastUndoFailed'), { tone: 'danger' })),
+        });
+        return state;
+      }
+    }
     const result = await client.createRequest(newRequestFor(row));
     if ('alreadyHere' in result) {
-      state = { kind: 'already' };
+      // The hub found it on the server and filed it in this profile's collection.
+      if (result.item.id > 0) collectionStore.put(result.item);
+      state = { kind: 'already', mine: true };
       // Already on the server: the + plays it (or queues it next), there is nothing to wait for.
       const track = findLibraryTrack(title, row.item.artist);
       if (track) playOrQueue(track, t);
@@ -471,6 +580,9 @@ export function applyEvent(event: HubEvent, t: TFunction): void {
   const becameReady =
     event.request.status === 'ready' && (event.type === 'ready' || previous?.status !== 'ready');
   if (becameReady && previous?.status !== 'ready') {
+    // The hub filed it in the collection of everyone who asked for it.
+    const client = hubStore.get().client;
+    if (client) void loadCollection(client);
     toast(
       t('catalogue.toastReady', { title: event.request.matched?.title ?? event.request.title }),
     );
@@ -508,6 +620,7 @@ async function start(client: HubClient, t: TFunction, key: string): Promise<void
     if (currentKey !== key) return;
     requestsStore.set(new Map(list.map((r) => [r.id, r])));
     hubStore.set((s) => ({ ...s, status: 'ready' }));
+    void loadCollection(client);
     connect(client, t, key);
   } catch (error) {
     if (currentKey !== key) return;
@@ -537,6 +650,7 @@ function follow(state: SessionState, t: TFunction): void {
   stopEvents = null;
   addsStore.set(new Map());
   requestsStore.set(new Map());
+  collectionStore.clear();
   lateCatalogueStore.set(null);
   if (!session || !key) {
     hubStore.set({ client: null, status: 'off', userId: null });
@@ -565,6 +679,7 @@ export function setHubForTests(client: HubClient | null, userId = 'u1', t?: TFun
   stopEvents = null;
   addsStore.set(new Map());
   requestsStore.set(new Map());
+  collectionStore.clear();
   lateCatalogueStore.set(null);
   hubStore.set(
     client ? { client, status: 'ready', userId } : { client: null, status: 'off', userId: null },

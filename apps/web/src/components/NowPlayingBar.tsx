@@ -12,6 +12,7 @@ import { useIsDesktop } from '../lib/media';
 import { useMode } from '../lib/mode';
 import { getPlayer } from '../lib/player';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
+import { useCollectionIndex } from '../lib/useCollectionIndex';
 import { Artwork, colorIndex } from './Artwork';
 import { Button } from './Button';
 import { RemoteArt } from './CatalogueRow';
@@ -159,8 +160,9 @@ function SampleBar({ sample, song }: { sample: SampleState; song: CatalogueSong 
   const mode = useMode();
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
+  const collection = useCollectionIndex();
   const row = { kind: 'song', item: song } as const;
-  const status = rowStatus(row, adds, requests);
+  const status = rowStatus(row, adds, requests, collection);
   const canAdd = status.kind === 'none' || status.kind === 'failed';
   const said = rowStatusText(status, t);
   const at = sample.list.findIndex((s) => s.id === song.id);

@@ -2,13 +2,14 @@ import { HubClientError } from '@renaissance/core';
 import type { TFunction } from 'i18next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { fakeHub, fireman, request } from '../test/hub';
+import { entry, fakeHub, fireman, request } from '../test/hub';
 import { session } from '../test/fakes';
 import {
   addRow,
   addsStore,
   applyEvent,
   cancelRow,
+  collectionStore,
   hubStore,
   hubUrl,
   lateCatalogueStore,
@@ -20,6 +21,7 @@ import {
   rowStatus,
   rowStatusText,
   findLibraryTrack,
+  loadCollection,
   setHubForTests,
   startHub,
 } from './hub';
@@ -212,7 +214,7 @@ describe('adding and undoing', () => {
       }),
     });
     setHubForTests(here.client);
-    expect(await addRow(song, t)).toEqual({ kind: 'already' });
+    expect(await addRow(song, t)).toEqual({ kind: 'already', mine: true });
     expect(toastStore.get()?.message).toBe('Fireman is already in your library');
     const theirs = request({ requestedBy: 'u-mom', requestedByName: 'Mom' });
     const dup = fakeHub({ create: () => ({ alreadyRequested: true, request: theirs }) });
@@ -462,5 +464,98 @@ describe('the Requests list', () => {
     const all = new Map([mine, moms, myOlder].map((r) => [r.id, r]));
     expect(requestList(all).map((r) => r.id)).toEqual([moms.id]);
     expect(requestList(all, { perPerson: true }).map((r) => r.id)).toEqual([moms.id, mine.id]);
+  });
+});
+
+describe('one "+" for every catalogue row (F86)', () => {
+  const inLibrary: CatalogueRow = { kind: 'song', item: { ...fireman, libraryId: 'jf1' } };
+
+  it('files a library song this profile does not hold at once, with Undo, and fetches nothing', async () => {
+    const hub = fakeHub({ collection: [] });
+    setHubForTests(hub.client);
+    await loadCollection(hub.client);
+    const before = rowStatus(inLibrary, addsStore.get(), requestsStore.get());
+    expect(before).toEqual({ kind: 'none' });
+    expect(await addRow(inLibrary, t)).toEqual({ kind: 'already', mine: true });
+    expect(hub.client.addToCollection).toHaveBeenCalledWith('jf1');
+    expect(hub.created).toEqual([]);
+    expect(collectionStore.get().index?.has('jf1')).toBe(true);
+    const status = rowStatus(inLibrary, addsStore.get(), requestsStore.get());
+    expect(rowStatusText(status, t)).toBe('In your collection');
+    const shown = toastStore.get();
+    expect(shown?.message).toBe('Added Fireman to your collection');
+    shown?.undo?.();
+    await vi.waitFor(() => expect(collectionStore.get().index?.has('jf1')).toBe(false));
+    expect(hub.client.removeFromCollection).toHaveBeenCalledWith(7);
+    expect(rowStatus(inLibrary, addsStore.get(), requestsStore.get())).toEqual({ kind: 'none' });
+  });
+
+  it('says "in your collection" for what the profile holds, and "in your library" while it is unknown', async () => {
+    const hub = fakeHub({ collection: [entry('jf1')] });
+    setHubForTests(hub.client);
+    expect(rowStatusText(rowStatus(inLibrary, new Map(), new Map()), t)).toBe('In your library');
+    await loadCollection(hub.client);
+    expect(rowStatusText(rowStatus(inLibrary, new Map(), new Map()), t)).toBe('In your collection');
+    // Not on the server: still a request.
+    expect(rowStatus(song, new Map(), new Map())).toEqual({ kind: 'none' });
+  });
+
+  it('asks for the song when the server no longer has the library item', async () => {
+    const hub = fakeHub({
+      collection: [],
+      addToCollection: () => new HubClientError(404, 'not_in_library'),
+    });
+    setHubForTests(hub.client);
+    await loadCollection(hub.client);
+    expect(await addRow(inLibrary, t)).toMatchObject({ kind: 'requested' });
+    expect(hub.created).toHaveLength(1);
+  });
+
+  it('keeps the collection unknown when the hub has no /collection', async () => {
+    const hub = fakeHub();
+    setHubForTests(hub.client);
+    await loadCollection(hub.client);
+    expect(collectionStore.get().index).toBeNull();
+  });
+
+  it('reads the collection again when a request turns Ready', async () => {
+    const hub = fakeHub({ collection: [] });
+    setHubForTests(hub.client);
+    requestsStore.set(new Map([[request().id, request({ status: 'importing' })]]));
+    applyEvent({ type: 'ready', request: request({ status: 'ready' }) }, t);
+    expect(hub.client.collection).toHaveBeenCalled();
+  });
+
+  it('plays a library song the "+" files, as a tap on it did before', async () => {
+    const playNow = vi.spyOn(actions, 'playNow').mockImplementation(() => {});
+    const songs = (tracks: ReturnType<typeof track>[]) =>
+      library.libraryStore.set((s) => ({ ...s, snapshot: { ...s.snapshot, tracks } }));
+    songs([track('jf1', { title: 'Fireman', artistName: 'Lil Wayne' })]);
+    const hub = fakeHub({ collection: [] });
+    setHubForTests(hub.client);
+    await loadCollection(hub.client);
+    await addRow(inLibrary, t);
+    expect(playNow.mock.calls[0]![0].map((x) => x.id)).toEqual(['jf1']);
+    songs([]);
+    playNow.mockRestore();
+  });
+
+  it('drops a collection answer that arrives after the profile changed', async () => {
+    const hub = fakeHub({ collection: [entry('jf1')] });
+    setHubForTests(hub.client);
+    const late = loadCollection(hub.client);
+    setHubForTests(fakeHub({ collection: [] }).client, 'u2');
+    await late;
+    expect(collectionStore.get().index).toBeNull();
+  });
+
+  it('offers the "+" again once the song is taken out of the collection elsewhere', async () => {
+    const hub = fakeHub({ collection: [] });
+    setHubForTests(hub.client);
+    await loadCollection(hub.client);
+    await addRow(inLibrary, t);
+    expect(collectionStore.get().index?.has('jf1')).toBe(true);
+    collectionStore.drop('jf1');
+    expect(rowStatus(inLibrary, addsStore.get(), requestsStore.get())).toEqual({ kind: 'none' });
   });
 });

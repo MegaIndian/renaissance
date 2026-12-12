@@ -1,24 +1,41 @@
-import { greetingKey, sortItems } from '@renaissance/core';
-import type { Track } from '@renaissance/core';
-import { useMemo } from 'react';
+import { greetingKey, ownsTrack, sortItems } from '@renaissance/core';
+import type { Album, Track } from '@renaissance/core';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { playNow } from '../lib/actions';
+import { collectionStore } from '../lib/hub';
 import { useStrings } from '../lib/i18n';
 import { useMode } from '../lib/mode';
 import { useLibrary, useRecentlyPlayed, useSession } from '../lib/queries';
+import { useCollectionIndex } from '../lib/useCollectionIndex';
+import { useStoreSlice } from '../lib/useStore';
 import { Button, LinkButton } from '../components/Button';
 import { AlbumCard, TrackCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { Row, RowItem } from '../components/Row';
+import { SegmentedControl } from '../components/SegmentedControl';
 import { SyncStatus } from '../components/SyncStatus';
+
+type Scope = 'mine' | 'everything';
+const SCOPE_KEY = 'renaissance.homeScope';
+
+function savedScope(): Scope {
+  try {
+    return localStorage.getItem(SCOPE_KEY) === 'mine' ? 'mine' : 'everything';
+  } catch {
+    return 'everything';
+  }
+}
 
 /**
  * Home (F7, F84). Simple mode, the default: greeting and three rows (My songs, Recently played, Made
  * for you), big type from the root scale. Advanced adds Recently added and Most played and names the
  * phase mixes arrive in. Signed out, one EmptyState carries the only primary action: Sign in.
- * Its strings are the `home` namespace.
+ * Its strings are the `home` namespace. F86: My songs is the profile's own (favourites and its
+ * collection); advanced mode's library rows switch between Mine and Everything, simple mode's are
+ * Mine.
  */
 export function Home({ now = new Date() }: { now?: Date }) {
   // Home's code is in the shell, its strings are not: the frame and the player paint without them.
@@ -28,28 +45,52 @@ export function Home({ now = new Date() }: { now?: Date }) {
   const mode = useMode();
   const { snapshot, ready } = useLibrary();
   const recent = useRecentlyPlayed(12);
+  const collection = useStoreSlice(collectionStore, (s) => s.items);
+  const index = useCollectionIndex();
+  const [chosen, setChosen] = useState<Scope>(savedScope);
+  // Mine needs the collection; until the hub answers (or without a hub) the rows are everything.
+  const mine = !!index && (mode !== 'advanced' || chosen === 'mine');
+  const choose = (next: Scope): void => {
+    setChosen(next);
+    try {
+      localStorage.setItem(SCOPE_KEY, next);
+    } catch {
+      /* private window: the choice lasts this visit */
+    }
+  };
   const favorites = useMemo(
     () =>
       sortItems(
-        snapshot.tracks.filter((x) => x.isFavorite),
+        snapshot.tracks.filter((x) => x.isFavorite || (!!index && ownsTrack(index, x))),
         'lastPlayed',
       ).slice(0, 12),
-    [snapshot.tracks],
+    [snapshot.tracks, index],
   );
-  const recentlyAdded = useMemo(
-    () =>
-      snapshot.albums.length
-        ? { albums: sortItems(snapshot.albums, 'dateAdded').slice(0, 12), tracks: [] as Track[] }
-        : { albums: [], tracks: sortItems(snapshot.tracks, 'dateAdded').slice(0, 12) },
-    [snapshot.albums, snapshot.tracks],
-  );
+  const recentlyAdded = useMemo(() => {
+    if (mine && collection) {
+      // What this profile added or asked for, newest first.
+      const albums = new Map(snapshot.albums.map((a) => [a.id, a]));
+      const tracks = new Map(snapshot.tracks.map((x) => [x.id, x]));
+      const out = { albums: [] as Album[], tracks: [] as Track[] };
+      for (const c of collection) {
+        const album = albums.get(c.item);
+        const track = tracks.get(c.item);
+        if (album) out.albums.push(album);
+        else if (track) out.tracks.push(track);
+      }
+      return { albums: out.albums.slice(0, 12), tracks: out.tracks.slice(0, 12) };
+    }
+    return snapshot.albums.length
+      ? { albums: sortItems(snapshot.albums, 'dateAdded').slice(0, 12), tracks: [] as Track[] }
+      : { albums: [], tracks: sortItems(snapshot.tracks, 'dateAdded').slice(0, 12) };
+  }, [mine, collection, snapshot.albums, snapshot.tracks]);
   const mostPlayed = useMemo(
     () =>
       sortItems(
-        snapshot.tracks.filter((x) => x.playCount > 0),
+        snapshot.tracks.filter((x) => x.playCount > 0 && (!mine || ownsTrack(index!, x))),
         'playCount',
       ).slice(0, 12),
-    [snapshot.tracks],
+    [snapshot.tracks, mine, index],
   );
   const greeting =
     session.status === 'signedIn' && session.session
@@ -132,7 +173,8 @@ export function Home({ now = new Date() }: { now?: Date }) {
         title={t('home.mySongs')}
         to="/favorites"
         toLabel={t('nav.favorites')}
-        empty={t('home.mySongsEmpty')}
+        // With a collection, My songs is what you add or ask for as well as your favourites.
+        empty={index ? t('home.mineAddedEmpty') : t('home.mySongsEmpty')}
         emptyBody={t('home.mySongsEmptyBody')}
         count={favorites.length}
         pending={!ready}
@@ -149,11 +191,24 @@ export function Home({ now = new Date() }: { now?: Date }) {
       </Row>
       {mode === 'advanced' ? (
         <>
+          {index ? (
+            <div>
+              <SegmentedControl
+                label={t('home.scope')}
+                value={chosen}
+                options={[
+                  { value: 'mine', label: t('home.scopeMine') },
+                  { value: 'everything', label: t('home.scopeEverything') },
+                ]}
+                onChange={choose}
+              />
+            </div>
+          ) : null}
           <Row
             title={t('home.recentlyAdded')}
-            to="/library?section=albums&sort=dateAdded"
+            to={`/library?section=albums&sort=dateAdded${mine ? '&mine=1' : ''}`}
             toLabel={t('library.albums')}
-            empty={t('home.recentlyAddedEmpty')}
+            empty={mine ? t('home.mineAddedEmpty') : t('home.recentlyAddedEmpty')}
             count={recentlyAdded.albums.length + recentlyAdded.tracks.length}
             pending={!ready}
           >

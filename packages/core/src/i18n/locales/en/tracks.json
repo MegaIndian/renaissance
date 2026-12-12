@@ -38,5 +38,14 @@
   },
   "error": {
     "unreachable": "The server could not be reached. Try again when it is back."
+  },
+  "collection": {
+    "add": "Add to my collection",
+    "addLabel": "Add {{title}} to my collection",
+    "added": "Added {{title}} to your collection",
+    "remove": "Remove from my collection",
+    "removed": "Took {{title}} out of your collection",
+    "failed": "Could not add {{title}} to your collection",
+    "hubAway": "Your collection can’t be changed while the hub is not answering"
   }
 }

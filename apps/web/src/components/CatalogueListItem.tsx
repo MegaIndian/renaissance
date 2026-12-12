@@ -6,6 +6,7 @@ import { addsStore, requestsStore, rowStatus } from '../lib/hub';
 import type { CatalogueRow } from '../lib/hub';
 import { useLibrary } from '../lib/queries';
 import { useStoreValue } from '../lib/useStore';
+import { useCollectionIndex } from '../lib/useCollectionIndex';
 import { chooseCatalogue, localFor } from './AskBar';
 import { Button } from './Button';
 import { PreviewButton, RemoteArt, RowGlyph, rowHeading, rowSubtitle } from './CatalogueRow';
@@ -38,7 +39,8 @@ export function CatalogueListItem({
   const { index } = useLibrary();
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
-  const status = rowStatus(row, adds, requests);
+  const collection = useCollectionIndex();
+  const status = rowStatus(row, adds, requests, collection);
   const { title } = rowHeading(row);
   const canAdd = status.kind === 'none' || status.kind === 'failed';
   const canPlay = (status.kind === 'ready' || status.kind === 'already') && !!localFor(row, index);

@@ -425,6 +425,55 @@ curl -s -X DELETE http://localhost:8787/requests/<id> -H "Authorization: Bearer 
 curl -s -X POST http://localhost:8787/requests/<id>/retry -H "Authorization: Bearer $TOKEN"
 ```
 
+## Collections (F86)
+
+Each profile has its own collection: what it asked for, what it added, what was imported for it.
+The hub keeps only which Jellyfin items a profile holds (`profile`, `item` (the Jellyfin id),
+`kind` `track`/`album`/`artist`, `source` `request`/`add`/`import`, `addedAt`); the files stay on
+the server once, whoever holds them, and Jellyfin stays their only source of truth.
+
+A request that turns Ready files its item in the asker's collection and in every watcher's (a
+profile that asked for the same song while it was on its way, see `POST /requests`). It is filed
+under its Jellyfin id when Jellyfin lists it by then, else under `mb:recording:<id>` or
+`mb:release-group:<id>` (`mb:request:<request id>` without a catalogue id) until a later
+`GET /collection` finds it in Jellyfin (a few rows at a time, once a minute per profile, each
+round going on from where the last stopped). A song Discover fetched that nobody asked for is
+filed in no collection.
+
+### `GET /collection`
+
+The caller's collection, newest first. `?scope=house`: every profile's, for an admin only (the
+token's role decides; a member gets `403 {"error":"forbidden"}`). Each house row carries
+`profileName`, the profile's Jellyfin name as the hub last saw it, so the house list reads by name.
+
+```sh
+curl -s http://localhost:8787/collection -H "Authorization: Bearer $TOKEN"
+curl -s "http://localhost:8787/collection?scope=house" -H "Authorization: Bearer $ADMIN_TOKEN"
+# [{"id":3,"profile":"<jellyfin user id>","item":"<jellyfin item id>","kind":"album",
+#   "title":"I Am... Sasha Fierce","artist":"Beyoncé","addedBy":"<jellyfin user id>",
+#   "addedAt":"2026-12-10T15:00:00.000Z","source":"add"}]
+# with ?scope=house each row also has "profileName":"Sahil"
+```
+
+### `POST /collection`
+
+`{ "item": "<jellyfin item id>" }`: files a song, album or artist the server already has in the
+caller's collection, at once; nothing is fetched. The hub looks the id up in Jellyfin with the
+caller's own token (a profile files only what Jellyfin lets it play) and takes the title, artist
+and kind from Jellyfin. `201` with the new row; `200` with the row the profile already had (adding
+twice is harmless); `404 {"error":"not_in_library"}` when Jellyfin does not list it for the caller
+(ask for it with `POST /requests`); `400 {"error":"not_music"}` for a film or a folder.
+
+```sh
+curl -s -X POST http://localhost:8787/collection -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"item":"<jellyfin item id>"}'
+```
+
+### `DELETE /collection/:id`
+
+Takes one of the caller's own rows out and answers it; someone else's id is `404`. The file and
+every other profile's row stay.
+
 ## `GET /events` (Server-Sent Events)
 
 Request status changes and "Ready" for the caller only; `?scope=house` (admins only, `403`

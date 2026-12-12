@@ -1,4 +1,5 @@
 import type { Album, Artist, Playlist, Track } from '@renaissance/core';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
@@ -9,12 +10,22 @@ import { focusRing } from './focus';
 const card = `group flex w-full flex-col gap-2 rounded-md p-2 text-left hover:bg-muted/40 ${focusRing}`;
 
 /** Square art, title in body-strong, subtitle in caption (the mockup's grid). Mirrored on mobile. */
-export function AlbumCard({ album }: { album: Album }) {
+export function AlbumCard({
+  album,
+  note,
+  action,
+}: {
+  album: Album;
+  /** Said after the artist and year ("In your collection"). */
+  note?: string;
+  /** One control over the art's corner (the Library's "+"); kept outside the link. */
+  action?: ReactNode;
+}) {
   const { t } = useTranslation();
-  const subtitle = [album.artistName || t('library.unknownArtist'), album.year]
+  const subtitle = [album.artistName || t('library.unknownArtist'), album.year, note]
     .filter(Boolean)
     .join(' · ');
-  return (
+  const link = (
     <Link to={`/album/${encodeURIComponent(album.id)}`} className={card}>
       <Artwork imageId={album.imageId} label={titleOf(album, t)} index={colorIndex(album.id)} />
       <span className="flex min-w-0 flex-col">
@@ -22,6 +33,15 @@ export function AlbumCard({ album }: { album: Album }) {
         <span className="truncate text-caption text-muted-foreground">{subtitle}</span>
       </span>
     </Link>
+  );
+  if (!action) return link;
+  return (
+    <div className="relative">
+      {link}
+      <span className="absolute right-3 top-3 rounded-pill border border-border bg-card">
+        {action}
+      </span>
+    </div>
   );
 }
 

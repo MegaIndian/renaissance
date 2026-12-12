@@ -3,6 +3,7 @@ import type { Track } from '@renaissance/core';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { AddToMine, usePlus } from './AddToMine';
 import { Artwork, colorIndex } from './Artwork';
 import { FavoriteButton } from './FavoriteButton';
 import { Icon } from './Icon';
@@ -64,9 +65,17 @@ export function TrackRow({
 }) {
   const { t } = useTranslation();
   const title = titleOf(track, t);
-  const sub =
+  // "In your collection" once the song is this profile's (F86), as catalogue rows say it.
+  const mine = usePlus(track.id, [track.albumId, ...track.artistIds]) === 'mine';
+  const sub = [
     subtitle ??
-    [track.artistName || t('library.unknownArtist'), track.albumTitle].filter(Boolean).join(' · ');
+      [track.artistName || t('library.unknownArtist'), track.albumTitle]
+        .filter(Boolean)
+        .join(' · '),
+    mine ? t('catalogue.mine') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <div
       className={`group flex items-center gap-3 border-b border-border px-2 ${
@@ -125,6 +134,7 @@ export function TrackRow({
       <span className="hidden shrink-0 font-mono text-caption text-muted-foreground sm:inline">
         {formatDuration(track.duration)}
       </span>
+      <AddToMine id={track.id} title={title} through={[track.albumId, ...track.artistIds]} />
       <FavoriteButton kind="track" item={track} />
       <TrackMenu
         track={track}

@@ -2,6 +2,7 @@ import type { MusicRequest, RequestProgress, RequestStep } from '@renaissance/co
 import {
   canCancelRequest,
   canRetryRequest,
+  ownsTrack,
   requestFailure,
   requestPercent,
   visibleProgress,
@@ -36,9 +37,10 @@ import {
 } from '../lib/hub';
 import { libraryStore, refreshLibrary } from '../lib/library';
 import { swallow } from '../lib/log';
+import { useCollectionIndex } from '../lib/useCollectionIndex';
 import { effectiveMode, settingsStore } from '../lib/settings';
 import { toast } from '../lib/toast';
-import { useStoreValue } from '../lib/useStore';
+import { useStoreSlice, useStoreValue } from '../lib/useStore';
 
 /**
  * Every song and album this profile asked the hub for, newest first, with where each one is (F61 to
@@ -176,6 +178,11 @@ function RequestRow({
   const track = requestTrack(request);
   const name = request.matched ?? { title: request.title, artist: request.artist };
   const ready = request.status === 'ready';
+  // F86: a Ready song is filed in the collection of everyone who asked for it.
+  const index = useCollectionIndex();
+  const me = useStoreSlice(hubStore, (s) => s.userId);
+  const asked = request.requestedBy === me || (!!me && !!request.watchers?.includes(me));
+  const inCollection = asked && ready && !!track && !!index && ownsTrack(index, track);
   const progress = visibleProgress(request.status, request.progress);
   const words = progress ? progressWords(progress, t) : '';
   const play = (): void => {
@@ -184,6 +191,7 @@ function RequestRow({
   const subtitle = [
     name.artist,
     showWho ? t('requests.askedBy', { name: request.requestedByName }) : '',
+    inCollection ? t('requests.inCollection') : '',
   ]
     .filter(Boolean)
     .join(' · ');

@@ -1,4 +1,4 @@
-import { normalize, rememberSearch } from '@renaissance/core';
+import { normalize, plusAction, rememberSearch } from '@renaissance/core';
 import type {
   Album,
   Artist,
@@ -18,11 +18,12 @@ import type { NavigateFunction } from 'react-router';
 
 import { artistNameOf, playlistNameOf, titleOf } from '../lib/names';
 import { playNow } from '../lib/actions';
-import { addRow, addsStore, hubStore, requestsStore, rowStatus } from '../lib/hub';
+import { addLibraryItem, addRow, addsStore, hubStore, requestsStore, rowStatus } from '../lib/hub';
 import type { CatalogueRow, RowStatus } from '../lib/hub';
 import { useLibrary, useSession } from '../lib/queries';
 import { recentSearchesStore, rememberRecent, clearRecent } from '../lib/recent';
 import { useCatalogue } from '../lib/useCatalogue';
+import { useCollectionIndex } from '../lib/useCollectionIndex';
 import { useStoreValue } from '../lib/useStore';
 import { shortcutKey } from '../lib/platform';
 import { Artwork, colorIndex } from './Artwork';
@@ -95,6 +96,7 @@ export function AskBar({
   const hub = useStoreValue(hubStore);
   const adds = useStoreValue(addsStore);
   const requests = useStoreValue(requestsStore);
+  const collection = useCollectionIndex();
   const signedIn = session.status === 'signedIn';
   const hubOn = signedIn && hub.client !== null;
   const { result: catalogue, failed: catalogueFailed } = useCatalogue(hubOn ? value : '');
@@ -191,7 +193,7 @@ export function AskBar({
   const choose = (hit: Hit): void => {
     if (isCatalogue(hit)) {
       // The panel stays open: the row is where the add says what it did.
-      chooseCatalogue(toRow(hit), rowStatus(toRow(hit), adds, requests), {
+      chooseCatalogue(toRow(hit), rowStatus(toRow(hit), adds, requests, collection), {
         index,
         navigate,
         t,
@@ -377,7 +379,7 @@ export function AskBar({
                 <CatalogueOption
                   id={`${listId}-${i}`}
                   row={toRow(hit)}
-                  status={rowStatus(toRow(hit), adds, requests)}
+                  status={rowStatus(toRow(hit), adds, requests, collection)}
                   index={i}
                   active={i === active}
                   onChoose={() => choose(hit)}
@@ -506,6 +508,7 @@ function ResultRow({
   onHover: () => void;
 }) {
   const { t } = useTranslation();
+  const collection = useCollectionIndex();
   const base = `flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-body ${active ? 'bg-muted' : 'hover:bg-muted/60'}`;
   if (hit.kind === 'recent' || hit.kind === 'all') {
     return (
@@ -540,6 +543,19 @@ function ResultRow({
         : hit.kind === 'playlist'
           ? t('library.tracksCount', { count: hit.item.trackCount })
           : '';
+  // F86: a song or album the server has takes the same "+" as everywhere: filed at once, with
+  // Undo, and "In your collection" after.
+  const plus =
+    hit.kind === 'track'
+      ? plusAction(hit.item.id, collection, [hit.item.albumId, ...hit.item.artistIds])
+      : hit.kind === 'album'
+        ? plusAction(hit.item.id, collection, hit.item.artistIds)
+        : 'unknown';
+  const add = (event: React.MouseEvent): void => {
+    event.stopPropagation();
+    if (hit.kind === 'track') void addLibraryItem(hit.item.id, title, t, hit.item);
+    else if (hit.kind === 'album') void addLibraryItem(hit.item.id, title, t);
+  };
   const imageId = hit.item.imageId;
   return (
     <div
@@ -561,9 +577,22 @@ function ResultRow({
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">{title}</span>
         <span className="truncate text-caption text-muted-foreground">
-          {[kindLabel, subtitle].filter(Boolean).join(' · ')}
+          {[kindLabel, subtitle, plus === 'mine' ? t('catalogue.mine') : '']
+            .filter(Boolean)
+            .join(' · ')}
         </span>
       </span>
+      {plus === 'add' && (hit.kind === 'track' || hit.kind === 'album') ? (
+        <button
+          type="button"
+          aria-label={t('catalogue.addMineLabel', { title })}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={add}
+          className={`grid size-8 shrink-0 place-items-center rounded-pill text-muted-foreground hover:text-foreground ${focusRing}`}
+        >
+          <Icon name="plus" className="size-4" />
+        </button>
+      ) : null}
       {hit.kind === 'track' ? <Icon name="play" className="size-4 text-muted-foreground" /> : null}
     </div>
   );

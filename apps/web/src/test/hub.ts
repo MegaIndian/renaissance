@@ -3,6 +3,7 @@ import { HubClientError } from '@renaissance/core';
 import type {
   CatalogueSearch,
   CatalogueSong,
+  CollectionItem,
   HubClient,
   HubEvent,
   MusicRequest,
@@ -44,6 +45,22 @@ export function request(over: Partial<MusicRequest> = {}): MusicRequest {
   };
 }
 
+/** A collection row for u1 (F86). */
+export function entry(item: string, over: Partial<CollectionItem> = {}): CollectionItem {
+  return {
+    id: 7,
+    profile: 'u1',
+    item,
+    kind: 'track',
+    title: 'Fireman',
+    artist: 'Lil Wayne',
+    addedBy: 'u1',
+    addedAt: '2026-12-10T00:00:00.000Z',
+    source: 'add',
+    ...over,
+  };
+}
+
 export function answer(query: string, over: Partial<CatalogueSearch> = {}): CatalogueSearch {
   return { query, songs: [], albums: [], artists: [], cached: false, exact: true, ...over };
 }
@@ -56,6 +73,10 @@ export function fakeHub(
     create?: (input: NewRequest) => CreateResult | Error;
     cancel?: (id: string) => MusicRequest | Error;
     list?: MusicRequest[] | Error;
+    /** `GET /collection` (F86); left out, the hub answers 404 as one without collections does. */
+    collection?: CollectionItem[];
+    /** `POST /collection`; by default the item is filed for u1. */
+    addToCollection?: (item: string) => CollectionItem | Error;
   } = {},
 ) {
   let emit: ((event: HubEvent) => void) | null = null;
@@ -86,6 +107,24 @@ export function fakeHub(
       if (options.list instanceof Error) throw options.list;
       return options.list ?? [];
     }),
+    collection: vi.fn(async () => {
+      if (!options.collection) throw new HubClientError(404, 'not_found');
+      return options.collection;
+    }),
+    addToCollection: vi.fn(async (item: string) => {
+      const out = options.addToCollection?.(item) ?? entry(item);
+      if (out instanceof Error) throw out;
+      return out;
+    }),
+    removeFromCollection: vi.fn(async (id: number) => entry('removed', { id })),
+    /** `GET /me`: a member, so no screen offers the whole house unless a test says otherwise. */
+    me: vi.fn(async () => ({
+      id: 'u1',
+      name: 'Sahil',
+      role: 'member',
+      mode: 'simple',
+      language: 'en',
+    })),
     events: vi.fn((onEvent: (event: HubEvent) => void) => {
       emit = onEvent;
       return () => {

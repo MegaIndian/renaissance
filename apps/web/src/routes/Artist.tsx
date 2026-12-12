@@ -14,6 +14,7 @@ import {
 } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { useMode } from '../lib/mode';
+import { AddToMine } from '../components/AddToMine';
 import { Artwork, colorIndex } from '../components/Artwork';
 import { Button } from '../components/Button';
 import { AlbumCard, ArtistCard } from '../components/Cards';
@@ -106,6 +107,7 @@ export function ArtistPage() {
               <Icon name="shuffle" className="size-4" />
               {t('artist.shuffleAll')}
             </Button>
+            <AddToMine id={artist.id} title={name} through={artist.ids ?? []} label />
             <FavoriteButton kind="artist" item={artist} />
           </div>
         </div>

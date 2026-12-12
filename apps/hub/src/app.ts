@@ -20,7 +20,8 @@ import type { MusicBrainzClient } from './catalogue/musicbrainz.js';
 import { catalogueService } from './catalogue/service.js';
 import type { CatalogueService } from './catalogue/service.js';
 import type { HubConfig } from './config.js';
-import { houseAccess, ownerAccess, noRules, transientCollection } from './contracts.js';
+import { createCollectionService } from './collection/service.js';
+import { houseAccess, ownerAccess, noRules } from './contracts.js';
 import type { AmbiguityPicker, CollectionSink, RequestAccess, RuleSource } from './contracts.js';
 import { createStores } from './db/index.js';
 import type { Stores } from './db/index.js';
@@ -44,6 +45,7 @@ import type { Logger } from './log.js';
 import { createRequestService } from './requests/service.js';
 import { askRoutes } from './routes/ask.js';
 import { catalogueRoutes } from './routes/catalogue.js';
+import { collectionRoutes } from './routes/collection.js';
 import { eventRoutes } from './routes/events.js';
 import { healthRoutes } from './routes/health.js';
 import { meRoutes } from './routes/me.js';
@@ -65,7 +67,7 @@ export interface BuildOptions {
   slskd?: SlskdClient;
   lidarr?: LidarrClient;
   navidrome?: NavidromeClient;
-  /** Per-profile collections (F86); default: nothing stored (contracts.ts). */
+  /** Where Ready requests and instant adds are filed (F86); default: the database's collection. */
   collection?: CollectionSink;
   /**
    * Who sees and manages a request (F87); default: the asker and the watchers. Admins see and
@@ -213,7 +215,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
         })
       : undefined);
 
-  const collection = options.collection ?? transientCollection();
+  const collection = options.collection ?? stores.collection;
   const picker =
     options.picker ??
     (config.modelPick && config.anthropic.apiKey
@@ -281,6 +283,10 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   await catalogueRoutes(app, { authenticator, catalogue, library });
   await meRoutes(app, { authenticator });
   await requestRoutes(app, { authenticator, requests });
+  await collectionRoutes(app, {
+    authenticator,
+    collection: createCollectionService({ stores, library }),
+  });
   // Discover (F88): the answer's songs are fetched in the background so they play at once; a weekly
   // refresh and the 14-day clean-up run on the hour.
   const jobs = discoverJobs({

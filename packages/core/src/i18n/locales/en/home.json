@@ -25,7 +25,11 @@
     "mixesEmpty": "Mixes built from what you play appear here, each named in words",
     "mixesPhase": "Mixes arrive in phase 4.",
     "recentlyAddedEmpty": "New music on the server appears here",
-    "mostPlayedEmpty": "The songs you come back to appear here"
+    "mostPlayedEmpty": "The songs you come back to appear here",
+    "scope": "Whose music",
+    "scopeMine": "Mine",
+    "scopeEverything": "Everything",
+    "mineAddedEmpty": "What you add or ask for appears here"
   },
   "status": {
     "preAlpha": "Pre-alpha, phase 1: web playback is live; mobile screens come in phase 3."

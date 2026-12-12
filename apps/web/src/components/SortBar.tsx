@@ -27,6 +27,8 @@ export function SortBar({
   view,
   onView,
   allowedSorts = sortKeys,
+  mineOnly,
+  onMineOnly,
   favoritesOnly,
   onFavoritesOnly,
   genres,
@@ -43,6 +45,9 @@ export function SortBar({
   view?: View;
   onView?: (view: View) => void;
   allowedSorts?: readonly SortKey[];
+  /** F86: only what is in this profile's collection; offered once the collection is known. */
+  mineOnly?: boolean;
+  onMineOnly?: (value: boolean) => void;
   favoritesOnly?: boolean;
   onFavoritesOnly?: (value: boolean) => void;
   genres?: string[];
@@ -55,7 +60,13 @@ export function SortBar({
   onClear?: () => void;
 }) {
   const { t } = useTranslation();
-  const hasFilters = favoritesOnly || genre || year;
+  const hasFilters = mineOnly || favoritesOnly || genre || year;
+  const chip = (on: boolean | undefined) =>
+    `inline-flex min-h-6 items-center gap-1 rounded-sm border px-2 py-1 text-caption ${focusRing} ${
+      on
+        ? 'border-primary bg-muted text-foreground'
+        : 'border-border bg-secondary text-secondary-foreground'
+    }`;
   return (
     <div
       className="flex flex-wrap items-center gap-2"
@@ -89,16 +100,23 @@ export function SortBar({
           },
         ]}
       />
+      {onMineOnly ? (
+        <button
+          type="button"
+          aria-pressed={!!mineOnly}
+          onClick={() => onMineOnly(!mineOnly)}
+          className={chip(mineOnly)}
+        >
+          <Icon name={mineOnly ? 'check' : 'person'} className="size-3.5" />
+          {t('library.filterMine')}
+        </button>
+      ) : null}
       {onFavoritesOnly ? (
         <button
           type="button"
           aria-pressed={favoritesOnly}
           onClick={() => onFavoritesOnly(!favoritesOnly)}
-          className={`inline-flex min-h-6 items-center gap-1 rounded-sm border px-2 py-1 text-caption ${focusRing} ${
-            favoritesOnly
-              ? 'border-primary bg-muted text-foreground'
-              : 'border-border bg-secondary text-secondary-foreground'
-          }`}
+          className={chip(favoritesOnly)}
         >
           <Icon name={favoritesOnly ? 'heartFilled' : 'heart'} className="size-3.5" />
           {t('library.filterFavorites')}
@@ -168,6 +186,7 @@ export function SortBar({
           onClick={() => {
             if (onClear) onClear();
             else {
+              onMineOnly?.(false);
               onFavoritesOnly?.(false);
               onGenre?.(null);
               onYear?.(null);
