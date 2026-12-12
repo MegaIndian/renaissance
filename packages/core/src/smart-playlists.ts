@@ -102,7 +102,7 @@ export const SmartPlaylist = z.object({
   rules: z.array(SmartRule).default([]),
   sort: z.enum(smartSorts).default('random'),
   limit: SmartLimit.optional(),
-  /** Changes the random order; "Shuffle again" bumps it. */
+  /** Picks the random order, and with a limit which songs make it in; "Pick other songs" bumps it. */
   seed: z.number().int().default(1),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),
@@ -137,10 +137,13 @@ function time(value: string | undefined): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
-/** Midnight at the start of a picked day, in the device's time zone. */
-function startOfDay(day: string): number {
+/**
+ * Midnight at the start of a picked day, or `after` days later, in the device's time zone. Built
+ * from the calendar, not by adding hours, so a day when the clocks change is still one day.
+ */
+function startOfDay(day: string, after = 0): number {
   const [y, m, d] = day.split('-').map(Number) as [number, number, number];
-  return new Date(y, m - 1, d).getTime();
+  return new Date(y, m - 1, d + after).getTime();
 }
 
 /** Whether one song passes one rule. */
@@ -174,7 +177,7 @@ export function matchesRule(track: Track, rule: SmartRule, context: SmartContext
           // "not played since" lists only songs with a last play to compare.
           return !never && last < startOfDay(rule.date);
         case 'after':
-          return !never && last >= startOfDay(rule.date) + DAY_MS;
+          return !never && last >= startOfDay(rule.date, 1);
         case 'inLastDays':
           return !never && last >= now - rule.days * DAY_MS;
         case 'notInLastDays':
@@ -332,7 +335,11 @@ export function defaultRule(
 export const smartPresetKeys = ['mostPlayedThisYear', 'neverPlayed', 'recentFavorites'] as const;
 export type SmartPresetKey = (typeof smartPresetKeys)[number];
 
-/** The ready-made playlists simple mode offers; the name is the screen's to translate. */
+/**
+ * The ready-made playlists simple mode offers; the name is the screen's to translate. Jellyfin keeps
+ * one play count per song for all time, so "Most played this year" is the songs played this year,
+ * ranked by that count.
+ */
 export function smartPreset(key: SmartPresetKey): Omit<SmartDefinition, 'name'> {
   switch (key) {
     case 'mostPlayedThisYear':

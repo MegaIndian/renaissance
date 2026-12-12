@@ -4,9 +4,8 @@ import {
   smartPresetKeys,
 } from '@renaissance/core/smart-playlists';
 import type { SmartDefinition, SmartPresetKey } from '@renaissance/core/smart-playlists';
-import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { useMode } from '../lib/mode';
 import { useLibrary, useSession } from '../lib/queries';
@@ -29,6 +28,7 @@ export function SmartPlaylistEdit() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const mode = useMode();
   const session = useSession();
   const { snapshot, ready } = useLibrary();
@@ -38,16 +38,16 @@ export function SmartPlaylistEdit() {
   const title = existing ? t('smart.editTitle') : t('smart.newTitle');
   usePageTitle(title);
 
-  const initial = useMemo<SmartDefinition>(() => {
+  // The editor takes this once, when it mounts (keyed by the playlist), so a later change to the
+  // saved list does not reset what is being typed.
+  const initial = ((): SmartDefinition => {
     if (existing) {
       const { id: _id, createdAt: _c, updatedAt: _u, ...definition } = existing;
       return definition;
     }
     if (isPreset(preset)) return { ...smartPreset(preset), name: t(`smart.preset.${preset}`) };
     return emptySmartDefinition();
-    // The draft starts once; later changes to the saved list do not reset what is being typed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [existing?.id]);
+  })();
 
   if (session.status === 'signedOut') return <SignedOut title={title} />;
   if (id && !existing) return ready ? <EmptyState title={t('smart.notFound')} quiet /> : null;
@@ -59,7 +59,12 @@ export function SmartPlaylistEdit() {
       initial={initial}
       mode={mode}
       genres={snapshot.genres}
-      onCancel={() => void navigate(-1)}
+      onCancel={() => {
+        // Back where the user came from; opened straight from an address, to the playlist or the list.
+        if (location.key !== 'default') void navigate(-1);
+        else if (existing) void navigate(`/smart/${encodeURIComponent(existing.id)}`);
+        else void navigate('/library?section=playlists');
+      }}
       onSave={(definition) => {
         const saved = saveSmartPlaylist(definition, t, existing?.id);
         if (saved) void navigate(`/smart/${encodeURIComponent(saved.id)}`, { replace: true });

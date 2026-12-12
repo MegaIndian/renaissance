@@ -119,6 +119,8 @@
       "thisYear": "Played this year",
       "contains": "{{field}} contains “{{value}}”",
       "notContains": "{{field}} does not contain “{{value}}”"
-    }
+    },
+    "reshuffle": "Pick other songs",
+    "reshuffled": "Picked other songs for {{name}}"
   }
 }

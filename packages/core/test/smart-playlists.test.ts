@@ -133,6 +133,17 @@ describe('smart playlist rules', () => {
     expect(only({ field: 'lastPlayed', op: 'before', date: '2000-01-01' })).toEqual([]);
   });
 
+  it('"after" starts at the next local midnight, also across a clock change', () => {
+    const at = (iso: Date) => track('x', { playCount: 1, lastPlayed: iso.toISOString() });
+    const rule: SmartRule = { field: 'lastPlayed', op: 'after', date: '2026-11-01' };
+    // Local times, whatever zone the test runs in.
+    expect(matchesRule(at(new Date(2026, 10, 1, 23, 30)), rule, ctx)).toBe(false);
+    expect(matchesRule(at(new Date(2026, 10, 2, 0, 0)), rule, ctx)).toBe(true);
+    const before: SmartRule = { field: 'lastPlayed', op: 'before', date: '2026-03-08' };
+    expect(matchesRule(at(new Date(2026, 2, 7, 23, 59)), before, ctx)).toBe(true);
+    expect(matchesRule(at(new Date(2026, 2, 8, 0, 0)), before, ctx)).toBe(false);
+  });
+
   it('a played song with a play count of zero (marked unplayed) counts as never played', () => {
     const unplayed = track('u', { playCount: 0, lastPlayed: daysAgo(1) });
     expect(matchesRule(unplayed, { field: 'lastPlayed', op: 'never' }, ctx)).toBe(true);

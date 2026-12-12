@@ -270,7 +270,8 @@ export function SmartPlaylistEditor({
           <h2 id={`${id}-rules`} className="text-label font-medium">
             {t('smart.rules')}
           </h2>
-          {advanced ? (
+          {/* A playlist made with "any" in advanced mode shows the choice in simple mode too. */}
+          {advanced || draft.match === 'any' ? (
             <SegmentedControl
               label={t('smart.match')}
               value={draft.match}

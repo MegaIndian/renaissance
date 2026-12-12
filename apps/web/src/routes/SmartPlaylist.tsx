@@ -10,6 +10,7 @@ import { useLibrary } from '../lib/queries';
 import {
   deleteSmart,
   duplicateSmart,
+  reshuffleSmart,
   useSmartPlaylists,
   useSmartTracks,
 } from '../lib/smart-playlists';
@@ -109,6 +110,16 @@ export function SmartPlaylistPage() {
                   disabled: !tracks.length,
                   onSelect: () => addToQueue(tracks, t),
                 },
+                ...(playlist.sort === 'random'
+                  ? [
+                      {
+                        key: 'reshuffle',
+                        label: t('smart.reshuffle'),
+                        icon: 'shuffle' as const,
+                        onSelect: () => reshuffleSmart(playlist, t),
+                      },
+                    ]
+                  : []),
                 {
                   key: 'duplicate',
                   label: t('smart.duplicate'),

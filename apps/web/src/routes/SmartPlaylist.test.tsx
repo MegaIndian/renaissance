@@ -176,6 +176,64 @@ describe('smart playlists', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Saved Unheard');
   });
 
+  it('removing the limit in the editor sticks', async () => {
+    setLanguage('en');
+    seed([{ ...neverPlayed, limit: { by: 'songs', value: 1 } }]);
+    signInFake();
+    renderApp('/smart/sp1/edit');
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { level: 1, name: 'Edit smart playlist' });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Limit by' }), 'none');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('heading', { level: 1, name: 'Fresh ears' });
+    expect(saved()[0]).not.toHaveProperty('limit');
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('Cancel on an editor opened from its address goes to the playlist', async () => {
+    setLanguage('en');
+    seed([neverPlayed]);
+    signInFake();
+    renderApp('/smart/sp1/edit');
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { level: 1, name: 'Edit smart playlist' });
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Fresh ears' })).toBeVisible();
+  });
+
+  it('a random one with a limit can pick other songs, with undo', async () => {
+    setLanguage('en');
+    seed([{ ...neverPlayed, sort: 'random', limit: { by: 'songs', value: 1 } }]);
+    signInFake();
+    renderApp('/smart/sp1');
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { level: 1, name: 'Fresh ears' });
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Pick other songs' }));
+    expect(saved()[0]?.seed).toBe(2);
+    expect(screen.getByRole('status')).toHaveTextContent('Picked other songs for Fresh ears');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(saved()[0]?.seed).toBe(1);
+  });
+
+  it("an undo after a switch of user does not touch the other user's list", async () => {
+    setLanguage('en');
+    seed([neverPlayed]);
+    signInFake();
+    renderApp('/smart/sp1');
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { level: 1, name: 'Fresh ears' });
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete smart playlist' }));
+    const other = { ...session, userId: 'u2' };
+    act(() => {
+      sessionStore.set({ ...sessionStore.get(), session: other });
+    });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(localStorage.getItem(storageKey(other))).toBeNull();
+    expect(smartStore.get().playlists).toEqual([]);
+  });
+
   it('says so for an id this device does not have', async () => {
     setLanguage('en');
     signInFake();

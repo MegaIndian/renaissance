@@ -179,6 +179,12 @@ describe('SmartPlaylistEditor', () => {
     expect(days).toHaveValue(365);
   });
 
+  it('simple mode shows "any" for a playlist saved with it, instead of claiming every rule', () => {
+    setup('simple', { ...emptySmartDefinition('Either'), match: 'any' });
+    expect(screen.getByRole('radio', { name: 'Any rule' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByText('Songs that match every rule')).not.toBeInTheDocument();
+  });
+
   it('offers the rating rule only when the library has ratings', () => {
     setup('advanced', emptySmartDefinition(), true);
     expect(within(field(1)).getByRole('option', { name: 'Rating' })).toBeInTheDocument();

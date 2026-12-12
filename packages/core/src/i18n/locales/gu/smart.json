@@ -119,6 +119,8 @@
       "thisYear": "આ વર્ષે વગાડેલાં",
       "contains": "{{field}} માં “{{value}}” છે",
       "notContains": "{{field}} માં “{{value}}” નથી"
-    }
+    },
+    "reshuffle": "બીજાં ગીતો પસંદ કરો",
+    "reshuffled": "{{name}} માટે બીજાં ગીતો પસંદ કર્યાં"
   }
 }

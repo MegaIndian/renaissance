@@ -20,8 +20,16 @@ export function SmartBadge() {
   );
 }
 
+/** A picked day (`2026-01-31`) the way the reader's language writes it, figures in Latin digits. */
+function formatDay(day: string, language: string): string {
+  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+  return new Intl.DateTimeFormat(language === 'gu' ? 'gu-IN-u-nu-latn' : language, {
+    dateStyle: 'medium',
+  }).format(new Date(y, m - 1, d));
+}
+
 /** One rule in words, for the summary under the playlist's name. */
-export function describeRule(rule: SmartRule, t: TFunction): string {
+export function describeRule(rule: SmartRule, t: TFunction, language = 'en'): string {
   const field = t(`smart.field.${rule.field}`);
   switch (rule.field) {
     case 'favorite':
@@ -35,7 +43,7 @@ export function describeRule(rule: SmartRule, t: TFunction): string {
     case 'lastPlayed':
       return t(`smart.describe.${rule.op}`, {
         field,
-        value: 'days' in rule ? rule.days : 'date' in rule ? rule.date : '',
+        value: 'days' in rule ? rule.days : 'date' in rule ? formatDay(rule.date, language) : '',
       });
     case 'added':
       return t(`smart.describe.${rule.op}`, { field, value: rule.days });
@@ -46,8 +54,8 @@ export function describeRule(rule: SmartRule, t: TFunction): string {
 
 /** The rules, the sort and the limit in one line. */
 export function SmartSummary({ playlist }: { playlist: SmartPlaylist }) {
-  const { t } = useTranslation();
-  const rules = playlist.rules.map((r) => describeRule(r, t));
+  const { t, i18n } = useTranslation();
+  const rules = playlist.rules.map((r) => describeRule(r, t, i18n.language));
   const joiner = playlist.match === 'all' ? ` ${t('smart.and')} ` : ` ${t('smart.or')} `;
   return (
     <p className="text-caption text-muted-foreground">
