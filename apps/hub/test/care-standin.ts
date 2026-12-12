@@ -1,9 +1,22 @@
 /**
  * A stand-in Jellyfin for library care (F83): the item, image and user-policy endpoints the care
  * job reads and writes, held in memory, answering the way Jellyfin 10.10 does. The update keeps what
- * Jellyfin keeps: the artists from `ArtistItems`, the album artists from `AlbumArtists`.
+ * Jellyfin keeps: the artists from `ArtistItems`, the album artists from `AlbumArtists`. The lock
+ * fields come back only when `Fields` has `Settings`, and an update without them unlocks the item
+ * and clears its forced sort name, as Jellyfin's does.
  */
 import type { JellyfinDto } from '../src/care/jellyfin.js';
+
+/** What Jellyfin returns only under `Fields=Settings`. */
+const SETTINGS_FIELDS = ['LockData', 'LockedFields', 'ForcedSortName'] as const;
+
+/** An item as Jellyfin answers a read: the lock fields only when `Settings` was asked for. */
+function asRead(dto: JellyfinDto, fields: string | null): JellyfinDto {
+  const copy = structuredClone(dto);
+  if (!(fields ?? '').split(',').includes('Settings'))
+    for (const key of SETTINGS_FIELDS) delete copy[key];
+  return copy;
+}
 
 export const STANDIN_URL = 'http://jf.care';
 export const STANDIN_KEY = 'care-key';
@@ -54,6 +67,7 @@ export function careStandin(seed: {
       Path: s.path ?? `/music/${s.id}.${s.codec ?? 'mp3'}`,
       Tags: [],
       Genres: ['Pop'],
+      LockData: false,
       LockedFields: [],
       MediaSources: [
         {
@@ -112,13 +126,14 @@ export function careStandin(seed: {
     if (method !== 'GET') writes.push({ method, path, ...(body !== undefined ? { body } : {}) });
 
     if (method === 'GET' && path === '/Items') {
+      const fields = url.searchParams.get('Fields');
       const ids = url.searchParams.get('Ids');
       if (ids) {
         const found = ids
           .split(',')
           .map((id) => items.get(id))
-          .filter(Boolean)
-          .map((d) => structuredClone(d));
+          .filter((d): d is JellyfinDto => !!d)
+          .map((d) => asRead(d, fields));
         return json({ Items: found, TotalRecordCount: found.length });
       }
       const type = url.searchParams.get('IncludeItemTypes');
@@ -126,7 +141,7 @@ export function careStandin(seed: {
       const start = Number(url.searchParams.get('StartIndex') ?? 0);
       const limit = Number(url.searchParams.get('Limit') ?? 1000);
       return json({
-        Items: all.slice(start, start + limit).map((d) => structuredClone(d)),
+        Items: all.slice(start, start + limit).map((d) => asRead(d, fields)),
         TotalRecordCount: all.length,
       });
     }
@@ -140,14 +155,19 @@ export function careStandin(seed: {
       // What Jellyfin's UpdateItem keeps: names from ArtistItems and AlbumArtists, not Artists.
       const artists = (dto.ArtistItems ?? []).map((a) => a.Name);
       const albumArtists = (dto.AlbumArtists ?? []).map((a) => a.Name);
-      items.set(id, {
+      // And the lock: what the body says, so a body without it unlocks the item.
+      const next: JellyfinDto = {
         ...current,
         ...dto,
         Artists: artists,
         ArtistItems: dto.ArtistItems ?? [],
         AlbumArtists: dto.AlbumArtists ?? [],
         AlbumArtist: albumArtists[0] ?? null,
-      });
+        LockData: dto['LockData'] === true,
+        LockedFields: (dto['LockedFields'] as string[] | undefined) ?? [],
+      };
+      if (!dto['ForcedSortName']) delete next['ForcedSortName'];
+      items.set(id, next);
       return json(undefined, 204);
     }
     const download = /^\/Items\/([^/]+)\/RemoteImages\/Download$/.exec(path);

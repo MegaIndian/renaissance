@@ -319,6 +319,32 @@ describe('apply and undo against the stand-in Jellyfin', () => {
     expect(care.log()[1]).toMatchObject({ kind: 'split-album', title: 'Lemonade', count: 1 });
   });
 
+  it('a locked item stays locked, with its forced sort name, after an apply and after an undo', async () => {
+    const { care, byKind, standin } = setup();
+    const lock = { LockData: true, LockedFields: ['Name'], ForcedSortName: 'Lemonade 04' };
+    standin.edit('lem-4', lock);
+    standin.edit('dup-mp3', lock);
+    await care.run();
+    const split = byKind('split-album')[0]!;
+    const duplicate = byKind('duplicate-song')[0]!;
+    await care.apply(split.id, 'Sahil');
+    await care.apply(duplicate.id, 'Sahil');
+    expect(standin.items.get('lem-4')).toMatchObject({ AlbumArtist: 'Beyoncé', ...lock });
+    expect(standin.items.get('dup-mp3')).toMatchObject({ Tags: [HIDDEN_TAG], ...lock });
+    // Every update sent the lock back, because the read asked for `Settings`.
+    const updates = standin.writes.filter((w) => /^\/Items\/[^/]+$/.test(w.path));
+    expect(updates).toHaveLength(2);
+    for (const w of updates) expect(w.body).toMatchObject(lock);
+
+    await care.undo(split.id, 'Sahil');
+    await care.undo(duplicate.id, 'Sahil');
+    expect(standin.items.get('lem-4')).toMatchObject({
+      AlbumArtist: 'Beyonce feat. Jack White',
+      ...lock,
+    });
+    expect(standin.items.get('dup-mp3')).toMatchObject({ Tags: [], ...lock });
+  });
+
   it('writes track and disc numbers and years, and an unknown artist through ArtistItems', async () => {
     const { care, byKind, standin } = setup();
     await care.run();

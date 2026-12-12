@@ -37,9 +37,40 @@ describe('care stand-in Jellyfin', () => {
     assert.equal((await me('anything')).Policy.IsAdministrator, true);
   });
 
+  it('answers the lock fields only under Settings, and unlocks on an update without them', async () => {
+    const read = async (fields) =>
+      (
+        await (
+          await fetch(`${base}/Items?Ids=lemonade-4&Fields=${fields}`, { headers: key })
+        ).json()
+      ).Items[0];
+    const byName = await read('LockData,LockedFields,ForcedSortName');
+    assert.equal(byName.LockData, undefined);
+    assert.equal(byName.ForcedSortName, undefined);
+    const settings = await read('Path,Settings');
+    assert.equal(settings.LockData, true);
+    assert.deepEqual(settings.LockedFields, ['Name']);
+    assert.equal(settings.ForcedSortName, 'Lemonade 04');
+
+    const post = (body) =>
+      fetch(`${base}/Items/lemonade-4`, {
+        method: 'POST',
+        headers: { ...key, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    await post(settings);
+    assert.equal(state.items.get('lemonade-4').LockData, true);
+    assert.equal(state.items.get('lemonade-4').ForcedSortName, 'Lemonade 04');
+    await post(byName);
+    assert.equal(state.items.get('lemonade-4').LockData, false);
+    assert.equal(state.items.get('lemonade-4').ForcedSortName, undefined);
+    writes.length = 0;
+  });
+
   it('keeps an update the way Jellyfin does, and covers and policies in memory', async () => {
-    const [item] = (await (await fetch(`${base}/Items?Ids=lemonade-4`, { headers: key })).json())
-      .Items;
+    const [item] = (
+      await (await fetch(`${base}/Items?Ids=lemonade-4&Fields=Settings`, { headers: key })).json()
+    ).Items;
     const res = await fetch(`${base}/Items/lemonade-4`, {
       method: 'POST',
       headers: { ...key, 'content-type': 'application/json' },

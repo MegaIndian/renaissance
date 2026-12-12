@@ -3,7 +3,9 @@
  * A stand-in Jellyfin for trying library care (F83) without touching a real library. It answers the
  * calls the hub's care job makes (items, the item update, remote cover download, cover removal,
  * users and their policies) and `GET /Users/Me` for the hub's sign-in check, from memory, seeded
- * with duplicates, a split album and bad tags. Every write changes memory only and is printed.
+ * with duplicates, a split album and bad tags. Every write changes memory only and is printed. As in
+ * Jellyfin, the lock fields come back only when `Fields` has `Settings`, and an update without them
+ * unlocks the item and clears its forced sort name. Sorry is locked, with a forced sort name.
  *
  *   node docker/demo/care-standin.mjs            # http://127.0.0.1:8791, API key "standin"
  *   node docker/demo/care-standin.mjs 8800       # another port
@@ -29,6 +31,7 @@ export function seed() {
     AlbumArtists: [{ Name: 'Adele', Id: 'artist-adele' }],
     Tags: [],
     Genres: ['Pop'],
+    LockData: false,
     LockedFields: [],
     ProviderIds: {},
     RunTimeTicks: 2_000_000_000,
@@ -100,6 +103,9 @@ export function seed() {
       ProductionYear: 2016,
       IndexNumber: 4,
       RunTimeTicks: 2_330_000_000,
+      LockData: true,
+      LockedFields: ['Name'],
+      ForcedSortName: 'Lemonade 04',
       Path: '/music/Beyoncé/Lemonade/04 - Sorry.flac',
     }),
     // 21: no year on any song and no cover; MusicBrainz and Deezer know both.
@@ -170,6 +176,17 @@ export function seed() {
   return { items: new Map(items.map((i) => [i.Id, i])), users };
 }
 
+/** What Jellyfin returns only under `Fields=Settings`. */
+const SETTINGS_FIELDS = ['LockData', 'LockedFields', 'ForcedSortName'];
+
+/** An item as Jellyfin answers a read: the lock fields only when `Settings` was asked for. */
+function asRead(item, fields) {
+  const copy = structuredClone(item);
+  if (!(fields ?? '').split(',').includes('Settings'))
+    for (const key of SETTINGS_FIELDS) delete copy[key];
+  return copy;
+}
+
 /** The request handler, over a seeded state; `log` hears every write. */
 export function createCareStandin(log = () => undefined) {
   const state = seed();
@@ -220,8 +237,9 @@ export function createCareStandin(log = () => undefined) {
           );
       const start = Number(url.searchParams.get('StartIndex') ?? 0);
       const limit = Number(url.searchParams.get('Limit') ?? 1000);
+      const fields = url.searchParams.get('Fields');
       return send(res, 200, {
-        Items: all.slice(start, start + limit),
+        Items: all.slice(start, start + limit).map((i) => asRead(i, fields)),
         TotalRecordCount: all.length,
       });
     }
@@ -231,13 +249,18 @@ export function createCareStandin(log = () => undefined) {
       const current = state.items.get(id);
       if (!current) return send(res, 404);
       const dto = await readBody(req);
-      // What Jellyfin's update keeps: artists from ArtistItems, album artists from AlbumArtists.
-      state.items.set(id, {
+      // What Jellyfin's update keeps: artists from ArtistItems, album artists from AlbumArtists,
+      // and the lock as the body says it, so a body without it unlocks the item.
+      const next = {
         ...current,
         ...dto,
         Artists: (dto.ArtistItems ?? []).map((a) => a.Name),
         AlbumArtist: dto.AlbumArtists?.[0]?.Name ?? null,
-      });
+        LockData: dto.LockData === true,
+        LockedFields: dto.LockedFields ?? [],
+      };
+      if (!dto.ForcedSortName) delete next.ForcedSortName;
+      state.items.set(id, next);
       log(`update ${id}`);
       return send(res, 204);
     }

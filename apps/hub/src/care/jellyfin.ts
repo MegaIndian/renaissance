@@ -17,8 +17,13 @@ export const HIDDEN_TAG = 'Renaissance: hidden copy';
 export const TICKS_PER_SECOND = 10_000_000;
 export const CARE_PAGE = 1_000;
 
-/** The fields a care read asks for: what the checks read and what an update must send back. */
-const ITEM_FIELDS = [
+/**
+ * The fields a care read asks for: what the checks read and what an update must send back.
+ * `Settings` is the one that brings `LockData`, `LockedFields` and `ForcedSortName`; Jellyfin
+ * ignores those names in `Fields`, and an update sent back without them unlocks a locked item and
+ * clears its forced sort name.
+ */
+export const ITEM_FIELDS = [
   'ProviderIds',
   'Path',
   'MediaSources',
@@ -33,9 +38,7 @@ const ITEM_FIELDS = [
   'Taglines',
   'OriginalTitle',
   'SortName',
-  'ForcedSortName',
-  'LockData',
-  'LockedFields',
+  'Settings',
 ].join(',');
 
 interface NameId {
