@@ -282,7 +282,15 @@ function previewWhileFetching(row: CatalogueRow): void {
   void playSample(row.item);
 }
 
-export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState> {
+/**
+ * Adds a row through the hub. `quiet` (the Discover deck, where the next card's sample is already
+ * playing) neither plays the song's sample while it downloads nor the song when it is ready.
+ */
+export async function addRow(
+  row: CatalogueRow,
+  t: TFunction,
+  { quiet = false }: { quiet?: boolean } = {},
+): Promise<AddState> {
   const { client, userId } = hubStore.get();
   if (!client) {
     const failed: AddState = { kind: 'failed', code: 'offline' };
@@ -295,7 +303,7 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
   // Still inside the tap: start the preview and ready the player's audio now, since iPhone Safari
   // refuses sound that starts after the request's round trip.
   unlockAudio();
-  previewWhileFetching(row);
+  if (!quiet) previewWhileFetching(row);
   let state: AddState;
   try {
     const result = await client.createRequest(newRequestFor(row));
@@ -303,9 +311,9 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
       state = { kind: 'already' };
       // Already on the server: the + plays it (or queues it next), there is nothing to wait for.
       const track = findLibraryTrack(title, row.item.artist);
-      if (track) playOrQueue(track, t);
+      if (track && !quiet) playOrQueue(track, t);
       else {
-        stopPreview();
+        if (!quiet) stopPreview();
         toast(t('catalogue.toastAlready', { title }));
       }
     } else if ('alreadyRequested' in result) {
@@ -316,18 +324,18 @@ export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState>
         name: result.request.requestedByName,
         mine: result.request.requestedBy === userId,
       };
-      playWhenReady.add(result.request.id);
+      if (!quiet) playWhenReady.add(result.request.id);
       toast(t('catalogue.toastWatching', { title }));
     } else {
       putRequest(result);
       state = { kind: 'requested', requestId: result.id };
-      playWhenReady.add(result.id);
+      if (!quiet) playWhenReady.add(result.id);
       toast(t('catalogue.toastRequested', { title }), {
         undo: () => void cancelRow(row, result.id, t),
       });
     }
   } catch (error) {
-    stopPreview();
+    if (!quiet) stopPreview();
     state =
       error instanceof HubClientError
         ? { kind: 'failed', code: error.code }

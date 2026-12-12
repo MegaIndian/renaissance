@@ -1,6 +1,6 @@
 import { songKey } from '@renaissance/core';
 import type { Discover as DiscoverData, HubClient } from '@renaissance/core';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,7 +8,8 @@ import { discoverSeeds, resetDiscoverForTests } from '../lib/discover';
 import { requestsStore, setHubForTests } from '../lib/hub';
 import { sampleStore, stopPreview } from '../lib/preview';
 import { setLanguage } from '../lib/i18n';
-import { request } from '../test/hub';
+import { request, useFakeHub } from '../test/hub';
+import { updateSettings } from '../lib/settings';
 import { track } from '../test/fakes';
 import { renderWithI18n } from '../test/render';
 import { Discover } from './Discover';
@@ -96,7 +97,7 @@ describe('Discover tab (F88)', () => {
     expect(screen.queryByRole('article')).toBeNull();
     expect(within(list).getByText('RAPSTAR')).toBeInTheDocument();
     expect(
-      within(list).getByText('Like Calling My Phone and Drowning · Polo G'),
+      within(list).getByText('Because you play Calling My Phone and Drowning · Polo G'),
     ).toBeInTheDocument();
     expect(within(list).getByRole('button', { name: 'Preview RAPSTAR' })).toBeInTheDocument();
     expect(within(list).getByRole('button', { name: /Add RAPSTAR/ })).toBeInTheDocument();
@@ -146,7 +147,9 @@ describe('Discover tab (F88)', () => {
     expect(discover.mock.calls[1]![0]).toMatchObject({ vibe: 'edm' });
     expect(screen.getByRole('button', { name: 'EDM' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(list).getByText('Bangarang')).toBeInTheDocument();
-    expect(within(list).getByText('Like Calling My Phone · Polo G')).toBeInTheDocument();
+    expect(
+      within(list).getByText('Because you play Calling My Phone · Polo G'),
+    ).toBeInTheDocument();
     expect(screen.queryByText('RAPSTAR')).toBeNull();
     expect(screen.queryByText('Chart Song')).toBeNull();
     expect(screen.getByText(/EDM songs you don't have yet/)).toBeInTheDocument();
@@ -198,5 +201,116 @@ describe('Discover tab (F88)', () => {
     expect(sampleStore.get().list.length).toBeGreaterThan(0);
     stopPreview();
     vi.restoreAllMocks();
+  });
+});
+
+describe('Discover swipe deck (F88)', () => {
+  const deckAnswer: DiscoverData = {
+    ...answer,
+    songs: [
+      answer.songs[0]!,
+      {
+        song: { ...answer.songs[1]!.song, preview: 'https://cdn.test/ransom.mp3' },
+        because: ['Drowning'],
+      },
+    ],
+    releases: [],
+    chart: [
+      {
+        id: 'dz:track:3',
+        title: 'Chart Song',
+        artist: 'Somebody',
+        preview: 'https://cdn.test/c.mp3',
+      },
+      { id: 'dz:track:5', title: 'No Sample', artist: 'Quiet' },
+    ],
+  };
+
+  afterEach(() => {
+    stopPreview();
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('plays one card at a time: right adds, left skips for a month, Not for me hides', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    setLanguage('en');
+    const hub = useFakeHub();
+    const hideSong = vi.fn().mockResolvedValue(undefined);
+    Object.assign(hub.client, { discover: vi.fn().mockResolvedValue(deckAnswer), hideSong });
+    renderWithI18n(<Discover />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Swipe through' }));
+
+    const deck = await screen.findByRole('region', { name: /one at a time/ });
+    expect(within(deck).getByRole('article', { name: 'RAPSTAR' })).toBeInTheDocument();
+    expect(
+      within(deck).getByText('Because you play Calling My Phone and Drowning'),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(sampleStore.get().song?.title).toBe('RAPSTAR'));
+    // Simple mode: no counter.
+    expect(within(deck).queryByText('1 of 3')).toBeNull();
+
+    await user.keyboard('{ArrowRight}');
+    expect(hub.created).toEqual([expect.objectContaining({ title: 'RAPSTAR', artist: 'Polo G' })]);
+    expect(await within(deck).findByRole('article', { name: 'Ransom' })).toBeInTheDocument();
+    await waitFor(() => expect(sampleStore.get().song?.title).toBe('Ransom'));
+
+    await user.click(within(deck).getByRole('button', { name: 'Skip Ransom' }));
+    expect(await within(deck).findByRole('article', { name: 'Chart Song' })).toBeInTheDocument();
+    expect(within(deck).getByText('Popular right now')).toBeInTheDocument();
+
+    await user.click(within(deck).getByRole('button', { name: 'Hide Chart Song from Discover' }));
+    expect(hideSong).toHaveBeenCalledWith({ id: 'dz:track:3', name: 'Chart Song · Somebody' });
+    // "No Sample" has no preview, so the deck is done.
+    expect(await screen.findByText("That's every sample for now.")).toBeInTheDocument();
+    expect(sampleStore.get().song).toBeNull();
+
+    // Opened again: the added and the skipped songs are not dealt again.
+    await user.click(screen.getByRole('button', { name: 'Back to the list' }));
+    expect(screen.getByText('Ransom')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Swipe through' }));
+    expect(await screen.findByText("That's every sample for now.")).toBeInTheDocument();
+  });
+
+  it('follows a drag: past the line adds, short of it springs back', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    setLanguage('en');
+    const hub = useFakeHub();
+    Object.assign(hub.client, { discover: vi.fn().mockResolvedValue(deckAnswer) });
+    renderWithI18n(<Discover />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Swipe through' }));
+    const card = await screen.findByRole('article', { name: 'RAPSTAR' });
+    fireEvent.pointerDown(card, { clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(card, { clientX: 140, pointerId: 1 });
+    fireEvent.pointerUp(card, { clientX: 140, pointerId: 1 });
+    expect(hub.created).toEqual([]);
+    expect(screen.getByRole('article', { name: 'RAPSTAR' })).toBeInTheDocument();
+    fireEvent.pointerDown(card, { clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(card, { clientX: 260, pointerId: 1 });
+    fireEvent.pointerUp(card, { clientX: 260, pointerId: 1 });
+    expect(hub.created).toEqual([expect.objectContaining({ title: 'RAPSTAR' })]);
+    expect(await screen.findByRole('article', { name: 'Ransom' })).toBeInTheDocument();
+  });
+
+  it('shows where you are and the keys in advanced mode, in Gujarati too', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    updateSettings({ mode: 'advanced' });
+    setLanguage('gu');
+    const hub = useFakeHub();
+    Object.assign(hub.client, { discover: vi.fn().mockResolvedValue(deckAnswer) });
+    renderWithI18n(<Discover />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'એક પછી એક સાંભળો' }));
+    expect(await screen.findByText('3 માંથી 1')).toBeInTheDocument();
+    expect(screen.getByText('← છોડો · → ઉમેરો · Space થોભાવો')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'RAPSTAR ઉમેરો' })).toBeInTheDocument();
+    updateSettings({ mode: 'simple' });
+    setLanguage('en');
   });
 });

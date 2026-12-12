@@ -1,7 +1,7 @@
 import { DISCOVER_VIBE_IDS } from '@renaissance/core';
 import type { CatalogueSong, DiscoverPick, DiscoverRelease, Track } from '@renaissance/core';
 import type { TFunction } from 'i18next';
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '../components/Button';
@@ -24,7 +24,16 @@ import { findLibraryTrack, hubStore, requestForRow, requestTrack, requestsStore 
 import { libraryStore } from '../lib/library';
 import { unlockAudio } from '../lib/player';
 import { playSample } from '../lib/preview';
+import { withStrings } from '../lib/i18n';
 import { useStoreValue } from '../lib/useStore';
+import type { DeckCard } from '../components/DiscoverDeck';
+
+/** The swipe deck loads when it is first opened, not with the tab. */
+const DiscoverDeck = lazy(() =>
+  withStrings(() => import('../components/DiscoverDeck'), ['discover'])().then((m) => ({
+    default: m.DiscoverDeck,
+  })),
+);
 
 /**
  * Discover (F88): songs not in the library, one list, never grouped by artist. Songs like the ones
@@ -43,6 +52,7 @@ export function Discover() {
   const libraryLoaded =
     library.ready && library.sync.status !== 'loading' && library.sync.status !== 'syncing';
   const mood = useStoreValue(moodStore);
+  const [deckOpen, setDeckOpen] = useState(false);
   const moodPicksState = useStoreValue(moodDiscoverStore);
   useEffect(() => {
     if (hub.client && discoverStore.get().status === 'idle') void loadDiscover();
@@ -95,6 +105,18 @@ export function Discover() {
       request.status !== 'cancelled'
     );
   }).length;
+  const because = (pick: DiscoverPick) =>
+    pick.because.length
+      ? t('discover.like', { names: listOf(pick.because.slice(0, 2), i18n.language) })
+      : undefined;
+  // The deck: every song on the page with a sample, in page order (core keeps the ones with one).
+  const cards: DeckCard[] = [
+    ...moodPicks.map((p) => ({ song: p.song, note: because(p), pick: p })),
+    ...picks.map((p) => ({ song: p.song, note: because(p), pick: p })),
+    ...releases.map((r) => ({ song: r.song, note: releaseNote(r, t, i18n.language) })),
+    ...chart.map((song) => ({ song, note: t('discover.chart') })),
+  ];
+  const canSwipe = cards.some((c) => c.song.preview);
   function playDiscover(): void {
     unlockAudio();
     if (ready.length) playNow(ready);
@@ -148,6 +170,11 @@ export function Discover() {
             <Icon name="play" className="size-4" />
             <span>{ready.length ? t('discover.playAll') : t('discover.playSamples')}</span>
           </Button>
+          {canSwipe && !deckOpen ? (
+            <Button tone="secondary" onClick={() => setDeckOpen(true)}>
+              {t('discover.deck.open')}
+            </Button>
+          ) : null}
           <span className="text-caption text-muted-foreground">
             {[
               ready.length ? t('discover.ready', { count: ready.length }) : '',
@@ -168,7 +195,20 @@ export function Discover() {
         </div>
       ) : null}
       {status === 'failed' && !data ? <EmptyState title={t('discover.failed')} /> : null}
-      {moodPicks.length ? (
+      {deckOpen ? (
+        <Suspense
+          fallback={
+            <div
+              role="progressbar"
+              aria-label={t('discover.loading')}
+              className="h-1 w-full rounded-pill bg-muted"
+            />
+          }
+        >
+          <DiscoverDeck key={vibe ?? ''} cards={cards} onClose={() => setDeckOpen(false)} />
+        </Suspense>
+      ) : null}
+      {!deckOpen && moodPicks.length ? (
         <Section title={t('discover.forMood')}>
           <p className="text-caption text-muted-foreground">{t('discover.forMoodIntro')}</p>
           <List>
@@ -178,7 +218,7 @@ export function Discover() {
           </List>
         </Section>
       ) : null}
-      {data ? (
+      {data && !deckOpen ? (
         <>
           {picks.length ? (
             <Section
@@ -262,7 +302,7 @@ function List({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** A song like yours: the row says which of your songs it is like, and Not for me hides it. */
+/** A song like yours: the row says which of your songs it is like ("Because you play X and Y"), and Not for me hides it. */
 function PickRow({
   pick,
   position,
