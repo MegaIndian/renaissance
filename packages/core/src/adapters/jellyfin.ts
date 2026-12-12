@@ -28,6 +28,7 @@ import {
 import type {
   Credentials,
   Favorites,
+  Ratings,
   ItemQuery,
   Library,
   MoveResult,
@@ -46,6 +47,7 @@ import type {
   StreamQuality,
 } from '../server-adapter';
 import { CancelledError, UnreachableError } from '../server-adapter';
+import { starsFromTen, tenFromStars } from '../ratings';
 import { trimTrailingSlashes } from '../url';
 import {
   JfAuthResult,
@@ -144,6 +146,8 @@ const sortBy: Record<SortKey, string> = {
   lastPlayed: 'DatePlayed,SortName',
   random: 'Random',
   lastSaved: 'DateLastSaved',
+  // 10.10 cannot sort by the user's own rating; lists sort the cache (sortItems) instead.
+  rating: 'SortName',
 };
 
 function optional<T>(value: T | null | undefined): T | undefined {
@@ -167,6 +171,12 @@ function userData(item: JfItem) {
     playCount: item.UserData?.PlayCount ?? 0,
     lastPlayed: isoDate(item.UserData?.LastPlayedDate),
   };
+}
+
+/** The half-star rating on a song's user data; Jellyfin leaves `Rating` out when there is none. */
+function trackRating(item: JfItem): { rating?: number } {
+  const rating = starsFromTen(item.UserData?.Rating);
+  return rating === undefined ? {} : { rating };
 }
 
 function primaryImageId(item: JfItem): string | undefined {
@@ -210,6 +220,7 @@ export function toTrack(item: JfItem): Track {
     dateAdded: isoDate(item.DateCreated),
     lastSaved: isoDate(item.DateLastSaved),
     ...userData(item),
+    ...trackRating(item),
   });
 }
 
@@ -229,6 +240,12 @@ export function userDataChanges(data: unknown): UserDataChange[] {
         isFavorite: entry.data.IsFavorite ?? undefined,
         playCount: entry.data.PlayCount ?? undefined,
         lastPlayed: isoDate(entry.data.LastPlayedDate),
+        // The push carries the whole record, and Jellyfin leaves a null out of its JSON: an entry
+        // with its key but no `Rating` is an unrated item (a cleared rating), not an unknown one.
+        rating:
+          entry.data.Key || typeof entry.data.Rating === 'number'
+            ? (starsFromTen(entry.data.Rating) ?? null)
+            : undefined,
       },
     ];
   });
@@ -779,6 +796,31 @@ export class JellyfinAdapter implements ServerAdapter {
         z.unknown(),
         { token: session.token, params: { userId: session.userId } },
       );
+    },
+  };
+
+  /**
+   * Half stars on the user data's 0 to 10 `Rating` (F18, ADR 0031). `/UserItems/{id}/Rating` only
+   * takes a like or a dislike (it writes 10 or 1), so a number goes through the whole-record
+   * `/UserItems/{id}/UserData` (10.9 and later), which changes only the fields it is sent. That
+   * route ignores a null, so clearing uses `DELETE /UserItems/{id}/Rating`, which nulls the rating.
+   */
+  readonly ratings: Ratings = {
+    set: async (session, itemId, stars) => {
+      const path = `/UserItems/${encodeURIComponent(itemId)}`;
+      const params = { userId: session.userId };
+      if (stars === null) {
+        await this.request('DELETE', `${path}/Rating`, z.unknown(), {
+          token: session.token,
+          params,
+        });
+        return;
+      }
+      await this.request('POST', `${path}/UserData`, z.unknown(), {
+        token: session.token,
+        params,
+        body: { Rating: tenFromStars(stars) },
+      });
     },
   };
 

@@ -120,3 +120,30 @@ describe('album order and durations', () => {
     expect(formatDuration(-3)).toBe('0:00');
   });
 });
+
+describe('rating (F18)', () => {
+  const rated = [
+    track('r1', { title: 'Bravo', rating: 3 }),
+    track('r2', { title: 'Alpha' }),
+    track('r3', { title: 'Charlie', rating: 4.5 }),
+    track('r4', { title: 'Delta', rating: 3 }),
+  ];
+
+  it('sorts by stars with unrated songs last either way, ties by name', () => {
+    expect(sortItems(rated, 'rating', 'desc').map((x) => x.id)).toEqual(['r3', 'r1', 'r4', 'r2']);
+    expect(sortItems(rated, 'rating', 'asc').map((x) => x.id)).toEqual(['r1', 'r4', 'r3', 'r2']);
+    expect(defaultOrder('rating')).toBe('desc');
+    // Albums carry no rating: the sort falls back to their names.
+    expect(
+      sortItems([album('z', { title: 'Z' }), album('y', { title: 'Y' })], 'rating').map(
+        (x) => x.id,
+      ),
+    ).toEqual(['y', 'z']);
+  });
+
+  it('filters by a least rating, never matching an unrated song', () => {
+    expect(filterTracks(rated, { minRating: 3 }).map((x) => x.id)).toEqual(['r1', 'r3', 'r4']);
+    expect(filterTracks(rated, { minRating: 4 }).map((x) => x.id)).toEqual(['r3']);
+    expect(filterTracks(rated, {}).length).toBe(4);
+  });
+});

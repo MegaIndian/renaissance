@@ -392,6 +392,49 @@ describe('JellyfinAdapter calls', () => {
     expect(calls[0]?.url.searchParams.get('userId')).toBe('u1');
   });
 
+  it('rates on /UserItems/{id}/UserData in tenths and clears with DELETE /UserItems/{id}/Rating (F18)', async () => {
+    const bodies: unknown[] = [];
+    const { adapter, calls } = make({
+      'POST /UserItems/t1/UserData': (_u, body) => {
+        bodies.push(body);
+        return { Rating: 7, IsFavorite: false, Key: 'k', ItemId: 't1' };
+      },
+      'DELETE /UserItems/t1/Rating': () => ({ IsFavorite: false, Key: 'k', ItemId: 't1' }),
+    });
+    await adapter.ratings.set(session, 't1', 3.5);
+    await adapter.ratings.set(session, 't1', 0.5);
+    await adapter.ratings.set(session, 't1', 5);
+    await adapter.ratings.set(session, 't1', null);
+    // One point of Jellyfin's 0 to 10 per half star; only `Rating` is sent, so nothing else moves.
+    expect(bodies).toEqual([{ Rating: 7 }, { Rating: 1 }, { Rating: 10 }]);
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual([
+      'POST /UserItems/t1/UserData',
+      'POST /UserItems/t1/UserData',
+      'POST /UserItems/t1/UserData',
+      'DELETE /UserItems/t1/Rating',
+    ]);
+    expect(calls.every((c) => c.url.searchParams.get('userId') === 'u1')).toBe(true);
+  });
+
+  it('reads the user data rating as half stars, and a push names a rating or its clearing (F18)', () => {
+    const base = { Id: 't1', Name: 'Song', RunTimeTicks: 0 };
+    expect(toTrack({ ...base, UserData: { Rating: 7 } } as never).rating).toBe(3.5);
+    // Another client's number between the steps shows as the nearest half star.
+    expect(toTrack({ ...base, UserData: { Rating: 7.3 } } as never).rating).toBe(3.5);
+    // A thumbs up (Likes writes 10) is five stars; below half a star is unrated.
+    expect(toTrack({ ...base, UserData: { Rating: 10 } } as never).rating).toBe(5);
+    expect(toTrack({ ...base, UserData: { Rating: 0.4 } } as never).rating).toBeUndefined();
+    expect('rating' in toTrack({ ...base, UserData: { IsFavorite: true } } as never)).toBe(false);
+    const changes = userDataChanges({
+      UserDataList: [
+        { ItemId: 't1', Key: 'k1', IsFavorite: false, Rating: 8 },
+        { ItemId: 't2', Key: 'k2', IsFavorite: false },
+        { ItemId: 't3', IsFavorite: true },
+      ],
+    });
+    expect(changes.map((c) => c.rating)).toEqual([4, null, undefined]);
+  });
+
   it('creates, renames, reorders, edits and deletes playlists', async () => {
     const { adapter, calls } = make({
       'POST /Playlists': (_u, body) => {
@@ -584,8 +627,9 @@ describe('JellyfinAdapter calls', () => {
           isFavorite: true,
           playCount: 3,
           lastPlayed: '2026-11-19T20:00:00.000Z',
+          rating: null,
         },
-        { itemId: 'al7', isFavorite: false, playCount: 1, lastPlayed: undefined },
+        { itemId: 'al7', isFavorite: false, playCount: 1, lastPlayed: undefined, rating: null },
       ],
     ]);
     expect(socket.sent).toHaveLength(2);
@@ -800,7 +844,13 @@ describe('JellyfinAdapter calls', () => {
         ],
       }),
     ).toEqual([
-      { itemId: 't5000', isFavorite: true, playCount: 3, lastPlayed: '2026-11-19T20:00:00.000Z' },
+      {
+        itemId: 't5000',
+        isFavorite: true,
+        playCount: 3,
+        lastPlayed: '2026-11-19T20:00:00.000Z',
+        rating: null,
+      },
       { itemId: 'al8', isFavorite: false, playCount: undefined, lastPlayed: undefined },
     ]);
     expect(userDataChanges({ UserDataList: 'nope' })).toEqual([]);

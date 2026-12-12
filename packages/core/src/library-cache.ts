@@ -51,6 +51,12 @@ export const LibraryMeta = z.object({
   watermark: SyncWatermark.optional(),
   /** Ids of artists that are album artists, from the server's own list. */
   albumArtistIds: z.array(z.string()).default([]),
+  /**
+   * The songs were read with their star ratings (F18, ADR 0031). A cache filled before ratings
+   * existed has none, and a delta only brings what changed, so a store without this mark is read
+   * again in full once.
+   */
+  ratings: z.boolean().optional(),
 });
 export type LibraryMeta = z.infer<typeof LibraryMeta>;
 
@@ -77,6 +83,11 @@ export interface LibrarySnapshot {
   genres: string[];
   years: number[];
   syncedAt: string | null;
+  /**
+   * Every cached song carries its rating (a sync since ratings came in has finished). Until then an
+   * unrated song may be a rated one the cache has not read, so rating rules and filters hide.
+   */
+  ratingsSynced: boolean;
 }
 
 export const emptySnapshot: LibrarySnapshot = {
@@ -88,6 +99,7 @@ export const emptySnapshot: LibrarySnapshot = {
   genres: [],
   years: [],
   syncedAt: null,
+  ratingsSynced: false,
 };
 
 /**
@@ -124,6 +136,7 @@ export function buildSnapshot(
     genres: [...genres].sort((a, b) => collator.compare(a, b)),
     years: [...years].sort((a, b) => b - a),
     syncedAt: meta?.syncedAt ?? null,
+    ratingsSynced: meta?.ratings === true,
   };
 }
 
@@ -284,7 +297,8 @@ export async function syncLibrary(
   const now = options.now ?? (() => new Date());
   const { signal } = options;
   const stored = options.full ? null : await store.readMeta();
-  const meta = stored?.watermark ? stored : null;
+  // A store filled before ratings (no `ratings` mark) is read in full once, to bring them in.
+  const meta = stored?.watermark && stored.ratings ? stored : null;
   const progress = (kind: CacheKind) => (total: number, done: number) =>
     options.onProgress?.({ kind, done, total });
   const pages = <T>(
@@ -318,6 +332,7 @@ export async function syncLibrary(
       syncedAt: now().toISOString(),
       ...(value ? { watermark: value } : {}),
       albumArtistIds,
+      ratings: true,
     };
   };
 

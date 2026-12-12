@@ -107,6 +107,11 @@ export const Track = z.object({
   dateAdded: z.iso.datetime({ offset: true }).optional(),
   /** When the server last saved this item (Jellyfin `DateLastSaved`); the delta refresh's watermark. */
   lastSaved: z.iso.datetime({ offset: true }).optional(),
+  /**
+   * This user's rating in half stars, 0.5 to 5 (F18, ADR 0031); absent when unrated. Kept on the
+   * server (Jellyfin: the user data's 0 to 10 `Rating`) and synced into the cache like a favourite.
+   */
+  rating: z.number().min(0.5).max(5).multipleOf(0.5).optional(),
   ...userFields,
 });
 export type Track = z.infer<typeof Track>;
