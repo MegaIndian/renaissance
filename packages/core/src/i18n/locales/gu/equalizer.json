@@ -1,0 +1,53 @@
+{
+  "equalizer": {
+    "title": "ઇક્વલાઇઝર",
+    "statusOn": "ચાલુ · {{preset}}",
+    "statusOff": "બંધ",
+    "enabled": "ઇક્વલાઇઝર ચાલુ",
+    "playingOn": "વાગે છે: {{name}}",
+    "remembered": "દરેક આઉટપુટ પોતાની સેટિંગ્સ રાખે છે, અને હેડફોન કે સ્પીકર બદલો ત્યારે તે બદલાય છે.",
+    "output": {
+      "speaker": "ફોનનું સ્પીકર",
+      "receiver": "ફોનનો ઇયરપીસ",
+      "wired": "વાયરવાળા હેડફોન",
+      "bluetooth": "બ્લૂટૂથ ડિવાઇસ",
+      "airplay": "AirPlay",
+      "car": "કાર",
+      "usb": "USB ઑડિયો",
+      "hdmi": "HDMI",
+      "other": "બીજું આઉટપુટ"
+    },
+    "presets": "પ્રીસેટ",
+    "preset": {
+      "flat": "સપાટ",
+      "bassBoost": "બાસ બૂસ્ટ",
+      "trebleBoost": "ટ્રેબલ બૂસ્ટ",
+      "vocal": "અવાજ",
+      "loudness": "લાઉડનેસ",
+      "classical": "શાસ્ત્રીય",
+      "bollywood": "બોલિવૂડ",
+      "rock": "રૉક",
+      "electronic": "ઇલેક્ટ્રોનિક",
+      "acoustic": "અકૉસ્ટિક"
+    },
+    "custom": "તમારું પોતાનું",
+    "chosen": "{{output}}: {{preset}}",
+    "bands": "બૅન્ડ",
+    "bandValue": "{{value}} dB",
+    "lower": "{{band}} ઘટાડો",
+    "raise": "{{band}} વધારો",
+    "preamp": "પ્રીએમ્પ",
+    "preampHelp": "બૅન્ડ પહેલાં આખો અવાજ ઉપર કે નીચે કરે છે.",
+    "guard": "ક્લિપિંગ અટકાવો",
+    "guardHelp": "વધારેલા બૅન્ડ ગીતને પૂરા અવાજથી આગળ ન લઈ જાય તે માટે પ્રીએમ્પ ઘટાડે છે.",
+    "guardNow": "ક્લિપિંગ અટકાવવા {{value}} dB ઘટાડ્યું.",
+    "save": "પ્રીસેટ તરીકે સાચવો",
+    "saveName": "પ્રીસેટનું નામ",
+    "saveConfirm": "સાચવો",
+    "cancel": "રદ કરો",
+    "saved": "“{{name}}” સાચવ્યું",
+    "delete": "પ્રીસેટ કાઢી નાખો",
+    "deleted": "“{{name}}” કાઢી નાખ્યું",
+    "unavailable": "આ ડિવાઇસ પર ઇક્વલાઇઝર હજી ઉપલબ્ધ નથી."
+  }
+}

@@ -9,6 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Dialogs } from '@/components/Dialogs';
 import { TrackMenu } from '@/components/TrackMenu';
 import { startApp } from '@/lib/app';
+import { startEqualizer } from '@/lib/equalizer';
 import { i18n, restoreLanguage } from '@/lib/i18n';
 import { hydrate } from '@/lib/kv';
 import { retryUnlessNotFound } from '@/lib/queries';
@@ -31,6 +32,7 @@ export default function RootLayout() {
     void Promise.all([hydrate(), restoreLanguage()]).then(() => {
       loadSettings();
       loadRecent();
+      startEqualizer();
       startApp(queryClient);
       if (active) setReady(true);
     });
@@ -77,6 +79,7 @@ function Shell() {
         <Stack.Screen name="genre/[name]" options={{ title: '' }} />
         <Stack.Screen name="favorites" options={{ title: t('favorites.title') }} />
         <Stack.Screen name="settings" options={{ title: t('settings.title') }} />
+        <Stack.Screen name="equalizer" options={{ title: t('equalizer.title') }} />
         <Stack.Screen
           name="sign-in"
           options={{ title: t('signIn.title'), presentation: 'modal' }}
