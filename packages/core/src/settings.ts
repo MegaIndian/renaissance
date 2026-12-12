@@ -30,6 +30,11 @@ export const Settings = z.object({
   /** Override the detected network class; `auto` trusts the platform. */
   network: z.enum(['auto', 'wifi', 'cellular']).default('auto'),
   albumAwareShuffle: z.boolean().default(false),
+  /**
+   * Look up lyrics on LrcLib, through the hub, when the server has none (F41). Off sends nothing
+   * about the songs played to LrcLib.
+   */
+  onlineLyrics: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof Settings>;
 

@@ -250,6 +250,14 @@ export interface ServerAdapter {
   downloadUrl(session: Session, track: Track): string;
   imageUrl(session: Session, imageId: string, width?: number): string;
   lyrics(session: Session, trackId: string): Promise<Lyrics | null>;
+  /**
+   * Store a lyrics file for the song on the server, for every client (F41): Jellyfin 10.9's
+   * `POST /Audio/{id}/Lyrics?fileName=`, which needs an administrator or lyric management. The
+   * file name's extension (`.lrc`, `.txt`) picks the server's parser.
+   */
+  saveLyrics(session: Session, trackId: string, text: string, fileName: string): Promise<void>;
+  /** Remove the song's lyrics file from the server (the undo of `saveLyrics`). */
+  deleteLyrics(session: Session, trackId: string): Promise<void>;
   reportPlayback(session: Session, report: PlaybackReport): Promise<void>;
   /** Subscribe to server pushes; returns the unsubscribe. Adapters without a channel return a no-op. */
   subscribe(session: Session, events: ServerEvents): () => void;

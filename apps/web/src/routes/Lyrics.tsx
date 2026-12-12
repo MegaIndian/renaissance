@@ -12,6 +12,7 @@ import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { PlainLyrics, SyncedLyrics } from '../components/LyricsView';
+import { OnlineLyrics } from '../components/OnlineLyrics';
 import { focusRing } from '../components/focus';
 
 /**
@@ -36,7 +37,8 @@ function useLyrics(trackId: string | undefined) {
 /**
  * Lyrics for the song in the player (F39, F40), opened from the now-playing screen. Synced lyrics
  * follow the song and seek on a tap; lyrics without timings are plain text; a song without lyrics
- * says so in one sentence (advanced mode adds where Jellyfin looks for them). The player bar stays
+ * on the server gets them from LrcLib (F41), or says so in one sentence (advanced mode adds where
+ * Jellyfin looks for them). The player bar stays
  * on this screen at every width, so play, pause and the scrubber are at hand.
  */
 export function LyricsPage() {
@@ -66,12 +68,8 @@ export function LyricsPage() {
       />
     );
   } else if (!query.data) {
-    body = (
-      <EmptyState
-        title={t('lyrics.none')}
-        {...(mode === 'advanced' ? { description: t('lyrics.source') } : {})}
-      />
-    );
+    // None on the server: LrcLib through the hub, when the listener allows it (F41).
+    body = <OnlineLyrics track={track} labelledBy={heading} advanced={mode === 'advanced'} />;
   } else if (query.data.synced) {
     body = <SyncedLyrics key={track.id} lyrics={query.data} labelledBy={heading} />;
   } else {

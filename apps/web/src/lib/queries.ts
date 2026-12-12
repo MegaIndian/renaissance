@@ -38,6 +38,7 @@ export const queryKeys = {
   playlistTracks: (playlistId: string) => ['playlistTracks', userKey(), playlistId] as const,
   recentlyPlayed: () => ['recentlyPlayed', userKey()] as const,
   lyrics: (trackId: string) => ['lyrics', userKey(), trackId] as const,
+  onlineLyrics: (trackId: string) => ['onlineLyrics', userKey(), trackId] as const,
 };
 
 function library() {

@@ -178,6 +178,28 @@ export function jellyfinLibrary(options: {
       }
       return out;
     },
+    /**
+     * One song as the caller may see it, by their own token, for the LrcLib lookup (F41): its
+     * title, the artists' credit, the album and the length in seconds. Undefined when the caller
+     * cannot see it or it is not a song.
+     */
+    async song(
+      token: string,
+      itemId: string,
+    ): Promise<{ title: string; artist: string; album?: string; duration?: number } | undefined> {
+      if (!options.url) return undefined;
+      const [item] = await items(token, { Ids: itemId, IncludeItemTypes: 'Audio', Limit: '1' });
+      // Jellyfin answers ids as 32 hex digits; the caller may have sent the dashed form.
+      const bare = (id: string) => id.replaceAll('-', '').toLowerCase();
+      if (!item || bare(item.Id) !== bare(itemId)) return undefined;
+      const artist = item.Artists?.length ? item.Artists.join(', ') : (item.AlbumArtist ?? '');
+      return {
+        title: item.Name,
+        artist,
+        ...(item.Album ? { album: item.Album } : {}),
+        ...(item.RunTimeTicks ? { duration: item.RunTimeTicks / 10_000_000 } : {}),
+      };
+    },
     /** Is this song or album already on the server? Uses the hub's key: the whole library counts. */
     async find(input: {
       kind: 'track' | 'album';

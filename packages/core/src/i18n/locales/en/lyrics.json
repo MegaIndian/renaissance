@@ -7,6 +7,23 @@
     "unsynced": "These lyrics have no timings, so they do not follow the song.",
     "current": "Back to the current line",
     "playFrom": "Play from {{time}}",
-    "instrumental": "Instrumental"
+    "instrumental": "Instrumental",
+    "fromLrclib": "From LrcLib",
+    "looking": "Looking for lyrics on LrcLib…",
+    "onlineFailed": "LrcLib could not be reached",
+    "onlineOff": "Looking up lyrics online is off in Settings.",
+    "wrong": "Wrong lyrics?",
+    "tryAnother": "Try another match",
+    "hide": "Hide these lyrics",
+    "showingMatch": "Showing match {{n}} of {{total}}",
+    "hidden": "Lyrics hidden for this song",
+    "showAgain": "Show them again",
+    "save": "Save to server",
+    "saveHelp": "Every app on the server shows them from then on.",
+    "saved": "Saved to the server for everyone",
+    "saveFailed": "The server did not save the lyrics",
+    "saveForbidden": "The server lets only admins save lyrics",
+    "removed": "Removed from the server",
+    "removeFailed": "The lyrics could not be removed from the server"
   }
 }

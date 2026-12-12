@@ -31,3 +31,11 @@ What the script does after `docker compose up -d`, through the Jellyfin 10.10 AP
 Running it again is safe: the saved password is reused, the wizard and library steps are skipped, and
 only a scan and the two lyrics refreshes are triggered. If the server was set up by hand before this
 script existed, it says so and leaves it alone. The audio files and the Jellyfin `config/` folder are ignored by Git.
+
+## Lyrics from LrcLib (F41)
+
+LrcLib knows the demo songs only as instrumentals, so the online lookup finds nothing for them.
+`node docker/demo/lrclib-standin.mjs` answers every lookup with the Carefree lyrics (port 8790);
+start the hub with `RENAISSANCE_LRCLIB_URL=http://127.0.0.1:8790` and a song without a lyrics file
+(Monkeys Spinning Monkeys) shows them "From LrcLib", with a second, plain match behind "Wrong
+lyrics?".

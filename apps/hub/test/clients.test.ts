@@ -502,6 +502,38 @@ describe('jellyfinLibrary', () => {
     expect(toHit(artist)).toEqual({ id: 'ar1', kind: 'artist', title: 'Lil Wayne' });
   });
 
+  it('reads one song by the caller token for the lyrics lookup (F41)', async () => {
+    const { fetch, calls } = fakeFetch({
+      '/Items?': (url) => ({
+        Items:
+          url.searchParams.get('Ids')?.toLowerCase() === 'jf1'
+            ? [
+                {
+                  ...fireman,
+                  Artists: ['Lil Wayne', 'Guest'],
+                  Album: 'Tha Carter II',
+                  RunTimeTicks: 1_830_000_000,
+                },
+              ]
+            : [],
+        TotalRecordCount: 1,
+      }),
+    });
+    const lib = jellyfinLibrary({ url: 'http://jf.test', apiKey: 'hubkey', fetch });
+    expect(await lib.song('caller', 'jf1')).toEqual({
+      title: 'Fireman',
+      artist: 'Lil Wayne, Guest',
+      album: 'Tha Carter II',
+      duration: 183,
+    });
+    expect(calls[0]!.headers['authorization']).toContain('Token="caller"');
+    expect(await lib.song('caller', 'jf9')).toBeUndefined();
+    expect(await lib.song('caller', 'JF1')).toMatchObject({ title: 'Fireman' });
+    expect(
+      await jellyfinLibrary({ url: undefined, apiKey: undefined }).song('c', 'x'),
+    ).toBeUndefined();
+  });
+
   it('finds with the hub key, searches with the caller token, refreshes', async () => {
     const { fetch, calls } = fakeFetch({
       '/Items?': (url) => ({
