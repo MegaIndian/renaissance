@@ -57,6 +57,18 @@
     "errorLogFailed": "The request service could not be reached; showing this browser's own.",
     "errorLogFromHub": "service",
     "errorLogFromWeb": "player",
-    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own."
+    "errorLogOwn": "Only an admin profile sees the whole house's log; showing this browser's own.",
+    "dj": "Talking DJ",
+    "djOn": "Short spoken intros between songs",
+    "djHelp": "A sentence or two before a song, from what the library knows about it: title, artist, album, year, mood. The song before it is turned down while the DJ talks; Next stops it.",
+    "djEvery": "How often",
+    "djEverySong": "Every song",
+    "djEveryFew": "Every few songs",
+    "djEveryStart": "Start of a mix",
+    "djVoice": "Voice",
+    "djVoiceAuto": "Automatic",
+    "djNoVoices": "This browser has no voices for speech, so the DJ stays quiet here.",
+    "djTry": "Hear a sample",
+    "djSample": "This is your DJ. Up next, something from your library."
   }
 }

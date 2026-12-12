@@ -30,6 +30,17 @@ export const Settings = z.object({
   /** Override the detected network class; `auto` trusts the platform. */
   network: z.enum(['auto', 'wifi', 'cellular']).default('auto'),
   albumAwareShuffle: z.boolean().default(false),
+  /**
+   * The talking DJ (F85): off by default; how often it speaks (`every` song, every `few` songs, only
+   * at the `start` of a mix) and the voice's id (`SpeechSynthesisVoice.voiceURI`), none for automatic.
+   */
+  dj: z
+    .object({
+      enabled: z.boolean().default(false),
+      every: z.enum(['every', 'few', 'start']).default('few'),
+      voice: z.string().max(300).optional(),
+    })
+    .default({ enabled: false, every: 'few' }),
 });
 export type Settings = z.infer<typeof Settings>;
 
