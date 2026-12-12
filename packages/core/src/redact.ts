@@ -9,11 +9,8 @@
 
 export const REDACTED = '[redacted]';
 
-/** A field or parameter name whose value is secret: the name ends with one of these. */
+/** A field, header or parameter name whose value is secret: the name ends with one of these. */
 const SECRET_NAME = /(?:token|api[-_]?key|password|passwd|secret|cookie|authori[sz]ation)$/i;
-
-/** An object key whose value is dropped whatever it holds. */
-const SECRET_FIELD = /token|api[-_]?key|password|passwd|secret|cookie|authori[sz]ation/i;
 
 /**
  * A name, an optional closing quote (JSON, escaped JSON), then `=`, `:` or a URL-encoded `=`. The
@@ -21,13 +18,14 @@ const SECRET_FIELD = /token|api[-_]?key|password|passwd|secret|cookie|authori[sz
  */
 const PAIR = /(?<![\w-])([\w-]+)(\\?["'])?(\s*[:=]\s*|%3[dD])/g;
 
-const JWT = /(?<![\w-])eyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]+/g;
+/** A JWT, or what is left of one cut short (header and part of the payload). */
+const JWT = /(?<![\w-])eyJ[\w-]{8,}\.[\w-]*(?:\.[\w-]*)?/g;
 
 /** `scheme://user:password@host`: the part before `@`. */
 const USERINFO = /((?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/)[^\s/@?#]+@/gi;
 
-/** `Bearer abc`, `Basic abc` anywhere in the text. */
-const SCHEME_TOKEN = /(?<![\w-])(Bearer|Basic)\s+[\w.~+/-]+=*/gi;
+/** `Bearer …`, `Basic …` anywhere in the text: the scheme as a header writes it, then a long value. */
+const SCHEME_TOKEN = /(?<![\w-])(Bearer|Basic) +[\w.~+/-]{16,}=*/g;
 
 /** Characters that end an unquoted value. */
 const VALUE_END = new Set([
@@ -105,7 +103,7 @@ export function redactValue(value: unknown, depth = 0): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(value)) {
     out[key] =
-      SECRET_FIELD.test(key) && v != null && v !== '' ? REDACTED : redactValue(v, depth + 1);
+      SECRET_NAME.test(key) && v != null && v !== '' ? REDACTED : redactValue(v, depth + 1);
   }
   return out;
 }

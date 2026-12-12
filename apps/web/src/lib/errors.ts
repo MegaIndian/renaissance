@@ -3,9 +3,9 @@
  * happened" (a sample or song that will not play, a failed call, a crash) is reported here: it goes
  * to the browser console, and in batches to the hub (`POST /log`), which keeps it with the hub's own
  * problems. Settings, Error log reads them back. Never keeps or sends a token: URLs lose their query,
- * and the message and detail go through core's `redactLogRow` before they are kept or sent.
+ * and the message and detail go through core's redactor before they are kept, sent or printed.
  */
-import { createStore, redactLogRow } from '@renaissance/core';
+import { createStore, redactText, redactValue } from '@renaissance/core';
 import type { ClientErrorEntry, ClientErrorReport } from '@renaissance/core';
 
 type Sender = (report: ClientErrorReport) => Promise<unknown>;
@@ -32,10 +32,12 @@ export function plainUrl(url: string | undefined | null): string | undefined {
 }
 
 function describe(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) return { error: error.name, reason: error.message.slice(0, 300) };
+  // Redacted before the cut, so a cut never leaves part of a token that no longer looks like one.
+  if (error instanceof Error)
+    return { error: error.name, reason: redactText(error.message).slice(0, 300) };
   if (error && typeof error === 'object' && 'code' in error) return { code: String(error.code) };
   if (error === undefined) return {};
-  return { reason: String(error).slice(0, 300) };
+  return { reason: redactText(String(error)).slice(0, 300) };
 }
 
 /** Reports one problem. `kind` is short and stable: sample, playback, request, crash, hub. */
@@ -45,19 +47,20 @@ export function reportError(
   detail: Record<string, unknown> = {},
   error?: unknown,
 ): void {
-  const entry: ClientErrorEntry = redactLogRow({
+  // Redacted before the cut: a replaced value can be longer, and the hub takes 500 characters.
+  const entry: ClientErrorEntry = {
     at: new Date().toISOString(),
     kind: kind.slice(0, 40),
-    message: message.slice(0, 500) || kind,
-    detail: { ...detail, ...describe(error) },
-  });
+    message: redactText(message).slice(0, 500) || kind,
+    detail: { ...(redactValue(detail) as Record<string, unknown>), ...describe(error) },
+  };
   // The same problem tapped ten times in a row is one row a second, not ten.
   const key = `${entry.kind}|${entry.message}|${JSON.stringify(entry.detail)}`;
   const now = Date.now();
   if (key === lastKey && now - lastAt < 1000) return;
   lastKey = key;
   lastAt = now;
-  console.warn(`[renaissance] ${kind}: ${message}`, entry.detail);
+  console.warn(`[renaissance] ${entry.kind}: ${entry.message}`, entry.detail);
   localErrorsStore.set((list) => [entry, ...list].slice(0, 100));
   pending.push(entry);
   if (pending.length > 100) pending = pending.slice(-100);

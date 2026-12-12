@@ -27,7 +27,10 @@ const row: ErrorLogRow = {
 };
 
 describe('Settings, Error log never shows or copies a token', () => {
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   afterEach(() => {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+    else Reflect.deleteProperty(navigator, 'clipboard');
     hubStore.set({ client: null, status: 'off', userId: null });
     localErrorsStore.set([]);
     setErrorSender(null);
@@ -55,7 +58,7 @@ describe('Settings, Error log never shows or copies a token', () => {
 
   it('keeps and sends this browser’s own reports without the token', async () => {
     vi.useFakeTimers();
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const sent: ClientErrorReport[] = [];
     setErrorSender(async (report) => sent.push(report));
     reportError(
@@ -65,10 +68,15 @@ describe('Settings, Error log never shows or copies a token', () => {
       new Error(`fetch failed for /Audio/2?X-Emby-Token=${TOKEN}`),
     );
     expect(JSON.stringify(localErrorsStore.get())).not.toContain(TOKEN);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(TOKEN);
+    // A message near the hub's 500-character limit still fits once its token is replaced.
+    reportError('crash', `${'x'.repeat(480)} password=abc`);
+    expect(localErrorsStore.get()[0]!.message.length).toBeLessThanOrEqual(500);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
     expect(sent).toHaveLength(1);
+    expect(sent[0]!.entries).toHaveLength(2);
     expect(JSON.stringify(sent)).not.toContain(TOKEN);
     expect(sent[0]!.entries[0]!.detail).toMatchObject({ token: '[redacted]' });
   });

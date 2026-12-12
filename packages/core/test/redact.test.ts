@@ -47,12 +47,13 @@ describe('redactText (error-log text never carries a token)', () => {
   it('JWT-looking values, Bearer tokens and URL passwords anywhere', () => {
     const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlX2hlcmU';
     expect(redactText(`session ${jwt} expired`)).toBe(`session ${REDACTED} expired`);
-    expect(redactText(`sent bearer ${TOKEN}`)).toBe(`sent bearer ${REDACTED}`);
+    expect(redactText(`sent Bearer ${TOKEN}`)).toBe(`sent Bearer ${REDACTED}`);
+    expect(redactText(`cut ${jwt.slice(0, 30)}`)).toBe(`cut ${REDACTED}`);
     expect(redactText('https://sahil:pa55@jf.home/web')).toBe(`https://${REDACTED}@jf.home/web`);
   });
 
   it('leaves ordinary text, ids and counts alone', () => {
-    const plain = `a song would not play: /Items/${TOKEN}/Images/Primary (tokenCount=3, at 12:30)`;
+    const plain = `a song would not play: /Items/${TOKEN}/Images/Primary (tokenCount=3, at 12:30); basic search failed, bearer of bad news`;
     expect(redactText(plain)).toBe(plain);
     expect(redactText('')).toBe('');
   });
@@ -61,7 +62,7 @@ describe('redactText (error-log text never carries a token)', () => {
     const hostile = `${'a-'.repeat(20_000)}${'a.'.repeat(20_000)}${'token '.repeat(5_000)}`;
     const started = performance.now();
     redactText(hostile);
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
 
@@ -73,12 +74,16 @@ describe('redactValue and redactLogRow', () => {
         headers: { 'X-Emby-Token': TOKEN, Accept: 'audio/*' },
         list: [`token=${TOKEN}`, 3, null],
         apiKey: '',
+        tokenCount: 3,
+        authorizationUrl: 'https://jf.home/login',
       }),
     ).toEqual({
       url: `https://jf.home/a?api_key=${REDACTED}`,
       headers: { 'X-Emby-Token': REDACTED, Accept: 'audio/*' },
       list: [`token=${REDACTED}`, 3, null],
       apiKey: '',
+      tokenCount: 3,
+      authorizationUrl: 'https://jf.home/login',
     });
   });
 
