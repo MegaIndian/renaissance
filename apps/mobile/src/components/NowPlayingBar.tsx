@@ -7,11 +7,13 @@ import { getPlayer } from '@/lib/player';
 import { useTheme } from '@/lib/theme';
 import { useCurrentTrack, usePlayer } from '@/lib/usePlayer';
 
+import { AirPlayButton } from './AirPlayButton';
 import { Artwork } from './Artwork';
 import { Icon } from './Icon';
 
 /**
- * Bottom player on every tab (F24 bar form), mirroring web's phone bar: art, title, play and next;
+ * Bottom player on every tab (F24 bar form), mirroring web's phone bar: art, title, AirPlay (iOS,
+ * F50), play and next;
  * tapping the title opens the now-playing screen. Nothing queued: the Play button is muted, never a
  * second blue.
  */
@@ -123,6 +125,7 @@ export function NowPlayingBar() {
             </Text>
           </View>
         </Pressable>
+        <AirPlayButton size="sm" testID="bar-airplay" />
         <Pressable
           testID="bar-toggle"
           accessibilityRole="button"

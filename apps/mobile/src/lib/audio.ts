@@ -10,6 +10,7 @@ import type { AudioEvent, AudioPort } from '@renaissance/core';
 import TrackPlayer, { Event, State } from 'react-native-track-player';
 import type { AddTrack } from 'react-native-track-player';
 
+import { AIRPLAY_SESSION } from './airplay';
 import { debug } from './log';
 
 export interface StreamInfo {
@@ -22,9 +23,12 @@ export interface StreamInfo {
 
 let setup: Promise<void> | null = null;
 
-/** Set the native player up once per process; a second call (a reload in development) is fine. */
+/**
+ * Set the native player up once per process; a second call (a reload in development) is fine. The
+ * audio session is music with the long-form route policy, so AirPlay takes the whole song (F50).
+ */
 export function setupPlayer(): Promise<void> {
-  setup ??= TrackPlayer.setupPlayer({ autoHandleInterruptions: true })
+  setup ??= TrackPlayer.setupPlayer({ autoHandleInterruptions: true, ...AIRPLAY_SESSION })
     .catch((error: unknown) => {
       // "The player has already been initialized" after a JS reload: carry on with it.
       if (!(error instanceof Error && /already been initialized/i.test(error.message))) throw error;
