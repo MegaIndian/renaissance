@@ -145,14 +145,17 @@ export async function addToPlaylist(
   }
 }
 
-/** Remove entries; undo adds the songs back (at the end, which is where Jellyfin puts them). */
+/**
+ * Remove entries; undo adds the songs back (at the end, which is where Jellyfin puts them). A bulk
+ * remove (F16) passes its own `message` with the count.
+ */
 export async function removeFromPlaylist(
   playlist: Playlist,
   entryIds: string[],
   title: string,
   t: TFunction,
   queryClient: QueryClient,
-  options: { quiet?: boolean; tracks?: Track[] } = {},
+  options: { quiet?: boolean; tracks?: Track[]; message?: string } = {},
 ): Promise<void> {
   try {
     const { adapter, session } = current();
@@ -163,7 +166,7 @@ export async function removeFromPlaylist(
     if (options.quiet) return;
     const removed = options.tracks;
     toast(
-      t('playlist.removed', { title, name: playlist.name }),
+      options.message ?? t('playlist.removed', { title, name: playlist.name }),
       removed?.length
         ? { undo: () => void addToPlaylist(playlist, removed, t, queryClient, { quiet: true }) }
         : {},
