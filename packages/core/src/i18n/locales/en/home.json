@@ -28,6 +28,6 @@
     "mostPlayedEmpty": "The songs you come back to appear here"
   },
   "status": {
-    "preAlpha": "Pre-alpha, phase 1: web playback is live; mobile screens come in phase 3."
+    "preAlpha": "Pre-alpha: playback works on the web and on phones."
   }
 }
