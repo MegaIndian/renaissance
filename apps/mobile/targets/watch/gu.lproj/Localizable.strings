@@ -1,0 +1,15 @@
+/* ઘડિયાળ રિમોટ (F54). કી en.lproj/Localizable.strings સાથે સરખી રાખો. */
+"watch.lookingForPhone" = "તમારા iPhone પર Renaissance શોધી રહ્યા છીએ";
+"watch.openPhone" = "તમારા iPhone પર Renaissance ખોલો";
+"watch.nothingPlaying" = "કંઈ વાગી રહ્યું નથી";
+"watch.startOnPhone" = "તમારા iPhone પર Renaissance માં ગીત શરૂ કરો, તે અહીં દેખાશે.";
+"watch.noAnswer" = "તમારા iPhone એ જવાબ આપ્યો નહીં. તેના પર Renaissance ખોલો.";
+"watch.progress" = "પ્રગતિ";
+"watch.elapsed %@ %@" = "%2$@ માંથી %1$@";
+"watch.previous" = "પાછળનું";
+"watch.play" = "વગાડો";
+"watch.pause" = "થોભાવો";
+"watch.next" = "આગળનું";
+"watch.like" = "મનગમતાંમાં ઉમેરો";
+"watch.unlike" = "મનગમતાંમાંથી કાઢો";
+"watch.volume" = "અવાજ";

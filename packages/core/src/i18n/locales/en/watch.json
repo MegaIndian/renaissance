@@ -1,0 +1,8 @@
+{
+  "watch": {
+    "title": "Apple Watch",
+    "connected": "Connected. The watch shows what is playing and controls it.",
+    "notOpen": "Paired. Open Renaissance on the watch to control the music from it.",
+    "notInstalled": "Paired. Install Renaissance on the watch from the Watch app on this iPhone."
+  }
+}

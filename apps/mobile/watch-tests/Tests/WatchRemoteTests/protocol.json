@@ -1,0 +1,38 @@
+{
+  "commands": [
+    { "name": "play", "message": { "v": 1, "command": "play" } },
+    { "name": "pause", "message": { "v": 1, "command": "pause" } },
+    { "name": "next", "message": { "v": 1, "command": "next" } },
+    { "name": "previous", "message": { "v": 1, "command": "previous" } },
+    { "name": "volume", "message": { "v": 1, "command": "volume", "value": 0.4 } },
+    { "name": "like", "message": { "v": 1, "command": "like", "trackId": "t1", "value": true } }
+  ],
+  "state": {
+    "v": 1,
+    "trackId": "t1",
+    "title": "Song One",
+    "artist": "Artist A",
+    "position": 30,
+    "duration": 200,
+    "at": 1765500000000,
+    "playing": true,
+    "volume": 0.8,
+    "liked": false,
+    "hasPrevious": true,
+    "hasNext": true
+  },
+  "nothingPlaying": {
+    "v": 1,
+    "trackId": null,
+    "title": "",
+    "artist": "",
+    "position": 0,
+    "duration": 0,
+    "at": 1765500000000,
+    "playing": false,
+    "volume": 1,
+    "liked": false,
+    "hasPrevious": false,
+    "hasNext": false
+  }
+}

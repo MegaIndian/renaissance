@@ -1,0 +1,15 @@
+/* The watch remote (F54). Keep the keys in step with gu.lproj/Localizable.strings. */
+"watch.lookingForPhone" = "Looking for Renaissance on your iPhone";
+"watch.openPhone" = "Open Renaissance on your iPhone";
+"watch.nothingPlaying" = "Nothing playing";
+"watch.startOnPhone" = "Start a song in Renaissance on your iPhone and it shows here.";
+"watch.noAnswer" = "Your iPhone did not answer. Open Renaissance on it.";
+"watch.progress" = "Progress";
+"watch.elapsed %@ %@" = "%1$@ of %2$@";
+"watch.previous" = "Previous";
+"watch.play" = "Play";
+"watch.pause" = "Pause";
+"watch.next" = "Next";
+"watch.like" = "Add to favourites";
+"watch.unlike" = "Remove from favourites";
+"watch.volume" = "Volume";

@@ -47,3 +47,9 @@ Thumbs.db
 # Playwright
 apps/web/test-results/
 apps/web/playwright-report/
+
+# SwiftPM (apps/mobile/watch-tests)
+.build/
+# Written by @bacons/apple-targets at prebuild (apps/mobile/targets/*/expo-target.config.js)
+apps/mobile/targets/*/Info.plist
+apps/mobile/targets/*/Assets.xcassets/

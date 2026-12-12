@@ -9,6 +9,7 @@ import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { SyncStatus } from '@/components/SyncStatus';
 import { PageShell } from '@/components/Shell';
+import { WatchRow } from '@/components/WatchRow';
 import { refreshLibrary } from '@/lib/library';
 import { networkFor } from '@/lib/network';
 import { useSession } from '@/lib/queries';
@@ -137,6 +138,7 @@ function SettingsScreenContent() {
             trackColor={{ true: colors.primary, false: colors.muted }}
           />
         </View>
+        <WatchRow />
       </Card>
       {session.status === 'signedIn' ? (
         <Card title={t('settings.library')}>
