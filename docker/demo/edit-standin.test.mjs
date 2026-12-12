@@ -127,6 +127,10 @@ describe('edit stand-in', () => {
     assert.equal(coverUrl('https://evil.test/coverartarchive.org'), null);
     assert.equal(coverUrl('https://coverartarchive.org:8443/x'), null);
     assert.equal(
+      coverUrl('https://coverartarchive.org//evil.test/x.jpg'),
+      'https://coverartarchive.org/evil.test/x.jpg',
+    );
+    assert.equal(
       coverUrl('https://coverartarchive.org/release-group/x/front-500?a=1'),
       'https://coverartarchive.org/release-group/x/front-500?a=1',
     );

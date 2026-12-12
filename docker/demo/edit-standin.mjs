@@ -58,8 +58,9 @@ export function coverUrl(text) {
   const name = parsed.hostname.toLowerCase();
   const host = COVER_HOSTS.find((h) => name === h);
   if (!host) return null;
-  // Built on the listed host itself; the Cover Art Archive's redirects to its mirrors are followed.
-  return new URL(`${parsed.pathname}${parsed.search}`, `https://${host}`).toString();
+  // Built on the listed host itself (a path such as `//other.host/x` stays a path on it); the
+  // Cover Art Archive's redirects to its mirrors are followed.
+  return `https://${host}/${parsed.pathname.replace(/^\/+/, '')}${parsed.search}`;
 }
 
 const cors = {
