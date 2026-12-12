@@ -1,4 +1,5 @@
 import { groupByDisc, sortItems } from '@renaissance/core';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 
@@ -7,6 +8,7 @@ import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
 import { titleOf } from '../lib/names';
 import { isNotFound, useAlbum, useAlbumTracks } from '../lib/queries';
+import { useSelection } from '../lib/selection';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from '../components/Artwork';
@@ -15,6 +17,7 @@ import { EmptyState } from '../components/EmptyState';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
 import { Menu } from '../components/Menu';
+import { SelectionControls } from '../components/Selection';
 import { TrackRow } from '../components/TrackRow';
 import { focusRing } from '../components/focus';
 
@@ -29,6 +32,12 @@ export function AlbumPage() {
   const player = usePlayer();
   const currentId = player.queue.items[player.queue.index]?.id;
   const paused = player.status !== 'playing' && player.status !== 'loading';
+  const order = useMemo(() => tracks.map((x) => x.id), [tracks]);
+  const selection = useSelection(order);
+  const picked = useMemo(
+    () => tracks.filter((x) => selection.selection.keys.has(x.id)),
+    [tracks, selection.selection],
+  );
 
   if (!album) {
     // Say so while the server is asked, not a blank page (design AE); a 404 means gone, any other
@@ -135,6 +144,7 @@ export function AlbumPage() {
           </div>
         </div>
       </header>
+      <SelectionControls selection={selection} tracks={picked} />
       {tracks.length === 0 ? (
         <EmptyState title={t('library.nothingHere')} quiet />
       ) : (
@@ -151,22 +161,34 @@ export function AlbumPage() {
                 {t('album.disc', { number: disc.disc })}
               </h2>
             ) : null}
-            <ol>
+            <ol
+              {...(selection.active
+                ? { role: 'grid', 'aria-multiselectable': true, 'aria-label': t('library.tracks') }
+                : {})}
+            >
               {disc.tracks.map((track) => {
                 const index = tracks.indexOf(track);
                 return (
-                  <li key={track.id}>
-                    <TrackRow
-                      track={track}
-                      index={index}
-                      showNumber
-                      showArt={false}
-                      hideAlbumLink
-                      subtitle={track.artistName !== album.artistName ? track.artistName : ''}
-                      playing={track.id === currentId}
-                      paused={paused}
-                      onPlay={() => playNow(tracks, index)}
-                    />
+                  <li
+                    key={track.id}
+                    {...(selection.active
+                      ? { role: 'row', 'aria-selected': selection.selection.keys.has(track.id) }
+                      : {})}
+                  >
+                    <div role={selection.active ? 'gridcell' : undefined}>
+                      <TrackRow
+                        track={track}
+                        index={index}
+                        showNumber
+                        showArt={false}
+                        hideAlbumLink
+                        subtitle={track.artistName !== album.artistName ? track.artistName : ''}
+                        playing={track.id === currentId}
+                        paused={paused}
+                        onPlay={() => playNow(tracks, index)}
+                        select={selection.row(track.id)}
+                      />
+                    </div>
                   </li>
                 );
               })}

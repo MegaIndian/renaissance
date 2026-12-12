@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { formatDuration, sortItems } from '@renaissance/core';
-import { useState } from 'react';
+import type { PlaylistEntry } from '@renaissance/core';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
@@ -9,6 +10,7 @@ import { addToQueue, playNext, playNow } from '../lib/actions';
 import { movePlaylistEntry, removeFromPlaylist } from '../lib/playlist-actions';
 import { openDialog } from '../lib/dialogs';
 import { usePlaylistTracks, useLibrary } from '../lib/queries';
+import { useSelection } from '../lib/selection';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from '../components/Artwork';
@@ -18,6 +20,7 @@ import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
 import { Menu } from '../components/Menu';
 import { DraggableRow } from '../components/QueueList';
+import { SelectionControls } from '../components/Selection';
 import { useTrackRowHeight } from '../components/TrackList';
 import { TrackRow } from '../components/TrackRow';
 import { VirtualList } from '../components/VirtualList';
@@ -42,9 +45,15 @@ export function PlaylistPage() {
   const rowHeight = useTrackRowHeight();
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
-  const tracks = entries.data ?? [];
+  const tracks = useMemo(() => entries.data ?? [], [entries.data]);
   const currentId = player.queue.items[player.queue.index]?.id;
   const paused = player.status !== 'playing' && player.status !== 'loading';
+  const order = useMemo(() => tracks.map((e) => e.entryId), [tracks]);
+  const selection = useSelection(order);
+  const picked = useMemo(
+    () => tracks.filter((e) => selection.selection.keys.has(e.entryId)),
+    [tracks, selection.selection],
+  );
 
   // While the cache loads from disk the playlist is not known yet; say nothing rather than "gone".
   if (!playlist) return ready ? <EmptyState title={t('playlist.notFound')} quiet /> : null;
@@ -139,6 +148,28 @@ export function PlaylistPage() {
           </div>
         </div>
       </header>
+      <SelectionControls
+        selection={selection}
+        tracks={picked}
+        remove={{
+          label: t('playlist.removeFrom'),
+          run: () =>
+            void removeFromPlaylist(
+              playlist,
+              picked.map((e) => e.entryId),
+              picked[0] ? titleOf(picked[0], t) : '',
+              t,
+              queryClient,
+              {
+                tracks: picked,
+                message: t('selection.removedFromPlaylist', {
+                  count: picked.length,
+                  name: playlistNameOf(playlist, t),
+                }),
+              },
+            ),
+        }}
+      />
       {entries.isLoading ? null : tracks.length === 0 ? (
         <EmptyState title={t('playlist.noTracks')} description={t('playlist.noTracksBody')} />
       ) : (
@@ -147,6 +178,9 @@ export function PlaylistPage() {
           rowHeight={rowHeight}
           label={t('library.tracks')}
           keyOf={(entry) => entry.entryId}
+          {...(selection.active
+            ? { selectedOf: (entry: PlaylistEntry) => selection.selection.keys.has(entry.entryId) }
+            : {})}
           renderItem={(entry, i) => (
             <DraggableRow
               onDragStart={() => setDragging(i)}
@@ -166,6 +200,7 @@ export function PlaylistPage() {
                 paused={paused}
                 onPlay={() => playNow(tracks, i)}
                 dragHandleProps={{ 'aria-label': t('queue.dragHandle'), role: 'img' }}
+                select={selection.row(entry.entryId)}
                 menuExtra={[
                   {
                     key: 'up',

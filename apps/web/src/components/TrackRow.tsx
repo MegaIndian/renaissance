@@ -9,6 +9,7 @@ import { Icon } from './Icon';
 import { TrackMenu } from './TrackMenu';
 import type { MenuItem } from './Menu';
 import { titleOf } from '../lib/names';
+import type { RowSelect } from '../lib/selection';
 import { focusRing } from './focus';
 
 /** Row height in rem: 56 px at the 16 px root, 70 px in simple mode (DESIGN.md rule 5). */
@@ -43,6 +44,7 @@ export function TrackRow({
   hideArtistLink,
   leading,
   dragHandleProps,
+  select,
 }: {
   track: Track;
   index: number;
@@ -61,20 +63,50 @@ export function TrackRow({
   /** A drag handle or a checkbox, rendered before the art. */
   leading?: ReactNode;
   dragHandleProps?: React.HTMLAttributes<HTMLElement>;
+  /** Multi-select (F16): the list's selection for this row, from `useSelection`. */
+  select?: RowSelect;
 }) {
   const { t } = useTranslation();
   const title = titleOf(track, t);
   const sub =
     subtitle ??
     [track.artistName || t('library.unknownArtist'), track.albumTitle].filter(Boolean).join(' · ');
+  const selecting = select?.selecting ?? false;
   return (
     <div
       className={`group flex items-center gap-3 border-b border-border px-2 ${
-        playing ? 'bg-muted/60 row-playing' : 'hover:bg-muted/40'
-      }`}
+        select?.selected ? 'bg-muted' : playing ? 'bg-muted/60' : 'hover:bg-muted/40'
+      } ${playing ? 'row-playing' : ''}`}
       style={{ height: `${TRACK_ROW_HEIGHT_REM}rem` }}
       data-playing={playing || undefined}
+      data-selected={select?.selected || undefined}
+      {...(select
+        ? {
+            'data-select-key': select.key,
+            onKeyDown: select.onKeyDown,
+            onPointerDown: select.onPointerDown,
+            onPointerUp: select.onPointerEnd,
+            onPointerCancel: select.onPointerEnd,
+            onPointerMove: select.onPointerEnd,
+            onContextMenu: select.onContextMenu,
+            onClickCapture: select.onClickCapture,
+          }
+        : {})}
     >
+      {select && selecting ? (
+        <label
+          className={`grid shrink-0 cursor-pointer place-items-center ${select.big ? 'size-10' : 'size-6'}`}
+        >
+          <input
+            type="checkbox"
+            data-row-focus
+            checked={select.selected}
+            onChange={select.onCheck}
+            aria-label={t('selection.selectTrack', { title })}
+            className={`${select.big ? 'size-6' : 'size-4'} cursor-pointer accent-primary ${focusRing}`}
+          />
+        </label>
+      ) : null}
       {leading}
       {dragHandleProps ? (
         <span
@@ -110,7 +142,12 @@ export function TrackRow({
       ) : null}
       <button
         type="button"
-        onClick={onPlay}
+        onClick={(event) => {
+          if (select?.interceptPlay(event)) return;
+          onPlay();
+        }}
+        // While picking, the checkbox is the row's control; a click on the title picks too.
+        {...(selecting ? { tabIndex: -1, 'aria-hidden': true } : { 'data-row-focus': true })}
         aria-label={
           playing && !paused ? t('actions.pause', { title }) : t('actions.play', { title })
         }

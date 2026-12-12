@@ -38,5 +38,26 @@
   },
   "error": {
     "unreachable": "The server could not be reached. Try again when it is back."
+  },
+  "selection": {
+    "select": "Select",
+    "selectSongs": "Select songs",
+    "selectTrack": "Select {{title}}",
+    "count": "{{count, number}} selected",
+    "bar": "Selected songs",
+    "selectAll": "Select all",
+    "clear": "Clear",
+    "favourite": "Favourite",
+    "unfavourite": "Unfavourite",
+    "favourited": "Added {{count, number}} songs to favourites",
+    "favourited_one": "Added {{count, number}} song to favourites",
+    "unfavourited": "Removed {{count, number}} songs from favourites",
+    "unfavourited_one": "Removed {{count, number}} song from favourites",
+    "favouritePartial": "{{count, number}} songs could not be changed; the rest changed",
+    "favouritePartial_one": "{{count, number}} song could not be changed; the rest changed",
+    "removedFromPlaylist": "Removed {{count, number}} songs from {{name}}",
+    "removedFromPlaylist_one": "Removed {{count, number}} song from {{name}}",
+    "removedFromQueue": "Removed {{count, number}} songs from the queue",
+    "removedFromQueue_one": "Removed {{count, number}} song from the queue"
   }
 }

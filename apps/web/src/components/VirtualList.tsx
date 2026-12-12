@@ -17,9 +17,10 @@ export function VirtualList<T>({
   gap = 0,
   renderItem,
   keyOf,
-  role = 'list',
+  role: listRole = 'list',
   label,
   className = '',
+  selectedOf,
 }: {
   items: readonly T[];
   rowHeight: number;
@@ -30,7 +31,13 @@ export function VirtualList<T>({
   role?: 'list' | 'grid';
   label?: string;
   className?: string;
+  /**
+   * Multi-select (F16): while a selection is open the list is a one-column grid whose rows carry
+   * `aria-selected`, so a screen reader says which songs are picked.
+   */
+  selectedOf?: (item: T, index: number) => boolean;
 }) {
+  const role = selectedOf ? 'grid' : listRole;
   const container = useScrollContainer();
   const outer = useRef<HTMLDivElement>(null);
   const [margin, setMargin] = useState(0);
@@ -47,6 +54,8 @@ export function VirtualList<T>({
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);
+    // Content above the list can change height (a selection bar opening): its parent resizes then.
+    if (el.parentElement) observer.observe(el.parentElement);
     return () => observer.disconnect();
   }, [container]);
 
@@ -80,6 +89,7 @@ export function VirtualList<T>({
       ref={outer}
       role={role}
       aria-label={label}
+      aria-multiselectable={selectedOf ? true : undefined}
       aria-rowcount={role === 'grid' ? rows : undefined}
       className={`relative w-full ${className}`}
       style={{ height: total }}
@@ -91,6 +101,9 @@ export function VirtualList<T>({
           <div
             key={row.key}
             role={role === 'grid' ? 'row' : undefined}
+            aria-selected={
+              selectedOf && slice[0] !== undefined ? selectedOf(slice[0], start) : undefined
+            }
             className={columns > 1 ? 'absolute left-0 grid w-full' : 'absolute left-0 w-full'}
             style={{
               top: row.start - margin,

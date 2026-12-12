@@ -1,14 +1,18 @@
 import { playedBefore, upNext } from '@renaissance/core';
-import { useState } from 'react';
+import type { Track } from '@renaissance/core';
+import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { titleOf } from '../lib/names';
+import { removeFromQueue, removeQueueItems } from '../lib/bulk-actions';
 import { getPlayer } from '../lib/player';
+import { useSelection } from '../lib/selection';
 import { toast } from '../lib/toast';
 import { usePlayer } from '../lib/usePlayer';
 import { Button } from './Button';
 import { EmptyState } from './EmptyState';
+import { SelectionControls } from './Selection';
 import { useTrackRowHeight } from './TrackList';
 import { TrackRow } from './TrackRow';
 import { VirtualList } from './VirtualList';
@@ -30,6 +34,17 @@ export function QueueList() {
   const current = queue.items[queue.index];
   const next = upNext(queue);
   const history = playedBefore(queue).slice(-20).reverse();
+  // Up next is what can be picked (F16), keyed by queue slot so a song queued twice is two rows.
+  const order = useMemo(
+    () => queue.keys.slice(queue.index + 1).map(String),
+    [queue.keys, queue.index],
+  );
+  const selection = useSelection(order);
+  const pickedIndices = useMemo(
+    () =>
+      order.flatMap((key, i) => (selection.selection.keys.has(key) ? [queue.index + 1 + i] : [])),
+    [order, selection.selection, queue.index],
+  );
 
   if (!current) {
     return <EmptyState title={t('queue.empty')} description={t('queue.emptyBody')} />;
@@ -86,6 +101,11 @@ export function QueueList() {
             {t('queue.clear')}
           </Button>
         </div>
+        <SelectionControls
+          selection={selection}
+          tracks={pickedIndices.flatMap((i) => (queue.items[i] ? [queue.items[i]] : []))}
+          remove={{ label: t('queue.remove'), run: () => removeFromQueue(pickedIndices, t) }}
+        />
         {next.length === 0 ? (
           <EmptyState title={t('queue.empty')} quiet />
         ) : (
@@ -94,6 +114,12 @@ export function QueueList() {
             rowHeight={rowHeight}
             label={t('queue.upNext')}
             keyOf={(_track, i) => String(queue.keys[queue.index + 1 + i])}
+            {...(selection.active
+              ? {
+                  selectedOf: (_track: Track, i: number) =>
+                    selection.selection.keys.has(order[i] ?? ''),
+                }
+              : {})}
             renderItem={(track, i) => {
               const queueIndex = queue.index + 1 + i;
               return (
@@ -112,6 +138,7 @@ export function QueueList() {
                     track={track}
                     index={queueIndex}
                     onPlay={() => player.jumpTo(queueIndex)}
+                    select={selection.row(order[i] ?? '')}
                     dragHandleProps={{ 'aria-label': t('queue.dragHandle'), role: 'img' }}
                     menuExtra={[
                       {
@@ -134,11 +161,8 @@ export function QueueList() {
                         icon: 'close',
                         tone: 'danger',
                         onSelect: () => {
-                          const before = queue;
-                          player.removeAt(queueIndex);
-                          toast(t('queue.removed', { title: titleOf(track, t) }), {
-                            undo: () => player.restore(before, player.snapshot.position),
-                          });
+                          const undo = removeQueueItems([queueIndex]);
+                          toast(t('queue.removed', { title: titleOf(track, t) }), { undo });
                         },
                       },
                     ]}
