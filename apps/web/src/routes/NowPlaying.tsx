@@ -1,3 +1,4 @@
+import { formatSpeed, speedControlShown } from '@renaissance/core';
 import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -13,6 +14,7 @@ import { useStoreValue } from '../lib/useStore';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
 import { PlaybackDetails, Scrubber, TransportControls } from '../components/PlayerControls';
+import { SpeedDialog } from '../components/SpeedControl';
 import { TrackMenu } from '../components/TrackMenu';
 import { focusRing } from '../components/focus';
 
@@ -35,9 +37,10 @@ export function NowPlaying() {
   const { t } = useTranslation();
   const mode = useMode();
   const track = useCurrentTrack();
-  const { status, error } = usePlayer();
+  const { status, error, rate, contentKind } = usePlayer();
   const mood = useStoreValue(moodStore);
   const [moodOpen, setMoodOpen] = useState(false);
+  const [speedOpen, setSpeedOpen] = useState(false);
   if (!track) {
     return (
       <div className="mx-auto flex max-w-md flex-col gap-4">
@@ -84,7 +87,22 @@ export function NowPlaying() {
           <h1 className="truncate text-caption text-muted-foreground">
             {track.albumTitle ?? t('nav.nowPlaying')}
           </h1>
-          <TrackMenu track={track} />
+          <TrackMenu
+            track={track}
+            extra={
+              speedControlShown(mode, contentKind, rate)
+                ? [
+                    {
+                      key: 'speed',
+                      label: t('speed.title'),
+                      icon: 'speed',
+                      hint: rate !== 1 ? formatSpeed(rate) : undefined,
+                      onSelect: () => setSpeedOpen(true),
+                    },
+                  ]
+                : []
+            }
+          />
         </div>
         <div className="flex items-start gap-3">
           <div className="flex min-w-0 flex-1 flex-col">
@@ -167,6 +185,7 @@ export function NowPlaying() {
           <MoodPanel onClose={() => setMoodOpen(false)} />
         </Suspense>
       ) : null}
+      {speedOpen ? <SpeedDialog onClose={() => setSpeedOpen(false)} /> : null}
     </div>
   );
 }

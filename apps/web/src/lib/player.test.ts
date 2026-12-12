@@ -64,6 +64,20 @@ describe('DomAudioPort', () => {
     expect(events).toHaveLength(3);
   });
 
+  it('plays both slots at the chosen speed with the pitch kept, as their default too (F29)', () => {
+    const a = fakeElement();
+    const b = fakeElement();
+    const slots = [a, b];
+    const port = new DomAudioPort(() => slots.shift() as HTMLAudioElement);
+    port.setPlaybackRate(1.5);
+    for (const el of [a, b]) {
+      expect(el.playbackRate).toBe(1.5);
+      // A new src resets playbackRate to the default: the handed-over slot keeps the speed.
+      expect(el.defaultPlaybackRate).toBe(1.5);
+      expect(el.preservesPitch).toBe(true);
+    }
+  });
+
   it('fetches nothing until a stream is loaded or preloaded on purpose (a restored queue starts no transcode)', () => {
     const a = fakeElement();
     const b = fakeElement();

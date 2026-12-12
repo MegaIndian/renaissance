@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
@@ -19,6 +20,17 @@ import { FavoriteButton } from './FavoriteButton';
 import { Icon } from './Icon';
 import { Scrubber, TransportControls, VolumeControl } from './PlayerControls';
 import { focusRing } from './focus';
+import { withStrings } from '../lib/i18n';
+
+/**
+ * The speed button (F29) comes with its strings on its own chunk: the shell pays for neither. It
+ * decides itself whether it shows, so its dialog stays open while a change would hide the button.
+ */
+const SpeedButton = lazy(() =>
+  withStrings(() => import('./SpeedControl'), ['nowPlaying'])().then((m) => ({
+    default: m.SpeedButton,
+  })),
+);
 
 /**
  * Bottom player, on every screen (F24 bar form). Nothing queued: the Play button is muted, never a
@@ -36,7 +48,7 @@ export function NowPlayingBar() {
   const desktop = useIsDesktop();
   const mode = useMode();
   const track = useCurrentTrack();
-  const { status, error } = usePlayer();
+  const { status, error, contentKind } = usePlayer();
   const location = useLocation();
   const sample = useStoreValue(sampleStore);
   if (location.pathname === '/now-playing' && !desktop) return null;
@@ -100,6 +112,11 @@ export function NowPlayingBar() {
         ) : null}
         <div className="flex shrink-0 flex-nowrap items-center gap-1">
           {desktop ? <FavoriteButton kind="track" item={track} /> : null}
+          {desktop && contentKind ? (
+            <Suspense fallback={null}>
+              <SpeedButton />
+            </Suspense>
+          ) : null}
           {desktop ? <VolumeControl from={wideFrom} /> : null}
           {desktop ? (
             <Link

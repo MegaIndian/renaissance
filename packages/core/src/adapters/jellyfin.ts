@@ -206,6 +206,7 @@ export function toTrack(item: JfItem): Track {
     sampleRate: optional(audio?.SampleRate),
     year: optional(item.ProductionYear),
     genres: item.Genres ?? [],
+    ...(item.Type && item.Type !== 'Audio' ? { itemType: item.Type } : {}),
     imageId: primaryImageId(item),
     dateAdded: isoDate(item.DateCreated),
     lastSaved: isoDate(item.DateLastSaved),

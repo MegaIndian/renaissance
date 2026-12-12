@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { secondsToTicks } from '../src/adapters/jellyfin';
 import { PlaybackReporter } from '../src/play-reporting';
+import { defaultSpeedMemory } from '../src/playback-speed';
+import type { SpeedMemory } from '../src/playback-speed';
 import { Player } from '../src/playback';
-import type { AudioEvent, AudioPort } from '../src/playback';
+import type { AudioEvent, AudioPort, PlayerDeps } from '../src/playback';
 import type { Track } from '../src/models';
 import type { PlaybackReport, ServerAdapter, StreamQuality } from '../src/server-adapter';
 import { session, track } from './fixtures';
@@ -44,6 +47,10 @@ class FakeAudio implements AudioPort {
   setVolume(v: number) {
     this.log.push(`volume ${v}`);
   }
+  rate = 1;
+  setPlaybackRate(r: number) {
+    this.rate = r;
+  }
   preload(url: string | null) {
     this.spare = url;
     this.log.push(`preload ${url ? new URL(url).pathname : 'none'}`);
@@ -78,7 +85,13 @@ class FakeAudio implements AudioPort {
   }
 }
 
-function setup(options: { reports?: PlaybackReport[]; network?: 'wifi' | 'cellular' } = {}) {
+function setup(
+  options: {
+    reports?: PlaybackReport[];
+    network?: 'wifi' | 'cellular';
+    speed?: PlayerDeps['speed'];
+  } = {},
+) {
   const audio = new FakeAudio();
   const reports = options.reports ?? [];
   let now = 0;
@@ -102,6 +115,7 @@ function setup(options: { reports?: PlaybackReport[]; network?: 'wifi' | 'cellul
     network: () => options.network ?? 'wifi',
     random: () => 0.5,
     reporter,
+    ...(options.speed ? { speed: options.speed } : {}),
   });
   return { audio, player, reports, advance: (ms: number) => (now += ms) };
 }
@@ -456,5 +470,166 @@ describe('PlaybackReporter', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(onError).toHaveBeenCalledOnce();
     expect(sent.at(-1)).toBe('stopped:2');
+  });
+});
+
+describe('Player speed (F29)', () => {
+  const talk = ['p1', 'p2'].map((id) => track(id, { genres: ['Podcast'], duration: 3600 }));
+  const songs = ['m1', 'm2'].map((id) => track(id, { genres: ['Rock'] }));
+
+  function withMemory(start: SpeedMemory = defaultSpeedMemory) {
+    let memory = start;
+    const speed = {
+      memory: () => memory,
+      remember: (next: SpeedMemory) => {
+        memory = next;
+      },
+    };
+    return { speed, memory: () => memory };
+  }
+
+  it('plays talk at the remembered talk speed and music at 1×', () => {
+    const mem = withMemory({ talkSpeed: 1.5, musicSpeed: null });
+    const { audio, player } = setup({ speed: mem.speed });
+    player.playTracks(talk, 0);
+    expect(player.snapshot).toMatchObject({ rate: 1.5, contentKind: 'talk' });
+    expect(audio.rate).toBe(1.5);
+    player.playTracks(songs, 0);
+    expect(player.snapshot).toMatchObject({ rate: 1, contentKind: 'music' });
+    expect(audio.rate).toBe(1);
+  });
+
+  it('a talk speed survives next and previous within talk content', () => {
+    const mem = withMemory();
+    const { audio, player } = setup({ speed: mem.speed });
+    player.playTracks(talk, 0);
+    player.setRate(1.25);
+    expect(mem.memory().talkSpeed).toBe(1.25);
+    player.next();
+    expect(player.snapshot.rate).toBe(1.25);
+    expect(audio.rate).toBe(1.25);
+    player.previous();
+    expect(player.snapshot.queue.index).toBe(0);
+    expect(player.snapshot.rate).toBe(1.25);
+    // The gapless hand-over at the end of an episode keeps it too.
+    audio.emit({ type: 'ended' });
+    expect(player.snapshot.rate).toBe(1.25);
+  });
+
+  it('a music speed lasts for one song unless pinned', () => {
+    const mem = withMemory();
+    const { audio, player } = setup({ speed: mem.speed });
+    player.playTracks(songs, 0);
+    player.setRate(1.5);
+    expect(audio.rate).toBe(1.5);
+    expect(mem.memory()).toEqual(defaultSpeedMemory);
+    player.next();
+    expect(player.snapshot.rate).toBe(1);
+    player.setRate(0.9, true);
+    expect(mem.memory().musicSpeed).toBe(0.9);
+    player.previous();
+    expect(player.snapshot.rate).toBe(0.9);
+    player.setRate(1, false);
+    expect(mem.memory().musicSpeed).toBeNull();
+    player.next();
+    expect(player.snapshot.rate).toBe(1);
+  });
+
+  it('music between two talk items does not take the talk speed, and talk gets it back', () => {
+    const mem = withMemory({ talkSpeed: 1.75, musicSpeed: null });
+    const { player } = setup({ speed: mem.speed });
+    player.playTracks([talk[0] as Track, songs[0] as Track, talk[1] as Track], 0);
+    expect(player.snapshot.rate).toBe(1.75);
+    player.next();
+    expect(player.snapshot.rate).toBe(1);
+    player.next();
+    expect(player.snapshot.rate).toBe(1.75);
+  });
+
+  it('a restored queue puts the speed on the audio before the first play', () => {
+    const mem = withMemory({ talkSpeed: 2, musicSpeed: null });
+    const { audio, player } = setup({ speed: mem.speed });
+    player.restore(
+      {
+        ...player.snapshot.queue,
+        items: talk,
+        order: talk,
+        keys: [0, 1],
+        orderKeys: [0, 1],
+        index: 0,
+        nextKey: 2,
+      },
+      30,
+    );
+    expect(player.snapshot).toMatchObject({ rate: 2, contentKind: 'talk', status: 'paused' });
+    expect(audio.rate).toBe(2);
+  });
+
+  it('without a speed memory everything plays at 1×', () => {
+    const { audio, player } = setup();
+    player.playTracks(talk, 0);
+    expect(player.snapshot.rate).toBe(1);
+    expect(audio.rate).toBe(1);
+  });
+
+  it('reports content time to Jellyfin at 1.5×: 10 s of wall time is 15 s, 150,000,000 ticks', async () => {
+    const reports: PlaybackReport[] = [];
+    const mem = withMemory({ talkSpeed: 1.5, musicSpeed: null });
+    const { audio, player, advance } = setup({ reports, speed: mem.speed });
+    player.playTracks(talk, 0);
+    // The media element reports its place in the file; at 1.5× it moves 1.5 s per wall second.
+    for (let wall = 1; wall <= 10; wall += 1) {
+      advance(1000);
+      audio.tick(wall * 1.5);
+    }
+    player.pause();
+    await flush();
+    const progress = reports.filter((r) => r.state === 'progress');
+    expect(progress.map((r) => r.position)).toEqual([15, 15]);
+    expect(secondsToTicks(progress[0]?.position ?? 0)).toBe(150_000_000);
+    player.next();
+    await flush();
+    const stopped = reports.find((r) => r.state === 'stopped');
+    expect(stopped?.position).toBe(15);
+  });
+});
+
+describe('Player speed on the same item (F29)', () => {
+  const songs = ['m1', 'm2'].map((id) => track(id, { genres: ['Rock'] }));
+  const talk = ['p1'].map((id) => track(id, { genres: ['Podcast'] }));
+
+  it('an unpinned music speed lasts through repeat one and a retry after an error', async () => {
+    let memory = { talkSpeed: 1, musicSpeed: null } as SpeedMemory;
+    const speed = { memory: () => memory, remember: (m: SpeedMemory) => (memory = m) };
+    const { audio, player } = setup({ speed });
+    player.playTracks(songs, 0);
+    player.setRepeat('one');
+    player.setRate(1.5);
+    audio.emit({ type: 'ended' });
+    expect(player.snapshot).toMatchObject({ rate: 1.5, queue: { index: 0 } });
+    audio.emit({ type: 'error', message: 'refused' });
+    await player.play();
+    expect(player.snapshot.rate).toBe(1.5);
+    expect(audio.rate).toBe(1.5);
+    // A new list is a new item, even when its first key has the same number.
+    player.playTracks(talk, 0);
+    expect(player.snapshot).toMatchObject({ rate: 1, contentKind: 'talk' });
+  });
+
+  it('a start that fails signed out still names the new item and its speed', () => {
+    let signedIn = true;
+    const audio = new FakeAudio();
+    const player = new Player({
+      audio,
+      adapter: { streamUrl: () => 'http://h/a', reportPlayback: () => Promise.resolve() } as never,
+      session: () => (signedIn ? session : null),
+      reporter: null,
+      speed: { memory: () => ({ talkSpeed: 1.75, musicSpeed: null }), remember: () => undefined },
+    });
+    player.playTracks(talk, 0);
+    expect(player.snapshot.rate).toBe(1.75);
+    signedIn = false;
+    player.playTracks(songs, 0);
+    expect(player.snapshot).toMatchObject({ status: 'error', contentKind: 'music', rate: 1 });
   });
 });

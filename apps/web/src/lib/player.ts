@@ -8,6 +8,7 @@ import {
   current as currentTrack,
   parseQueue,
   playbackSettingsFrom,
+  speedMemoryFrom,
 } from '@renaissance/core';
 import type { AudioEvent, AudioPort, QueueState, RepeatMode, Track } from '@renaissance/core';
 
@@ -16,7 +17,7 @@ import { libraryStore, noteSongStarting } from './library';
 import { debug } from './log';
 import { networkFor } from './network';
 import { sessionStore } from './session';
-import { settingsStore } from './settings';
+import { settingsStore, updateSettings } from './settings';
 import { reportError } from './errors';
 import { onPreviewStart, setPreviewVolume, stopPreview } from './preview';
 import { toast } from './toast';
@@ -139,6 +140,18 @@ export class DomAudioPort implements AudioPort {
   setVolume(volume: number): void {
     for (const el of this.slots) el.volume = volume;
     setPreviewVolume(volume);
+  }
+
+  /**
+   * Both slots take the speed (F29), as their default too: a new `src` resets `playbackRate` to
+   * `defaultPlaybackRate`, and the preloaded slot must hand over at the same speed. The pitch is kept.
+   */
+  setPlaybackRate(rate: number): void {
+    for (const el of this.slots) {
+      el.preservesPitch = true;
+      el.defaultPlaybackRate = rate;
+      el.playbackRate = rate;
+    }
   }
 
   preload(url: string | null): void {
@@ -489,6 +502,10 @@ export function getPlayer(): Player {
     settings: () => playbackSettingsFrom(settingsStore.get()),
     onReportError: (error) =>
       reportError('report', 'Jellyfin did not take a play report', {}, error),
+    speed: {
+      memory: () => speedMemoryFrom(settingsStore.get()),
+      remember: (memory) => updateSettings(memory),
+    },
   });
   player = created;
   // The saved volume goes on before anything listens: a change seen by the queue's saver before
@@ -735,7 +752,7 @@ function attachMediaSession(p: Player): void {
         ms.setPositionState({
           duration: snapshot.duration,
           position: Math.min(snapshot.position, snapshot.duration),
-          playbackRate: 1,
+          playbackRate: snapshot.rate,
         });
       } catch {
         /* a position past the duration during a seek is harmless */
