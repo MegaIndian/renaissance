@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import Anthropic from '@anthropic-ai/sdk';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -48,6 +50,9 @@ import { createEngine } from './ask/engine.js';
 import type { Engine, ModelClient } from './ask/engine.js';
 import { loadFixtures, recordedClient, RECORDED_MODEL } from './ask/recorded.js';
 import { askRoutes } from './routes/ask.js';
+import { introService } from './dj/intro.js';
+import { loadDjFixtures, recordedDjClient } from './dj/recorded.js';
+import { djRoutes } from './routes/dj.js';
 import { budgetRoutes } from './routes/budget.js';
 import { ruleRoutes } from './routes/rules.js';
 import { catalogueRoutes } from './routes/catalogue.js';
@@ -92,6 +97,8 @@ export interface BuildOptions {
   fetch?: Fetch;
   /** The intent model's client (tests); default: the recorded answers, else the SDK with the key. */
   model?: ModelClient;
+  /** The DJ's intro client (tests); default: the recorded intros, else the SDK with the key. */
+  djModel?: ModelClient;
   /** Milliseconds between SSE keepalives; tests shorten it. */
   pingMs?: number;
   /** Milliseconds between Lidarr album polls. */
@@ -361,6 +368,28 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     log,
   });
   await askRoutes(app, { authenticator, engine, perMinute: config.ask.perMinute });
+  // The talking DJ (F85, ADR 0036): the recorded intros in `<recorded>/dj`, else the small model with
+  // the key, else the template; the same budget as the Ask path.
+  const djModel: ModelClient | undefined =
+    options.djModel ??
+    (config.ask.recordedDir
+      ? recordedDjClient(
+          loadDjFixtures(join(config.ask.recordedDir, 'dj'), (file, why) =>
+            log.warn({ kind: 'dj', file, why }, 'recorded intro skipped'),
+          ),
+        )
+      : config.anthropic.apiKey
+        ? (new Anthropic({ apiKey: config.anthropic.apiKey, maxRetries: 1 }) as ModelClient)
+        : undefined);
+  const intros = introService({
+    client: djModel,
+    model: config.ask.recordedDir ? RECORDED_MODEL : config.anthropic.djModel,
+    budget,
+    cache: stores.cache,
+    tags,
+    log,
+  });
+  await djRoutes(app, { authenticator, intros, perMinute: config.ask.djPerMinute });
   await budgetRoutes(app, { authenticator, budget });
   await ruleRoutes(app, { authenticator, stores });
 

@@ -120,8 +120,10 @@ export function createBudget(options: {
       raw: RawUsage,
       reservation?: Reservation | null,
       now = new Date(),
+      /** The model the call went to, when it is not the intent model (the DJ's intros, F85). */
+      pricedAs: string = model,
     ): UsageSample {
-      const sample = sampleFrom(model, raw);
+      const sample = sampleFrom(pricedAs, raw);
       usage.record(profile, sample, now);
       reservation?.release();
       return sample;

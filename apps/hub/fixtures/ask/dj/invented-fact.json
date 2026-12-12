@@ -1,0 +1,5 @@
+{
+  "title": "Fluffing a Duck",
+  "note": "The model adds a year and an award it was not given: refused (ungrounded), the template plays.",
+  "text": "{artist} wrote {title} in 1987, and it won 3 awards."
+}

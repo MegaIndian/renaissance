@@ -160,6 +160,10 @@ export function tagService(deps: {
         });
       return running;
     },
+    /** One song's tags when it has been tagged (the DJ's intro facts, F85). */
+    get(id: string): SongTags | undefined {
+      return known.get(id);
+    },
     answer(): TagsAnswer {
       return { tags: Object.fromEntries(known), done, total: ids.length };
     },

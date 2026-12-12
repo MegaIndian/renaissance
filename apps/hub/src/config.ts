@@ -86,6 +86,10 @@ const schema = z.object({
   RENAISSANCE_ASK_RATE_LIMIT: z.coerce.number().int().min(0).default(20),
   ANTHROPIC_INTENT_MODEL: z.string().trim().min(1).default('claude-opus-5-5'),
   ANTHROPIC_ENRICHMENT_MODEL: z.string().trim().min(1).default('claude-haiku-5-5'),
+  /** The talking DJ's intros (F85): short, so the small model. */
+  ANTHROPIC_DJ_MODEL: z.string().trim().min(1).default('claude-haiku-5-5'),
+  /** DJ intros per minute per person (on top of the per-address limit); 0 turns it off. */
+  RENAISSANCE_DJ_RATE_LIMIT: z.coerce.number().int().min(0).default(30),
   LIDARR_URL: optionalUrl,
   LIDARR_API_KEY: secret,
   SLSKD_URL: optionalUrl,
@@ -117,13 +121,21 @@ export interface HubConfig {
   lidarrFailedImportsDir: string | undefined;
   contact: string | undefined;
   jellyfin: { url: string | undefined; apiKey: string | undefined };
-  anthropic: { apiKey: string | undefined; intentModel: string; enrichmentModel: string };
+  anthropic: {
+    apiKey: string | undefined;
+    intentModel: string;
+    enrichmentModel: string;
+    /** The talking DJ's intros (F85). */
+    djModel: string;
+  };
   ask: {
     /** The recorded-answers folder; when set, the Ask path never calls the model. */
     recordedDir: string | undefined;
     budgetUsdPerMonth: number;
     dailyCalls: number;
     perMinute: number;
+    /** DJ intros per minute per person; 0 turns the limit off. */
+    djPerMinute: number;
   };
   lidarr: { url: string | undefined; apiKey: string | undefined; rootFolder: string | undefined };
   slskd: { url: string | undefined; apiKey: string | undefined };
@@ -168,12 +180,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       apiKey: e.ANTHROPIC_API_KEY,
       intentModel: e.ANTHROPIC_INTENT_MODEL,
       enrichmentModel: e.ANTHROPIC_ENRICHMENT_MODEL,
+      djModel: e.ANTHROPIC_DJ_MODEL,
     },
     ask: {
       recordedDir: e.RENAISSANCE_ASK_RECORDED,
       budgetUsdPerMonth: e.RENAISSANCE_ASK_BUDGET_USD_MONTH,
       dailyCalls: e.RENAISSANCE_ASK_DAILY_CALLS,
       perMinute: e.RENAISSANCE_ASK_RATE_LIMIT,
+      djPerMinute: e.RENAISSANCE_DJ_RATE_LIMIT,
     },
     lidarr: { url: e.LIDARR_URL, apiKey: e.LIDARR_API_KEY, rootFolder: e.LIDARR_ROOT_FOLDER },
     slskd: { url: e.SLSKD_URL, apiKey: e.SLSKD_API_KEY },
@@ -198,6 +212,7 @@ export function describe(config: HubConfig): Record<string, string | number | bo
     anthropic: config.anthropic.apiKey !== undefined,
     intentModel: config.anthropic.intentModel,
     enrichmentModel: config.anthropic.enrichmentModel,
+    djModel: config.anthropic.djModel,
     askModel: config.ask.recordedDir
       ? 'recorded'
       : config.anthropic.apiKey !== undefined && config.ask.budgetUsdPerMonth > 0
