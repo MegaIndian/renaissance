@@ -189,7 +189,7 @@ export function createProfilesStandin({
   /** Writes, answered here. */
   function write(req, res, url, user, body) {
     const mine = userState(user.id);
-    const fav = /\/FavoriteItems\/([^/]+)$/.exec(url.pathname);
+    const fav = /FavoriteItems\/([^/]+)$/.exec(url.pathname);
     if (fav) {
       if (req.method === 'POST') mine.favorites.add(fav[1]);
       else mine.favorites.delete(fav[1]);

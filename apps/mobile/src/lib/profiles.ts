@@ -35,7 +35,7 @@ import {
 import type { Digest, ProfileOptions } from '@renaissance/core/profiles';
 import * as Crypto from 'expo-crypto';
 
-import { kidSafeStore } from './kid-safe';
+import { kidSafeSettledStore, kidSafeStore } from './kid-safe';
 import { getItem, hasStoredItems, removeItem, setItem } from './kv';
 import { deleteLibrary, libraryStore, refreshLibrary } from './library';
 import { swallow } from './log';
@@ -204,6 +204,7 @@ export function prepareProfiles(): void {
   setSettingsScope(last);
   setRecentScope(last);
   kidSafeStore.set(true);
+  kidSafeSettledStore.set(false);
 }
 
 /**
@@ -280,6 +281,7 @@ export function startProfiles(): Promise<void> {
     const nothing = stored === null && !list.accounts.length;
     if (!nothing && JSON.stringify(list) !== JSON.stringify(stored)) commit(list);
     applyActive(active ? accountId(active) : null);
+    kidSafeSettledStore.set(true);
     follow();
   })();
   return starting;
@@ -592,4 +594,5 @@ export function resetProfilesForTests(): void {
   freshInstall = false;
   profilesStore.set(initialState());
   kidSafeStore.set(false);
+  kidSafeSettledStore.set(true);
 }

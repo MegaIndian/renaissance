@@ -8,6 +8,13 @@ import { kidSafe } from '@renaissance/core/profiles';
 
 export const kidSafeStore = createStore<boolean>(false);
 
+/**
+ * False from launch until the active profile's kid-safe switch is read from the Keychain; songs
+ * are hidden meanwhile, so a saved queue waits for this before it is restored (or it would lose
+ * the songs hidden only for that moment).
+ */
+export const kidSafeSettledStore = createStore<boolean>(true);
+
 /** The songs the active profile may see and play. */
 export function visibleSongs<T extends { rating?: string | undefined }>(items: readonly T[]): T[] {
   return kidSafe(items, kidSafeStore.get()) as T[];

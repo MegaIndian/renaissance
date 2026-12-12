@@ -6,7 +6,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Button } from '@/components/Button';
 import { ProfileMark, useSwitcher } from '@/components/Profiles';
-import { activeId, donePicking, profileId, profilesStore } from '@/lib/profiles';
+import { donePicking, profileId, profilesStore } from '@/lib/profiles';
 import { useSession } from '@/lib/queries';
 import { useTheme } from '@/lib/theme';
 import { useStoreValue } from '@/lib/useStore';
@@ -22,9 +22,10 @@ export default function WhoIsListening() {
   const router = useRouter();
   const params = useLocalSearchParams<{ profile?: string }>();
   const { colors, radius, space, type, scale } = useTheme();
-  useSession();
+  // From the subscribed session, not `activeId()`: a call with no inputs is memoized once.
+  const signedIn = useSession().session;
   const { list, options, locked } = useStoreValue(profilesStore);
-  const current = activeId();
+  const current = signedIn ? profileId(signedIn) : null;
   const close = (): void => {
     donePicking();
     if (router.canGoBack()) router.back();

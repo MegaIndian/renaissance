@@ -8,6 +8,7 @@ import type { JellyfinAdapter, QueueState, Track } from '@renaissance/core';
 
 import { RntpAudioPort } from './audio';
 import type { StreamInfo } from './audio';
+import { kidSafeSettledStore } from './kid-safe';
 import { getItem, removeItem, setItem } from './kv';
 import { libraryStore } from './library';
 import { networkFor } from './network';
@@ -164,6 +165,7 @@ export function restoreQueue(userId: string): void {
   const p = getPlayer();
   if (p.snapshot.queue.items.length) return;
   const attempt = (): boolean => {
+    if (!kidSafeSettledStore.get()) return false;
     const { snapshot, ready, sync } = libraryStore.get();
     const firstSync =
       !ready || sync.status === 'loading' || (sync.status === 'syncing' && !snapshot.syncedAt);
@@ -174,9 +176,14 @@ export function restoreQueue(userId: string): void {
     return true;
   };
   if (attempt()) return;
-  const unsubscribe = libraryStore.subscribe(() => {
-    if (sessionStore.get().session?.userId !== userId || attempt()) unsubscribe();
-  });
+  const check = (): void => {
+    if (sessionStore.get().session?.userId !== userId || attempt()) {
+      offLibrary();
+      offSettled();
+    }
+  };
+  const offLibrary = libraryStore.subscribe(check);
+  const offSettled = kidSafeSettledStore.subscribe(check);
 }
 
 /** For tests. */

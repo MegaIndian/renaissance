@@ -9,8 +9,6 @@ import { PinSheet, ProfileMark, pinMessage, signInAs, useSwitcher } from '@/comp
 import { Sheet } from '@/components/Sheet';
 import { PageShell } from '@/components/Shell';
 import {
-  activeId,
-  guardianFor,
   profileId,
   profilesStore,
   removePin,
@@ -48,9 +46,10 @@ function ProfilesContent() {
   const { t } = useTranslation();
   const router = useRouter();
   const { colors, radius, space, type, scale } = useTheme();
-  useSession();
+  // From the subscribed session, not `activeId()`: a call with no inputs is memoized once.
+  const signedIn = useSession().session;
   const { list, options, askOnLaunch } = useStoreValue(profilesStore);
-  const current = activeId();
+  const current = signedIn ? profileId(signedIn) : null;
   const { choose, sheet } = useSwitcher();
   const [pending, setPending] = useState<Pending | null>(null);
   const [removing, setRemoving] = useState<SavedAccount | null>(null);
@@ -134,7 +133,10 @@ function ProfilesContent() {
     const id = profileId(account);
     const o = options[id];
     const isActive = id === current;
-    const guardian = guardianFor(id);
+    const guardian = list.accounts.find((a) => {
+      const o = options[profileId(a)];
+      return profileId(a) !== id && !!o?.pin && !o.hideExplicit;
+    });
     return (
       <View
         key={id}

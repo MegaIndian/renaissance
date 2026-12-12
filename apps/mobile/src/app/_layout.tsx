@@ -114,12 +114,11 @@ function WhoIsListeningGate() {
   const router = useRouter();
   const pathname = usePathname();
   const ready = !!navigation?.key;
+  // One push for both: the picker at launch, and (locked: the app opened on a profile with a PIN)
+  // any link to another page, which lands on the picker instead.
+  const wanted = picking || locked;
   useEffect(() => {
-    if (picking && ready) router.push('/who');
-  }, [picking, ready, router]);
-  // Locked (the app opened on a profile with a PIN): a link to any other page lands on the picker.
-  useEffect(() => {
-    if (locked && ready && pathname !== '/who' && pathname !== '/sign-in') router.push('/who');
-  }, [locked, ready, pathname, router]);
+    if (wanted && ready && pathname !== '/who' && pathname !== '/sign-in') router.push('/who');
+  }, [wanted, ready, pathname, router]);
   return null;
 }
