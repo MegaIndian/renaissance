@@ -23,6 +23,8 @@ minimumReleaseAgeExclude:
 # audit failing since early December 2026); every path is build and dev tooling (react-native, eslint).
 overrides:
   cross-spawn@<7.1.1: ^7.1.1
+  # Via @bacons/apple-targets (prebuild only): xmldom before 0.8.15 has high advisories.
+  '@xmldom/xmldom@<0.8.15': ^0.8.15
 # Supply-chain policy: a package must be at least a day old before it is installed (pnpm default, made explicit).
 minimumReleaseAge: 1440
 # `pnpm audit --audit-level high` runs in CI. Advisories listed here are known and unpatched upstream:
