@@ -83,6 +83,28 @@ describe('ReplayGain tags', () => {
     });
   });
 
+  it('reads the FLAC Vorbis comment behind an ID3 tag some rippers put in front', () => {
+    const comment = vorbisComment('REPLAYGAIN_TRACK_GAIN=-3.5 dB');
+    const flac = bytes(
+      'fLaC',
+      [0, 0, 0, 34],
+      new Uint8Array(34),
+      [0x84, 0, 0, comment.length],
+      comment,
+    );
+    const head = bytes(
+      'ID3',
+      [3, 0, 0],
+      syncsafe(20),
+      id3Frame('TIT2', bytes([0], 'Song'), 3),
+      new Uint8Array(5),
+    );
+    expect(readReplayGainTags(bytes(head, flac))).toEqual({
+      done: true,
+      tags: { trackGain: -3.5 },
+    });
+  });
+
   it('finds nothing in a FLAC file without a comment block', () => {
     const file = bytes('fLaC', [0x80, 0, 0, 34], new Uint8Array(34));
     expect(readReplayGainTags(file)).toEqual({ done: true, tags: null });

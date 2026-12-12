@@ -143,11 +143,17 @@ function readId3(b: Uint8Array): TagRead {
     }
     at += 10 + size;
   }
-  return done(fromPairs(pairs));
+  const tags = fromPairs(pairs);
+  // Some rippers put an ID3 tag in front of a FLAC file; its Vorbis comment follows the tag.
+  if (!tags && b.length >= total + 4 && ascii(b, total, total + 4) === 'fLaC') {
+    return readFlac(b, total);
+  }
+  if (!tags && b.length < total + 4) return need(total + 4);
+  return done(tags);
 }
 
-function readFlac(b: Uint8Array): TagRead {
-  let at = 4;
+function readFlac(b: Uint8Array, start = 0): TagRead {
+  let at = start + 4;
   for (;;) {
     if (at + 4 > b.length) return need(at + 4);
     const header = b[at]!;

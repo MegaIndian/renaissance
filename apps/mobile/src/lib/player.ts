@@ -10,6 +10,7 @@ import { RntpAudioPort } from './audio';
 import type { StreamInfo } from './audio';
 import { getItem, removeItem, setItem } from './kv';
 import { attachLeveling, LevelledAudioPort } from './leveling';
+import type { Gain } from './leveling';
 import { libraryStore } from './library';
 import { networkFor } from './network';
 import { PHONE_CODECS, sessionStore } from './session';
@@ -106,7 +107,7 @@ export function getPlayer(): Player {
 }
 
 /** The leveling factor for a stream (F30); set once the Player exists. */
-let levelFor: (url: string) => number | Promise<number> = () => 1;
+let levelFor: (url: string) => Gain = () => 1;
 
 function attachPersistence(p: Player): void {
   let positionTimer: ReturnType<typeof setTimeout> | undefined;
