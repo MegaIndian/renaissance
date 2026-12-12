@@ -34,6 +34,7 @@ export const ListenSourceKind = z.enum([
   'favorites',
   'home',
   'history',
+  'year',
   'queue',
   'other',
 ]);

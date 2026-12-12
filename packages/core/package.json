@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./i18n": "./src/i18n/index.ts",
+    "./year-review": "./src/year-review.ts",
     "./locales/*": "./src/i18n/locales/*.json"
   },
   "scripts": {
