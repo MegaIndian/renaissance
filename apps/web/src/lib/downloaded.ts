@@ -32,7 +32,19 @@ export function downloadsSupported(): boolean {
   }
 }
 
+let loaded = false;
+
+/** Called by the manager's chunk when it loads in this tab. */
+export function noteDownloadsLoaded(): void {
+  loaded = true;
+}
+
+/**
+ * True when this browser holds downloads, or this tab has the manager loaded: a sign-out in another
+ * tab clears the hint before this one follows it, and this tab must still stop and wipe its own.
+ */
 export function hasDownloads(): boolean {
+  if (loaded) return true;
   try {
     return localStorage.getItem(DOWNLOADS_HINT) === '1';
   } catch {

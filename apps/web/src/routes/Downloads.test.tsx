@@ -1,4 +1,4 @@
-import { downloadKey } from '@renaissance/core';
+import { downloadAccount, downloadKey } from '@renaissance/core';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,7 @@ import {
   wipeDownloads,
 } from '../lib/downloads';
 import { setLanguage } from '../lib/i18n';
+import { sessionStore } from '../lib/session';
 import { updateSettings } from '../lib/settings';
 import { signInFake, tracks } from '../test/fakes';
 import { fakeDownloadServer, installOpfs } from '../test/opfs';
@@ -46,6 +47,7 @@ afterEach(async () => {
 });
 
 const albumTracks = tracks.filter((t) => t.albumId === 'al1');
+const ACCOUNT = downloadAccount('demo', 'u1');
 
 describe('downloads on the album page', () => {
   it('Download, then Downloaded; the rows are marked and play from the files', async () => {
@@ -65,9 +67,9 @@ describe('downloads on the album page', () => {
     // Each song is one file under downloads/, named by server and song.
     const files = opfs.root.downloads();
     expect([...files.keys()].sort()).toEqual(
-      albumTracks.map((t) => downloadKey('demo', t.id)).sort(),
+      albumTracks.map((t) => downloadKey(ACCOUNT, t.id)).sort(),
     );
-    expect(files.get(downloadKey('demo', 't1'))).toHaveLength(64);
+    expect(files.get(downloadKey(ACCOUNT, 't1'))).toHaveLength(64);
     expect(server.requests.map((r) => r.url)).toEqual([
       'http://demo.local/Items/t1/Download',
       'http://demo.local/Items/t2/Download',
@@ -86,7 +88,9 @@ describe('downloads on the album page', () => {
     const user = userEvent.setup();
     await screen.findByRole('heading', { level: 1, name: 'Royalty Free' });
     await user.click(screen.getByRole('button', { name: 'Download' }));
-    const pause = await screen.findByRole('button', { name: /^Pause download, Downloading 0%/ });
+    const pause = await screen.findByRole('button', {
+      name: /^(Downloading 0%|Waiting to download), Pause download/,
+    });
     await user.click(pause);
     await user.click(await screen.findByRole('button', { name: 'Resume download' }));
     server.release();
@@ -210,11 +214,30 @@ describe('the Downloads screen', () => {
     await user.click(within(items[1]!).getByRole('button', { name: 'Remove Royalty Free' }));
     expect(await screen.findByText('Removed Royalty Free')).toBeInTheDocument();
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1));
-    expect([...opfs.root.downloads().keys()]).toEqual([downloadKey('demo', 't3')]);
+    expect([...opfs.root.downloads().keys()]).toEqual([downloadKey(ACCOUNT, 't3')]);
     expect(downloadedStore.get().has('t1')).toBe(false);
     // Undo asks for it again.
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(2));
+  });
+
+  it("another person on the same server sees none of the first person's downloads", async () => {
+    signInFake();
+    await download({ kind: 'album', id: 'al1', name: 'Royalty Free' }, albumTracks);
+    await waitFor(() => expect(downloadsStore.get().groups[0]?.status).toBe('done'));
+    await waitFor(() => expect(downloadedStore.get().has('t1')).toBe(true));
+    const { session } = sessionStore.get();
+    act(() => {
+      sessionStore.set({ ...sessionStore.get(), session: { ...session!, userId: 'u2' } });
+    });
+    expect(downloadsStore.get().groups).toEqual([]);
+    expect(downloadedStore.get().size).toBe(0);
+    expect(localUrls.size).toBe(0);
+    act(() => {
+      sessionStore.set({ ...sessionStore.get(), session: session! });
+    });
+    expect(downloadsStore.get().groups).toHaveLength(1);
+    await waitFor(() => expect(downloadedStore.get().has('t1')).toBe(true));
   });
 
   it('Make persistent asks the browser and says what it answered', async () => {

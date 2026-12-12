@@ -197,13 +197,16 @@ function DownloadItem({ view }: { view: DownloadGroupView }) {
       ? `${t(statusKey.failed)}: ${t(failureKey[view.failure])}`
       : t(statusKey[status]);
   const remove = () => {
-    void removeDownload(group.key).then((undo) => {
-      toast(t('downloads.removed', { name }), {
-        ...(undo && undo.tracks.length
-          ? { undo: () => void download(undo.target, undo.tracks) }
-          : {}),
-      });
-    });
+    removeDownload(group.key).then(
+      (undo) => {
+        toast(t('downloads.removed', { name }), {
+          ...(undo && undo.tracks.length
+            ? { undo: () => void download(undo.target, undo.tracks) }
+            : {}),
+        });
+      },
+      () => toast(t('downloads.removeFailed', { name }), { tone: 'danger' }),
+    );
   };
   return (
     <div className="flex flex-col gap-2 rounded-md border border-border bg-card p-3">

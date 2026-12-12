@@ -69,15 +69,17 @@ export function DownloadButton({
     );
   }
   const percent = Math.floor(view.progress * 100);
+  const label =
+    view.status === 'queued' ? t('download.queued') : t('download.downloading', { percent });
   return (
     <Button
       tone="secondary"
       className={size}
-      aria-label={`${t('download.pause')}, ${t('download.downloading', { percent })}`}
+      aria-label={`${label}, ${t('download.pause')}`}
       onClick={() => void pauseDownload(key)}
     >
       <Icon name="pause" className="size-4" />
-      {view.status === 'queued' ? t('download.queued') : t('download.downloading', { percent })}
+      {label}
     </Button>
   );
 }

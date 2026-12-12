@@ -38,6 +38,7 @@
     "retryItem": "{{name}} ફરી અજમાવો",
     "removeItem": "{{name}} કાઢી નાખો",
     "removed": "{{name}} કાઢી નાખ્યું",
+    "removeFailed": "{{name}} કાઢી શકાયું નહીં",
     "progress": "{{name}} નું ડાઉનલોડ",
     "list": "ડાઉનલોડ કરેલી વસ્તુઓ"
   }

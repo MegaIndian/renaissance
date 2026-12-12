@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DownloadManager,
   containerFor,
+  downloadAccount,
   downloadKey,
   formatBytes,
   groupKey,
@@ -281,7 +282,7 @@ function setup(extra: Partial<DownloadManagerDeps> = {}) {
 const albumRequest = (id = 'al1') => ({
   kind: 'album' as const,
   id,
-  serverId: SERVER,
+  account: SERVER,
   name: `Album ${id}`,
 });
 
@@ -335,7 +336,7 @@ describe('download manager', () => {
     const manager = env.make();
     await manager.init();
     await manager.add(albumRequest(), [track('t1'), track('t2')]);
-    await manager.add({ kind: 'track', id: 't1', serverId: SERVER, name: 'Track t1' }, [
+    await manager.add({ kind: 'track', id: 't1', account: SERVER, name: 'Track t1' }, [
       track('t1'),
     ]);
     await until(() => manager.snapshot.done.size === 2);
@@ -371,6 +372,29 @@ describe('download manager', () => {
     expect(env.storage.files.get(downloadKey(SERVER, 't1'))).toEqual(env.server.files.get('t1'));
   });
 
+  it('starts the file over when it resumes at another quality', async () => {
+    const env = setup();
+    env.server.add('t1', 40);
+    env.server.stallAfter = 12;
+    env.setQuality({ maxBitrate: 192_000 });
+    const manager = env.make({ concurrency: 1, checkpointBytes: 1000 });
+    await manager.init();
+    const group = await manager.add(albumRequest(), [track('t1')]);
+    await until(() => (manager.snapshot.groups[0]?.bytes ?? 0) === 12, '12 bytes');
+    await manager.pause(group.key);
+    await until(() => env.server.active === 0, 'stopped');
+    await flush();
+    expect(env.manifest.records.get(downloadKey(SERVER, 't1'))?.partialBitrate).toBe(192_000);
+    env.server.release();
+    env.setQuality('original');
+    await manager.resume(group.key);
+    await until(() => manager.snapshot.done.size === 1, 'done');
+    // No Range: the 12 bytes of the transcode are not followed by the rest of the original.
+    expect(env.server.requests.map((r) => r.range)).toEqual([undefined, undefined]);
+    expect(env.storage.files.get(downloadKey(SERVER, 't1'))).toEqual(env.server.files.get('t1'));
+    expect(manager.downloaded(SERVER, 't1')).toMatchObject({ partialBitrate: undefined });
+  });
+
   it('starts over when the server answers a Range request with the whole file', async () => {
     const env = setup();
     env.server.add('t1', 30);
@@ -379,16 +403,17 @@ describe('download manager', () => {
     env.manifest.records.set(downloadKey(SERVER, 't1'), {
       key: downloadKey(SERVER, 't1'),
       trackId: 't1',
-      serverId: SERVER,
+      account: SERVER,
       track: track('t1'),
       state: 'queued',
       attempts: 0,
+      partialBitrate: 0,
     });
     env.manifest.groups.set(groupKey(SERVER, 'album', 'al1'), {
       key: groupKey(SERVER, 'album', 'al1'),
       kind: 'album',
       id: 'al1',
-      serverId: SERVER,
+      account: SERVER,
       name: 'Album',
       trackIds: ['t1'],
       addedAt: '2026-12-10T00:00:00.000Z',
@@ -561,7 +586,7 @@ describe('download manager', () => {
     env.manifest.records.set('orphan', {
       key: 'orphan',
       trackId: 'o',
-      serverId: SERVER,
+      account: SERVER,
       track: track('o'),
       state: 'done',
       attempts: 0,
@@ -640,6 +665,47 @@ describe('download manager', () => {
     full = false;
     await manager.retry(group.key);
     await until(() => manager.snapshot.done.size === 1);
+  });
+
+  it('remove keeps the files asked for until prune lets them go', async () => {
+    const env = setup();
+    env.server.add('t1');
+    env.server.add('t2');
+    const manager = env.make();
+    await manager.init();
+    const group = await manager.add(albumRequest(), [track('t1'), track('t2')]);
+    await until(() => manager.snapshot.done.size === 2);
+    const playing = downloadKey(SERVER, 't1');
+    await manager.remove(group.key, new Set([playing]));
+    expect(manager.snapshot.groups).toEqual([]);
+    expect([...env.storage.files.keys()]).toEqual([playing]);
+    await manager.prune(new Set([playing]));
+    expect(env.storage.files.size).toBe(1);
+    await manager.prune();
+    expect(env.storage.files.size).toBe(0);
+    expect(env.manifest.records.size).toBe(0);
+    expect(manager.snapshot.done.size).toBe(0);
+  });
+
+  it('a manager that does not run the queue reads without sweeping, and reloads', async () => {
+    const env = setup();
+    env.server.add('t1', 40);
+    env.server.stallAfter = 8;
+    const runner = env.make({ checkpointBytes: 4 });
+    await runner.init();
+    await runner.add(albumRequest(), [track('t1')]);
+    await until(() => (env.storage.files.get(downloadKey(SERVER, 't1'))?.length ?? 0) >= 4);
+    const reader = env.make({ concurrency: 0 });
+    await reader.init({ sweep: false });
+    // The partial file the runner is writing is left alone.
+    expect(env.storage.files.has(downloadKey(SERVER, 't1'))).toBe(true);
+    expect(reader.snapshot.groups.map((g) => g.status)).toEqual(['queued']);
+    env.server.release();
+    await until(() => runner.snapshot.done.size === 1, 'done');
+    await reader.reload();
+    expect(reader.snapshot.groups.map((g) => g.status)).toEqual(['done']);
+    expect(reader.downloaded(SERVER, 't1')).toBeDefined();
+    expect(env.server.requests).toHaveLength(1);
   });
 
   it('holds the queue at concurrency 0 and starts when raised', async () => {
@@ -729,7 +795,7 @@ describe('download manager', () => {
     const manager = env.make();
     await manager.init();
     const a = await manager.add(albumRequest(), [track('t1')]);
-    await manager.add({ kind: 'playlist', id: 'p1', serverId: SERVER, name: 'P' }, [track('t1')]);
+    await manager.add({ kind: 'playlist', id: 'p1', account: SERVER, name: 'P' }, [track('t1')]);
     await flush();
     await manager.pause(a.key);
     env.server.open();
@@ -743,6 +809,8 @@ describe('download helpers', () => {
     expect(downloadKey('a_b', 'c')).not.toBe(downloadKey('a', 'b_c'));
     expect(downloadKey('s1', 'abc-123')).toMatch(/^[A-Za-z0-9%_]+$/);
     expect(groupKey('s1', 'album', 'x')).not.toBe(groupKey('s1', 'playlist', 'x'));
+    expect(downloadAccount('s1', 'u1')).not.toBe(downloadAccount('s1', 'u2'));
+    expect(downloadAccount('s~1', 'u')).not.toBe(downloadAccount('s', '1~u'));
   });
 
   it('sums the quota from the estimate and the downloads', () => {
@@ -782,6 +850,19 @@ describe('download helpers', () => {
       downloadQualityFor({ ...defaultSettings, wifiQuality: 'low', downloadQuality: 'original' }),
     ).toBe('original');
     expect(parseSettings({ downloadQuality: 'nonsense' }).downloadQuality).toBe('streaming');
+  });
+
+  it('keeps the original file only in a codec the device plays', () => {
+    expect(downloadQualityFor(defaultSettings, { codec: 'flac' })).toBe('original');
+    expect(downloadQualityFor(defaultSettings, { container: 'mp3' })).toBe('original');
+    expect(downloadQualityFor(defaultSettings, { codec: 'ape' })).toEqual({ maxBitrate: 320_000 });
+    expect(downloadQualityFor(defaultSettings, {})).toEqual({ maxBitrate: 320_000 });
+    expect(
+      downloadQualityFor({ ...defaultSettings, downloadQuality: 'original' }, { codec: 'wma' }),
+    ).toEqual({ maxBitrate: 320_000 });
+    expect(downloadQualityFor(defaultSettings, { codec: 'alac' }, ['mp3', 'aac'])).toEqual({
+      maxBitrate: 320_000,
+    });
   });
 });
 

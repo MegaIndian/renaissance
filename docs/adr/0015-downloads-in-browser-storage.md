@@ -21,9 +21,12 @@ rest of the site, so `navigator.storage.estimate()` and `persist()` cover it.
    answer replaces the file, a 416 or a `Content-Range` that starts elsewhere starts it over. Network
    failures and 5xx, 408, 429 are tried again after 1, 2, 4 and 8 seconds (capped at 30), then the
    song is failed; other 4xx fail at once. `QuotaExceededError`, from the file or the manifest, removes
-   the partial file, fails the song and holds the queue until the person retries or resumes.
-3. **Layout on web.** Files in OPFS `downloads/`, one per song, named `downloadKey(serverId, trackId)`
-   (each id percent-encoded so `_` can join them). Manifest in IndexedDB `renaissance-downloads`:
+   the partial file, fails the song and holds the queue until the person retries or resumes. The row
+   keeps the bitrate a partial file was started at; a resume at another quality starts the file over.
+3. **Per account, layout on web.** Downloads belong to one person on one server,
+   `downloadAccount(serverId, userId)`; another person signing in to the same server in the same
+   browser neither sees nor plays them. Files in OPFS `downloads/`, one per song, named
+   `downloadKey(account, trackId)` (each id percent-encoded so `_` can join them). Manifest in IndexedDB `renaissance-downloads`:
    `groups` (album, playlist, artist or song, its song ids, paused, added at) and `records` (per song:
    the `Track` as asked for, state, attempts, failure, and once done the file's bytes, container,
    bitrate (0 is the original file) and date). On start the manager sweeps: a file without a row is
@@ -31,18 +34,25 @@ rest of the site, so `navigator.storage.estimate()` and `persist()` cover it.
    is deleted.
 4. **Quality.** `downloadQuality` in settings: `streaming` (default) follows the Wi-Fi streaming
    quality, so the original file through `/Items/{id}/Download` when that is lossless and a transcode
-   capped at its bitrate otherwise; `original` always keeps the file. F35's screen will expose it.
+   capped at its bitrate otherwise; `original` always keeps the file. Either way a song whose codec
+   the device does not play directly (or whose codec is not known) is kept as a 320 kbps transcode,
+   since a download plays without the server. F35's screen will expose the setting.
 5. **The file first.** The player asks `localUrl(track)` before the stream: a downloaded song plays
    from an object URL of its file, direct, whether or not the server answers. The page's policy allows
-   `media-src blob:` for it. A song is marked downloaded only once its object URL exists.
-6. **One tab downloads.** The queue runs in the tab holding the Web Lock `renaissance-downloads`;
-   another tab shows and plays the downloads and takes the queue over when the first closes.
+   `media-src blob:` for it. A song is marked downloaded only once its object URL exists. Removing
+   the song playing (or the one after it) leaves its file until the player moves on.
+6. **One tab downloads.** The queue runs in the tab holding the Web Lock `renaissance-downloads`.
+   Another tab reads the manifest without sweeping, sends download, pause, resume, retry and remove
+   to the downloading tab over the BroadcastChannel `renaissance-downloads`, reads the manifest again
+   when told it changed, and takes the queue over when the first tab closes. A tab whose manager
+   could not start lets go of the lock.
 7. **Lazy.** The manager is its own chunk, loaded at start only when a hint in localStorage says this
    browser holds downloads; the shell carries the set of downloaded ids and the object URLs.
    A sign-out the person asked for removes the downloads with the library (F86).
 
 ## Consequences
 
-Browsers without OPFS writable streams (Safari before 26) get no Download buttons and a sentence
+The Downloads screen is web only for now; mobile downloads (native storage behind the same ports) and
+their screen come with the mobile offline work. Browsers without OPFS writable streams (Safari before 26) get no Download buttons and a sentence
 saying a newer browser is needed. Offline mode (Q19: detection, a switch, the queue and screens
 precached) builds on this; until then a screen opens offline only once the service worker holds it.

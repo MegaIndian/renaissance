@@ -27,11 +27,12 @@ export type DownloadKind = 'album' | 'playlist' | 'artist' | 'track';
 
 /** Something the person asked to download, with its songs in order. */
 export interface DownloadGroup {
-  /** `groupKey(serverId, kind, id)`. */
+  /** `groupKey(account, kind, id)`. */
   key: string;
   kind: DownloadKind;
   id: string;
-  serverId: string;
+  /** Whose download this is: `downloadAccount(serverId, userId)`. */
+  account: string;
   name: string;
   subtitle?: string | undefined;
   imageId?: string | undefined;
@@ -55,16 +56,21 @@ export interface DownloadedFile {
 export type DownloadFailure = 'quota' | 'http' | 'network';
 
 export interface DownloadRecord {
-  /** `downloadKey(serverId, trackId)`. */
+  /** `downloadKey(account, trackId)`. */
   key: string;
   trackId: string;
-  serverId: string;
+  account: string;
   /** The song as it was when asked for, so the list and offline playback need no server. */
   track: Track;
   state: 'queued' | 'failed' | 'done';
   attempts: number;
   failure?: DownloadFailure | undefined;
   file?: DownloadedFile | undefined;
+  /**
+   * Bits per second asked for when the partial file on the device was started (0 the original). A
+   * resume at another quality starts the file over rather than append one encoding to another.
+   */
+  partialBitrate?: number | undefined;
 }
 
 /** Where the manifest lives (IndexedDB on web). Every write is one row. */
@@ -121,9 +127,9 @@ export interface DownloadManagerDeps {
    * The URL for this song of this server at this quality; `null` when it cannot be fetched now
    * (signed out, signed in to another server, offline). Such songs wait for `kick()`.
    */
-  source: (track: Track, quality: StreamQuality, serverId: string) => string | null;
-  /** The quality for a download starting now (`downloadQualityFor(settings)`). */
-  quality: () => StreamQuality;
+  source: (track: Track, quality: StreamQuality, account: string) => string | null;
+  /** The quality for this song's download starting now (`downloadQualityFor(settings, track)`). */
+  quality: (track: Track) => StreamQuality;
   concurrency?: number;
   maxAttempts?: number;
   backoffMs?: number;
@@ -178,13 +184,21 @@ function encodePart(value: string): string {
   );
 }
 
-/** The manifest key and file name of one song from one server. */
-export function downloadKey(serverId: string, trackId: string): string {
-  return `${encodePart(serverId)}_${encodePart(trackId)}`;
+/**
+ * One person on one server: downloads belong to the account that asked for them, so another person
+ * signing in to the same server in the same browser neither sees nor plays them.
+ */
+export function downloadAccount(serverId: string, userId: string): string {
+  return `${encodePart(serverId)}~${encodePart(userId)}`;
 }
 
-export function groupKey(serverId: string, kind: DownloadKind, id: string): string {
-  return `${encodePart(serverId)}_${kind}_${encodePart(id)}`;
+/** The manifest key and file name of one song of one account. */
+export function downloadKey(account: string, trackId: string): string {
+  return `${encodePart(account)}_${encodePart(trackId)}`;
+}
+
+export function groupKey(account: string, kind: DownloadKind, id: string): string {
+  return `${encodePart(account)}_${kind}_${encodePart(id)}`;
 }
 
 /** `bytes 100-199/1000` → start and total; `null` when absent or malformed. */
@@ -253,7 +267,7 @@ type Outcome = 'done' | 'restart' | { retry: DownloadFailure } | { fail: Downloa
 export interface DownloadRequest {
   kind: DownloadKind;
   id: string;
-  serverId: string;
+  account: string;
   name: string;
   subtitle?: string | undefined;
   imageId?: string | undefined;
@@ -298,15 +312,23 @@ export class DownloadManager {
     return (this.deps.sleep ?? defaultSleep)(ms, signal);
   }
 
-  /** Reads the manifest, sweeps the storage against it and starts the queue. */
-  async init(): Promise<void> {
+  /**
+   * Reads the manifest, sweeps the storage against it and starts the queue. A manager that does not
+   * run the queue (`sweep: false`, web: another tab downloads) only reads: the tab downloading owns
+   * the files, and partial ones it adds after this read must not look stray here.
+   */
+  async init({ sweep = true }: { sweep?: boolean } = {}): Promise<void> {
+    if (!sweep) {
+      await this.reload();
+      return;
+    }
     const { groups, records } = await this.deps.manifest.load();
     for (const record of records) this.records.set(record.key, record);
     const sorted = [...groups].sort((a, b) => a.addedAt.localeCompare(b.addedAt));
     for (const group of sorted) {
       // A song whose row never made it (a reload between the two writes) is not in the group.
       const trackIds = group.trackIds.filter((id) =>
-        this.records.has(downloadKey(group.serverId, id)),
+        this.records.has(downloadKey(group.account, id)),
       );
       const kept = trackIds.length === group.trackIds.length ? group : { ...group, trackIds };
       if (kept !== group) await this.deps.manifest.putGroup(kept);
@@ -333,20 +355,40 @@ export class DownloadManager {
     this.pump();
   }
 
+  /**
+   * Reads the manifest again, without touching the storage: a manager that does not run the queue
+   * follows the one that does. Does nothing while jobs run here.
+   */
+  async reload(): Promise<void> {
+    if (this.running.size > 0 || this.destroyed) return;
+    const { groups, records } = await this.deps.manifest.load();
+    if (this.running.size > 0 || this.destroyed) return;
+    this.records = new Map(records.map((record) => [record.key, record]));
+    this.groups = new Map(
+      [...groups]
+        .sort((a, b) => a.addedAt.localeCompare(b.addedAt))
+        .map((group) => [group.key, group]),
+    );
+    this.doneCache = null;
+    this.ready = true;
+    this.emit();
+    this.pump();
+  }
+
   /** Download these songs as one group; asking again for the same group adds any new songs and resumes it. */
   async add(request: DownloadRequest, tracks: readonly Track[]): Promise<DownloadGroup> {
-    const key = groupKey(request.serverId, request.kind, request.id);
+    const key = groupKey(request.account, request.kind, request.id);
     const existing = this.groups.get(key);
     const ids = [...(existing?.trackIds ?? [])];
     for (const track of tracks) {
       if (!ids.includes(track.id)) ids.push(track.id);
-      const recordKey = downloadKey(request.serverId, track.id);
+      const recordKey = downloadKey(request.account, track.id);
       const record = this.records.get(recordKey);
       if (!record) {
         await this.write({
           key: recordKey,
           trackId: track.id,
-          serverId: request.serverId,
+          account: request.account,
           track,
           state: 'queued',
           attempts: 0,
@@ -359,7 +401,7 @@ export class DownloadManager {
       key,
       kind: request.kind,
       id: request.id,
-      serverId: request.serverId,
+      account: request.account,
       name: request.name,
       subtitle: request.subtitle,
       imageId: request.imageId,
@@ -403,7 +445,7 @@ export class DownloadManager {
     const group = this.groups.get(key);
     if (!group) return;
     for (const id of group.trackIds) {
-      const record = this.records.get(downloadKey(group.serverId, id));
+      const record = this.records.get(downloadKey(group.account, id));
       if (record?.state === 'failed') {
         await this.write({ ...record, state: 'queued', attempts: 0, failure: undefined });
       }
@@ -415,18 +457,30 @@ export class DownloadManager {
    * Removes the group, and the files of its songs no other group holds. Running jobs are stopped
    * first, so nothing is written after the file is gone.
    */
-  async remove(key: string): Promise<void> {
+  async remove(key: string, keep: ReadonlySet<string> = new Set()): Promise<void> {
     const group = this.groups.get(key);
     if (!group) return;
     this.groups.delete(key);
     await this.deps.manifest.deleteGroup(key);
     const owned = this.ownedKeys();
     for (const id of group.trackIds) {
-      const recordKey = downloadKey(group.serverId, id);
-      if (!owned.has(recordKey)) await this.drop(recordKey);
+      const recordKey = downloadKey(group.account, id);
+      if (!owned.has(recordKey) && !keep.has(recordKey)) await this.drop(recordKey);
     }
     this.emit();
     this.pump();
+  }
+
+  /**
+   * Drops the finished songs no group holds any more but `keep` (`remove` kept them for the song
+   * playing). The next `init` sweeps any that are left.
+   */
+  async prune(keep: ReadonlySet<string> = new Set()): Promise<void> {
+    const owned = this.ownedKeys();
+    const stray = [...this.records.keys()].filter((key) => !owned.has(key) && !keep.has(key));
+    if (!stray.length) return;
+    for (const key of stray) await this.drop(key);
+    this.emit();
   }
 
   /** Removes every download and every file in the storage, listed in the manifest or not. */
@@ -466,13 +520,13 @@ export class DownloadManager {
   }
 
   /** This song's record in any state, if a group holds it. */
-  recordOf(serverId: string, trackId: string): DownloadRecord | undefined {
-    return this.records.get(downloadKey(serverId, trackId));
+  recordOf(account: string, trackId: string): DownloadRecord | undefined {
+    return this.records.get(downloadKey(account, trackId));
   }
 
   /** The finished record of this song, if it has one. */
-  downloaded(serverId: string, trackId: string): DownloadRecord | undefined {
-    const record = this.records.get(downloadKey(serverId, trackId));
+  downloaded(account: string, trackId: string): DownloadRecord | undefined {
+    const record = this.records.get(downloadKey(account, trackId));
     return record?.state === 'done' ? record : undefined;
   }
 
@@ -510,7 +564,7 @@ export class DownloadManager {
   private ownedKeys(): Set<string> {
     const keys = new Set<string>();
     for (const group of this.groups.values()) {
-      for (const id of group.trackIds) keys.add(downloadKey(group.serverId, id));
+      for (const id of group.trackIds) keys.add(downloadKey(group.account, id));
     }
     return keys;
   }
@@ -519,7 +573,7 @@ export class DownloadManager {
   private runnable(recordKey: string): boolean {
     for (const group of this.groups.values()) {
       if (group.paused) continue;
-      if (group.trackIds.some((id) => downloadKey(group.serverId, id) === recordKey)) return true;
+      if (group.trackIds.some((id) => downloadKey(group.account, id) === recordKey)) return true;
     }
     return false;
   }
@@ -528,7 +582,7 @@ export class DownloadManager {
     for (const group of this.groups.values()) {
       if (group.paused) continue;
       for (const id of group.trackIds) {
-        const key = downloadKey(group.serverId, id);
+        const key = downloadKey(group.account, id);
         const record = this.records.get(key);
         if (record?.state === 'queued' && !this.running.has(key) && !this.blocked.has(key)) {
           return record;
@@ -571,8 +625,8 @@ export class DownloadManager {
     for (;;) {
       const record = this.records.get(key);
       if (!record || run.stop) return;
-      const quality = this.deps.quality();
-      const url = this.deps.source(record.track, quality, record.serverId);
+      const quality = this.deps.quality(record.track);
+      const url = this.deps.source(record.track, quality, record.account);
       if (!url) {
         this.blocked.add(key);
         return;
@@ -626,7 +680,16 @@ export class DownloadManager {
     quality: StreamQuality,
   ): Promise<Outcome> {
     const { storage } = this.deps;
+    const bitrate = quality === 'original' ? 0 : quality.maxBitrate;
     let offset = await storage.size(record.key);
+    if (offset > 0 && record.partialBitrate !== bitrate) {
+      // Bytes of another encoding (or of unknown origin): start the file over.
+      await storage.remove(record.key);
+      offset = 0;
+    }
+    if (offset === 0 && record.partialBitrate !== bitrate) {
+      await this.write({ ...record, partialBitrate: bitrate }, true);
+    }
     const headers: Record<string, string> = offset > 0 ? { Range: `bytes=${offset}-` } : {};
     const response = await this.deps.fetch(url, { headers, signal: run.controller.signal });
     const { status } = response;
@@ -703,11 +766,12 @@ export class DownloadManager {
         state: 'done',
         attempts: 0,
         failure: undefined,
+        partialBitrate: undefined,
         file: {
           name: record.key,
           bytes: run.received,
           container: containerFor(record.track, response.headers.get('content-type')),
-          bitrate: quality === 'original' ? 0 : quality.maxBitrate,
+          bitrate,
           downloadedAt: this.now().toISOString(),
         },
       },
@@ -746,7 +810,7 @@ export class DownloadManager {
     let queued = 0;
     let failure: DownloadFailure | null = null;
     for (const id of group.trackIds) {
-      const key = downloadKey(group.serverId, id);
+      const key = downloadKey(group.account, id);
       const record = this.records.get(key);
       const run = this.running.get(key);
       if (record?.state === 'done') {

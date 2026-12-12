@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { supportedLanguages } from './i18n';
 import type { PlaybackSettings } from './playback-policy';
+import type { Track } from './models';
 import type { StreamQuality } from './server-adapter';
 import { defaultPlaybackSettings } from './playback-policy';
 
@@ -24,7 +25,7 @@ export const qualityBitrate: Record<StreamingQuality, number> = {
 /**
  * What a download keeps (F34, F35): `streaming` follows the Wi-Fi streaming quality (F27), so the
  * original file when that is lossless and a transcode capped at its bitrate otherwise; `original`
- * always keeps the file as the server has it. The setting screen for it is F35's.
+ * keeps the file as the server has it. Either way a codec this device cannot play is transcoded. The setting screen for it is F35's.
  */
 export const DownloadQualitySetting = z.enum(['streaming', 'original']);
 export type DownloadQualitySetting = z.infer<typeof DownloadQualitySetting>;
@@ -69,9 +70,22 @@ export function playbackSettingsFrom(settings: Settings): PlaybackSettings {
   };
 }
 
-/** The quality a new download asks the server for under these settings. */
-export function downloadQualityFor(settings: Settings): StreamQuality {
-  if (settings.downloadQuality === 'original') return 'original';
-  const maxBitrate = qualityBitrate[settings.wifiQuality];
-  return maxBitrate === 0 ? 'original' : { maxBitrate };
+/**
+ * The quality a new download of this song asks the server for under these settings. The original
+ * file is kept only in a codec this device plays directly; any other song (or one whose codec is not
+ * known) is kept as a transcode at the highest step, since a download plays without the server.
+ */
+export function downloadQualityFor(
+  settings: Settings,
+  track?: Pick<Track, 'codec' | 'container'>,
+  directPlayCodecs: readonly string[] = defaultPlaybackSettings.directPlayCodecs,
+): StreamQuality {
+  const maxBitrate =
+    settings.downloadQuality === 'original' ? 0 : qualityBitrate[settings.wifiQuality];
+  if (maxBitrate !== 0) return { maxBitrate };
+  const codec = (track?.codec ?? track?.container)?.toLowerCase();
+  if (track && (codec === undefined || !directPlayCodecs.includes(codec))) {
+    return { maxBitrate: qualityBitrate.high };
+  }
+  return 'original';
 }
