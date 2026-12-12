@@ -1,0 +1,26 @@
+{
+  "utterance": "albums by lil wayne",
+  "note": "lookup_catalogue: the model looks up the artist's albums in the catalogue.",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "text",
+        "text": "Lil Wayne's albums from the catalogue."
+      },
+      {
+        "type": "tool_use",
+        "name": "lookup_catalogue",
+        "input": {
+          "query": "lil wayne",
+          "kind": "album"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}

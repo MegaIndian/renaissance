@@ -73,6 +73,17 @@ const schema = z.object({
   JELLYFIN_URL: optionalUrl,
   JELLYFIN_API_KEY: secret,
   ANTHROPIC_API_KEY: secret,
+  /**
+   * A folder of recorded model answers (JSON, keyed by utterance): the Ask path replays them
+   * instead of calling the model, with or without a key. For tests, e2e and judging.
+   */
+  RENAISSANCE_ASK_RECORDED: optionalText,
+  /** The household's model spend cap per calendar month, in US dollars; 0 turns the model off. */
+  RENAISSANCE_ASK_BUDGET_USD_MONTH: z.coerce.number().min(0).default(10),
+  /** Model calls one person may make a day (UTC); 0 means no daily limit. */
+  RENAISSANCE_ASK_DAILY_CALLS: z.coerce.number().int().min(0).default(200),
+  /** Asks per minute per person (on top of the per-address limit); 0 turns it off. */
+  RENAISSANCE_ASK_RATE_LIMIT: z.coerce.number().int().min(0).default(20),
   ANTHROPIC_INTENT_MODEL: z.string().trim().min(1).default('claude-opus-5-5'),
   ANTHROPIC_ENRICHMENT_MODEL: z.string().trim().min(1).default('claude-haiku-5-5'),
   LIDARR_URL: optionalUrl,
@@ -107,6 +118,13 @@ export interface HubConfig {
   contact: string | undefined;
   jellyfin: { url: string | undefined; apiKey: string | undefined };
   anthropic: { apiKey: string | undefined; intentModel: string; enrichmentModel: string };
+  ask: {
+    /** The recorded-answers folder; when set, the Ask path never calls the model. */
+    recordedDir: string | undefined;
+    budgetUsdPerMonth: number;
+    dailyCalls: number;
+    perMinute: number;
+  };
   lidarr: { url: string | undefined; apiKey: string | undefined; rootFolder: string | undefined };
   slskd: { url: string | undefined; apiKey: string | undefined };
   navidrome: { url: string | undefined; user: string | undefined; password: string | undefined };
@@ -151,6 +169,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       intentModel: e.ANTHROPIC_INTENT_MODEL,
       enrichmentModel: e.ANTHROPIC_ENRICHMENT_MODEL,
     },
+    ask: {
+      recordedDir: e.RENAISSANCE_ASK_RECORDED,
+      budgetUsdPerMonth: e.RENAISSANCE_ASK_BUDGET_USD_MONTH,
+      dailyCalls: e.RENAISSANCE_ASK_DAILY_CALLS,
+      perMinute: e.RENAISSANCE_ASK_RATE_LIMIT,
+    },
     lidarr: { url: e.LIDARR_URL, apiKey: e.LIDARR_API_KEY, rootFolder: e.LIDARR_ROOT_FOLDER },
     slskd: { url: e.SLSKD_URL, apiKey: e.SLSKD_API_KEY },
     navidrome: { url: e.NAVIDROME_URL, user: e.NAVIDROME_USER, password: e.NAVIDROME_PASSWORD },
@@ -174,6 +198,13 @@ export function describe(config: HubConfig): Record<string, string | number | bo
     anthropic: config.anthropic.apiKey !== undefined,
     intentModel: config.anthropic.intentModel,
     enrichmentModel: config.anthropic.enrichmentModel,
+    askModel: config.ask.recordedDir
+      ? 'recorded'
+      : config.anthropic.apiKey !== undefined && config.ask.budgetUsdPerMonth > 0
+        ? 'on'
+        : 'off',
+    askBudgetUsdPerMonth: config.ask.budgetUsdPerMonth,
+    askDailyCalls: config.ask.dailyCalls,
     lidarr: config.lidarr.url !== undefined && config.lidarr.apiKey !== undefined,
     slskd: config.slskd.url !== undefined && config.slskd.apiKey !== undefined,
     navidrome:

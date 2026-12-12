@@ -122,7 +122,14 @@ describe('GET /health', () => {
 describe('authentication', () => {
   it('needs a token on every route but /health, and 503 without Jellyfin', async () => {
     const { app } = await build();
-    for (const url of ['/requests', '/requests/x', '/events', '/catalogue/search?q=ab']) {
+    for (const url of [
+      '/requests',
+      '/requests/x',
+      '/events',
+      '/catalogue/search?q=ab',
+      '/rules',
+      '/budget',
+    ]) {
       expect((await app.inject({ url })).statusCode).toBe(401);
     }
     expect(
@@ -135,7 +142,7 @@ describe('authentication', () => {
       ).statusCode,
     ).toBe(401);
     // The routes F61 leaves to later lanes are not there at all.
-    for (const url of ['/me', '/collection', '/rules', '/budget']) {
+    for (const url of ['/me', '/collection']) {
       expect((await app.inject({ url, headers: auth() })).statusCode).toBe(404);
     }
     await app.close();

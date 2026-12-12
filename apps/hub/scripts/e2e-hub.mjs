@@ -7,10 +7,13 @@
  * Navidrome are the unit tests' in-memory fakes (a download takes two transfer polls); Jellyfin's
  * library holds one song, "Carefree" by Kevin MacLeod, so its row is added at once. Nothing outside
  * this process is contacted. Started by `apps/web/playwright.config.ts`; token `e2e-token`, port
- * 8787 (the web app's default hub address for the host it is served from).
+ * 8787 (the web app's default hub address for the host it is served from). The Ask answer replays
+ * the committed recorded answers (`fixtures/ask`), so no model and no key are involved.
  *
  *   node --disable-warning=ExperimentalWarning --import tsx apps/hub/scripts/e2e-hub.mjs
  */
+import { fileURLToPath } from 'node:url';
+
 import { buildApp } from '../src/app.ts';
 import { staticAuthenticator } from '../src/auth/authenticator.ts';
 import { loadConfig } from '../src/config.ts';
@@ -126,6 +129,8 @@ const app = await buildApp({
     RENAISSANCE_HUB_HOST: '127.0.0.1',
     RENAISSANCE_HUB_CORS_ORIGINS: origins,
     RENAISSANCE_HUB_RATE_LIMIT: '0',
+    RENAISSANCE_ASK_RATE_LIMIT: '0',
+    RENAISSANCE_ASK_RECORDED: fileURLToPath(new URL('../fixtures/ask', import.meta.url)),
     JELLYFIN_URL: 'http://jellyfin.e2e',
     LIDARR_ROOT_FOLDER: '/files/media/music',
   }),

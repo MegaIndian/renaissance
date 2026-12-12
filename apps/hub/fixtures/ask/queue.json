@@ -1,0 +1,25 @@
+{
+  "utterance": "queue duck",
+  "note": "queue: the first library track found (Fluffing a Duck).",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "text",
+        "text": "Adding it to the end of the queue."
+      },
+      {
+        "type": "tool_use",
+        "name": "queue",
+        "input": {
+          "trackIds": ["$library.tracks.0.id"]
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}

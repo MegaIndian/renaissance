@@ -1,59 +1,80 @@
 /**
- * POST /ask: the Ask bar's endpoint (F75, F76). Phase 0 stub.
+ * POST /ask: the Ask bar's answer (F75, F76, ADR 0010). JSON by default; with `?stream=1` (or
+ * `Accept: text/event-stream`) the hub's library hits go first as an `instant` event and the full
+ * answer follows as `answer`, so the apps show the cards as soon as the model is done.
  *
- * The rule this route will live by (ADR 0007): the model acts only through a fixed tool set on real
- * data. It can never name a song, album or artist that a tool did not return. The stub returns the
- * fixed tool list and no actions, so clients can be built against the shape now.
+ * Its own rate limit, per caller (the token's hash, never the token), on top of the hub's per
+ * address one: one person typing fast cannot spend the household's budget in a minute.
  */
-import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
+import { createHash } from 'node:crypto';
 
-export const askTools = [
-  'search_library',
-  'lookup_catalogue',
-  'play',
-  'queue',
-  'make_playlist',
-  'request',
-  'set_rule',
-  'explain',
-] as const;
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 
-export const AskRequest = z.object({
-  text: z.string().trim().min(1).max(2000),
-  language: z.enum(['en', 'gu']).optional(),
-  userId: z.string().min(1).optional(),
-});
+import { AskRequest } from '@renaissance/core/ask';
 
-export const AskAction = z.object({
-  tool: z.enum(askTools),
-  /** Arguments as the tool received them; every id must come from a previous tool result. */
-  input: z.record(z.string(), z.unknown()),
-  /** One line in words saying what happened, for the card. */
-  summary: z.string(),
-  undoable: z.boolean(),
-});
+import type { AskInput, Engine } from '../ask/engine.js';
+import type { Authenticator } from '../auth/authenticator.js';
+import { requireProfile, tokenFrom } from '../auth/plugin.js';
 
-export const AskResponse = z.object({
-  status: z.enum(['ok', 'not_implemented']),
-  message: z.string(),
-  actions: z.array(AskAction),
-  tools: z.array(z.enum(askTools)),
-});
-export type AskResponse = z.infer<typeof AskResponse>;
+export { askTools } from '@renaissance/core/ask';
 
-export async function askRoutes(app: FastifyInstance): Promise<void> {
-  app.post('/ask', async (request, reply) => {
-    const parsed = AskRequest.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid_request', issues: parsed.error.issues });
-    }
-    const response: AskResponse = {
-      status: 'not_implemented',
-      message: 'The intent engine arrives in phase 2. Nothing was invented and nothing was done.',
-      actions: [],
-      tools: [...askTools],
-    };
-    return reply.code(501).send(response);
-  });
+/** The rate-limit key: a hash of the caller's token, else the address. */
+export function askCaller(request: FastifyRequest): string {
+  const token = tokenFrom(request);
+  return token
+    ? `ask:${createHash('sha256').update(token).digest('hex').slice(0, 32)}`
+    : `ask:${request.ip}`;
+}
+
+export async function askRoutes(
+  app: FastifyInstance,
+  deps: { authenticator: Authenticator; engine: Engine; perMinute: number },
+): Promise<void> {
+  const limit =
+    deps.perMinute > 0
+      ? { rateLimit: { max: deps.perMinute, timeWindow: '1 minute', keyGenerator: askCaller } }
+      : {};
+  app.post(
+    '/ask',
+    { preHandler: requireProfile(deps.authenticator), bodyLimit: 16 * 1024, config: limit },
+    async (request, reply) => {
+      const parsed = AskRequest.safeParse(request.body);
+      if (!parsed.success)
+        return reply.code(400).send({ error: 'invalid_request', issues: parsed.error.issues });
+      const input: AskInput = {
+        profile: request.profile!,
+        token: request.callerToken!,
+        text: parsed.data.text,
+      };
+      if (parsed.data.language) input.language = parsed.data.language;
+      const wantsStream =
+        (request.query as { stream?: string }).stream === '1' ||
+        (request.headers.accept ?? '').includes('text/event-stream');
+      if (!wantsStream) return deps.engine.ask(input);
+
+      const origin = reply.getHeader('access-control-allow-origin');
+      reply.hijack();
+      reply.raw.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache, no-transform',
+        ...(origin ? { 'access-control-allow-origin': String(origin), vary: 'Origin' } : {}),
+      });
+      const send = (event: string, data: unknown) =>
+        reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      try {
+        const answer = await deps.engine.ask({
+          ...input,
+          onInstant: (instant) => send('instant', instant),
+        });
+        send('answer', answer);
+      } catch (error) {
+        request.log.error(
+          { kind: 'ask', error: error instanceof Error ? error.message : String(error) },
+          'ask failed',
+        );
+        send('error', { error: 'ask_failed' });
+      }
+      reply.raw.end();
+    },
+  );
 }

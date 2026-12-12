@@ -1,0 +1,19 @@
+{
+  "utterance": "play the broken one",
+  "note": "invalid JSON: the tool input is not an object; the hub refuses it (invalid_input) and runs nothing.",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "tool_use",
+        "name": "play",
+        "input": "{\"itemId\": \"$library.tracks.0.id\", \"kind\""
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}
