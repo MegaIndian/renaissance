@@ -238,6 +238,14 @@ export const CollectionItem = z.object({
 });
 export type CollectionItem = z.infer<typeof CollectionItem>;
 
+/**
+ * `GET /collection/added-by` (F87): who in the house brought an item onto the server, by Jellyfin
+ * id: the profile whose request turned Ready for it. Only names, only what is on the server, and
+ * never the caller's own (the apps show nothing for "you").
+ */
+export const AddedBy = z.object({ item: z.string().min(1), name: z.string().min(1) });
+export type AddedBy = z.infer<typeof AddedBy>;
+
 /** `POST /collection`: a Jellyfin item already on the server becomes the caller's, at once. */
 export const NewCollectionEntry = z.object({ item: z.string().min(1).max(64) });
 export type NewCollectionEntry = z.infer<typeof NewCollectionEntry>;

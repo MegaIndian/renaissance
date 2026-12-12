@@ -6,6 +6,7 @@ import { Link, useSearchParams } from 'react-router';
 
 import { playNow } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
+import { addedByNote, useAddedBy } from '../lib/added-by';
 import { loadMe, meStore } from '../lib/house-requests';
 import { hubStore } from '../lib/hub';
 import { useMode } from '../lib/mode';
@@ -82,6 +83,8 @@ export function Library() {
     params.get('view') === 'list' ? 'list' : section === 'tracks' ? 'list' : 'grid';
   // F86: the profile's collection, once the hub has answered; "Mine" waits for it.
   const index = useCollectionIndex();
+  // F87: "added by <name>" on songs and albums someone else brought in (advanced mode only).
+  const addedBy = useAddedBy();
   const mineOnly = params.get('mine') === '1' && !!index;
   // F86: an admin in advanced mode can see the whole house's collections from Mine, as on Requests.
   const hub = useStoreValue(hubStore);
@@ -323,7 +326,12 @@ export function Library() {
               </>
             ) : null}
           </div>
-          {empty(tracks.length) ?? <TrackList tracks={tracks} />}
+          {empty(tracks.length) ?? (
+            <TrackList
+              tracks={tracks}
+              noteOf={addedBy.size ? (x) => addedByNote(addedBy, x.id, t) : undefined}
+            />
+          )}
         </>
       ) : null}
       {!house && section === 'albums' ? (
@@ -333,7 +341,7 @@ export function Library() {
               {t('library.albumsCount', { count: albums.length })}
             </p>
           ) : null}
-          {empty(albums.length) ?? <AlbumGrid albums={albums} view={view} />}
+          {empty(albums.length) ?? <AlbumGrid albums={albums} view={view} addedBy={addedBy} />}
         </>
       ) : null}
       {!house && (section === 'artists' || section === 'albumArtists') ? (
@@ -440,7 +448,15 @@ function CardGrid<T>({
   );
 }
 
-function AlbumGrid({ albums, view }: { albums: Album[]; view: View }) {
+function AlbumGrid({
+  albums,
+  view,
+  addedBy,
+}: {
+  albums: Album[];
+  view: View;
+  addedBy: ReadonlyMap<string, string>;
+}) {
   const rowHeight = useTrackRowHeight();
   if (view === 'list') {
     return (
@@ -448,7 +464,7 @@ function AlbumGrid({ albums, view }: { albums: Album[]; view: View }) {
         items={albums}
         rowHeight={rowHeight}
         keyOf={(a) => a.id}
-        renderItem={(album) => <AlbumListRow album={album} />}
+        renderItem={(album) => <AlbumListRow album={album} addedBy={addedBy} />}
       />
     );
   }
@@ -456,7 +472,7 @@ function AlbumGrid({ albums, view }: { albums: Album[]; view: View }) {
     <CardGrid
       items={albums}
       keyOf={(a) => a.id}
-      render={(album) => <LibraryAlbumCard album={album} />}
+      render={(album) => <LibraryAlbumCard album={album} addedBy={addedBy} />}
     />
   );
 }
@@ -470,7 +486,7 @@ function useMineNote(album: Album): string | undefined {
 /** Library sections Mine narrows; the whole house replaces only these. */
 const mineSections: readonly Section[] = ['tracks', 'albums', 'artists', 'albumArtists'];
 
-function AlbumListRow({ album }: { album: Album }) {
+function AlbumListRow({ album, addedBy }: { album: Album; addedBy: ReadonlyMap<string, string> }) {
   const { t } = useTranslation();
   const note = useMineNote(album);
   return (
@@ -485,6 +501,7 @@ function AlbumListRow({ album }: { album: Album }) {
             album.artistName || t('library.unknownArtist'),
             album.year,
             album.trackCount ? t('album.tracks', { count: album.trackCount }) : null,
+            addedByNote(addedBy, album.id, t),
             note,
           ]
             .filter(Boolean)
@@ -496,13 +513,22 @@ function AlbumListRow({ album }: { album: Album }) {
   );
 }
 
-function LibraryAlbumCard({ album }: { album: Album }) {
+function LibraryAlbumCard({
+  album,
+  addedBy,
+}: {
+  album: Album;
+  addedBy: ReadonlyMap<string, string>;
+}) {
   const { t } = useTranslation();
   const plus = usePlus(album.id, album.artistIds);
+  const note = [addedByNote(addedBy, album.id, t), plus === 'mine' ? t('catalogue.mine') : '']
+    .filter(Boolean)
+    .join(' · ');
   return (
     <AlbumCard
       album={album}
-      {...(plus === 'mine' ? { note: t('catalogue.mine') } : {})}
+      {...(note ? { note } : {})}
       {...(plus === 'add'
         ? {
             action: <AddToMine id={album.id} title={titleOf(album, t)} through={album.artistIds} />,

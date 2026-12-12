@@ -35,10 +35,13 @@ export function TrackList({
   tracks,
   showNumber = false,
   hideAlbumLink = false,
+  noteOf,
 }: {
   tracks: Track[];
   showNumber?: boolean;
   hideAlbumLink?: boolean;
+  /** A note after a row's subtitle, such as "added by Kevin" (F87). */
+  noteOf?: ((track: Track) => string | undefined) | undefined;
 }) {
   const player = usePlayer();
   const rowHeight = useTrackRowHeight();
@@ -56,6 +59,7 @@ export function TrackList({
           showNumber={showNumber}
           showArt={!showNumber}
           hideAlbumLink={hideAlbumLink}
+          note={noteOf?.(track)}
           playing={track.id === currentId}
           paused={paused}
           onPlay={() => playNow(tracks, i)}

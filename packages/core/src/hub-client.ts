@@ -6,6 +6,7 @@
 import { z } from 'zod';
 
 import {
+  AddedBy,
   AlreadyHere,
   AlreadyRequested,
   CatalogueSearch,
@@ -152,6 +153,8 @@ export function createHubClient(options: HubClientOptions) {
         'GET',
         scope === 'house' ? '/collection?scope=house' : '/collection',
       ),
+    /** Who else in the house brought each item onto the server with a request (F87). */
+    addedBy: () => call(AddedBy.array(), 'GET', '/collection/added-by'),
     /** Files a Jellyfin item the server already has: instant; 404 `not_in_library` otherwise. */
     addToCollection: (item: string) => call(CollectionItem, 'POST', '/collection', { item }),
     /** Takes one of the caller's own rows out; the file stays on the server. */

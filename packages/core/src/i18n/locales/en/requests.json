@@ -45,6 +45,7 @@
     "code": "Code: {{reason}}",
     "detailEnglish": "These details are in English",
     "noDetail": "The hub wrote nothing more about this one",
-    "inCollection": "In your collection"
+    "inCollection": "In your collection",
+    "readyFor": "{{title}} is ready for {{name}}"
   }
 }

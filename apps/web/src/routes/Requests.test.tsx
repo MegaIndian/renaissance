@@ -7,6 +7,7 @@ import { houseStore, resetHouseForTests } from '../lib/house-requests';
 import { requestsStore, setHubForTests } from '../lib/hub';
 import { setLanguage } from '../lib/i18n';
 import { updateSettings } from '../lib/settings';
+import { toastStore } from '../lib/toast';
 import { request } from '../test/hub';
 import { renderWithI18n } from '../test/render';
 import { Requests } from './Requests';
@@ -321,6 +322,37 @@ describe('Requests tab', () => {
     await user.click(screen.getByRole('radio', { name: 'Mine' }));
     expect(screen.getByText('Fireman')).toBeInTheDocument();
     expect(screen.queryByText('Tum Hi Ho')).toBeNull();
+  });
+
+  it("tells an admin in Whole house when someone else's request is Ready, and only there (F87)", async () => {
+    updateSettings({ mode: 'advanced' });
+    const moms = request({
+      id: '88888888-8888-4888-8888-888888888881',
+      title: 'Tum Hi Ho',
+      artist: 'Arijit Singh',
+      requestedBy: 'u-mom',
+      requestedByName: 'Mom',
+      status: 'downloading',
+    });
+    const own = request({ id: '88888888-8888-4888-8888-888888888882', status: 'downloading' });
+    const admin = client('admin', {
+      requests: vi.fn(async (scope?: string) => (scope === 'house' ? [moms, own] : [own])),
+    });
+    setHubForTests(admin.client);
+    toastStore.set(null);
+    renderWithI18n(<Requests />);
+    const user = userEvent.setup();
+    // In Mine the house stream is closed: nothing about Mom's song reaches this device.
+    expect(admin.spies.events).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole('radio', { name: 'Whole house' }));
+    await screen.findByText(/asked by Mom/);
+    act(() => admin.emitHouse({ type: 'request', request: { ...moms, status: 'ready' } }));
+    act(() => admin.emitHouse({ type: 'ready', request: { ...moms, status: 'ready' } }));
+    expect(toastStore.get()?.message).toBe('Tum Hi Ho is ready for Mom');
+    toastStore.set(null);
+    // The admin's own request: their own stream says it, the house does not say it twice.
+    act(() => admin.emitHouse({ type: 'ready', request: { ...own, status: 'ready' } }));
+    expect(toastStore.get()).toBeNull();
   });
 
   it("keeps a member's Failed in the whole house when the stream beats the retry's answer", async () => {

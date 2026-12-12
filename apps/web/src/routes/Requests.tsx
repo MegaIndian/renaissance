@@ -17,6 +17,7 @@ import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusPill } from '../components/StatusPill';
 import {
+  askedBy,
   followHouse,
   houseStore,
   loadMe,
@@ -73,9 +74,20 @@ export function Requests() {
   useEffect(() => {
     if (hub.client && hub.status === 'ready') loadMe(hub.client);
   }, [hub.client, hub.status]);
+  // In Whole house an admin hears when someone else's request turns Ready (F87).
+  const userId = hub.userId;
   useEffect(() => {
-    if (house && hub.client) return followHouse(hub.client);
-  }, [house, hub.client]);
+    if (!house || !hub.client) return;
+    return followHouse(hub.client, (request) => {
+      if (askedBy(request, userId)) return;
+      toast(
+        t('requests.readyFor', {
+          title: request.matched?.title ?? request.title,
+          name: request.requestedByName,
+        }),
+      );
+    });
+  }, [house, hub.client, userId, t]);
 
   // A song that arrived while this tab was closed is not in the saved library yet: read it again.
   const missing = list.some((r) => r.status === 'ready' && r.kind === 'track' && !requestTrack(r));
@@ -181,7 +193,7 @@ function RequestRow({
   // F86: a Ready song is filed in the collection of everyone who asked for it.
   const index = useCollectionIndex();
   const me = useStoreSlice(hubStore, (s) => s.userId);
-  const asked = request.requestedBy === me || (!!me && !!request.watchers?.includes(me));
+  const asked = askedBy(request, me);
   const inCollection = asked && ready && !!track && !!index && ownsTrack(index, track);
   const progress = visibleProgress(request.status, request.progress);
   const words = progress ? progressWords(progress, t) : '';

@@ -39,6 +39,7 @@ export function TrackRow({
   showArt = true,
   showNumber = false,
   subtitle,
+  note,
   menuExtra,
   hideAlbumLink,
   hideArtistLink,
@@ -56,6 +57,8 @@ export function TrackRow({
   showNumber?: boolean;
   /** Replaces the artist and album line; an empty string leaves the line out. */
   subtitle?: string;
+  /** Added after the subtitle, such as "added by Kevin" (F87). */
+  note?: string | undefined;
   menuExtra?: MenuItem[];
   hideAlbumLink?: boolean;
   hideArtistLink?: boolean;
@@ -72,6 +75,7 @@ export function TrackRow({
       [track.artistName || t('library.unknownArtist'), track.albumTitle]
         .filter(Boolean)
         .join(' · '),
+    note,
     mine ? t('catalogue.mine') : '',
   ]
     .filter(Boolean)

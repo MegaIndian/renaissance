@@ -45,6 +45,7 @@
     "code": "કોડ: {{reason}}",
     "detailEnglish": "આ વિગતો અંગ્રેજીમાં છે",
     "noDetail": "હબે આ વિશે વધુ કંઈ લખ્યું નથી",
-    "inCollection": "તમારા સંગ્રહમાં"
+    "inCollection": "તમારા સંગ્રહમાં",
+    "readyFor": "{{name}} માટે {{title}} તૈયાર છે"
   }
 }

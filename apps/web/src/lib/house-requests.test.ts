@@ -1,8 +1,9 @@
 import { HubClientError } from '@renaissance/core';
-import type { HubClient } from '@renaissance/core';
+import type { HubClient, HubEvent } from '@renaissance/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  askedBy,
   followHouse,
   houseStore,
   loadMe,
@@ -72,6 +73,34 @@ describe('the whole house (F63)', () => {
     putHouseRequest(failed);
     putHouseRequest(request({ status: 'requested', updatedAt: '2026-12-12T10:00:00.000Z' }));
     expect(houseStore.get().requests.get(failed.id)?.status).toBe('failed');
+  });
+
+  it('hears each request turn Ready once on the house stream (F87)', async () => {
+    let emit: ((event: HubEvent) => void) | null = null;
+    const client = {
+      requests: vi.fn().mockResolvedValue([request({ status: 'downloading' })]),
+      events: vi.fn((on: (event: HubEvent) => void) => {
+        emit = on;
+        return () => {};
+      }),
+    } as unknown as HubClient;
+    const ready: string[] = [];
+    const stop = followHouse(client, (r) => ready.push(r.id));
+    await flush();
+    const done = request({ status: 'ready', updatedAt: '2026-12-12T10:00:00.000Z' });
+    emit!({ type: 'request', request: done });
+    emit!({ type: 'ready', request: done });
+    // The same Ready again (a reconnect, a second watcher's copy) says nothing new.
+    emit!({ type: 'ready', request: done });
+    expect(ready).toEqual([done.id]);
+    stop();
+  });
+
+  it('knows whether this profile asked or joined', () => {
+    expect(askedBy(request({ requestedBy: 'u1' }), 'u1')).toBe(true);
+    expect(askedBy(request({ requestedBy: 'u-mom', watchers: ['u1'] }), 'u1')).toBe(true);
+    expect(askedBy(request({ requestedBy: 'u-mom' }), 'u1')).toBe(false);
+    expect(askedBy(request({ requestedBy: 'u1' }), null)).toBe(false);
   });
 
   it('remembers Mine or Whole house per profile', () => {

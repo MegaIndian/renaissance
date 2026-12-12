@@ -1,6 +1,7 @@
 /** A hub for component tests: catalogue answers by query, requests in memory, events on demand. */
 import { HubClientError } from '@renaissance/core';
 import type {
+  AddedBy,
   CatalogueSearch,
   CatalogueSong,
   CollectionItem,
@@ -75,6 +76,8 @@ export function fakeHub(
     list?: MusicRequest[] | Error;
     /** `GET /collection` (F86); left out, the hub answers 404 as one without collections does. */
     collection?: CollectionItem[];
+    /** `GET /collection/added-by` (F87); left out, the hub answers 404 as an older one does. */
+    addedBy?: AddedBy[];
     /** `POST /collection`; by default the item is filed for u1. */
     addToCollection?: (item: string) => CollectionItem | Error;
   } = {},
@@ -115,6 +118,10 @@ export function fakeHub(
       const out = options.addToCollection?.(item) ?? entry(item);
       if (out instanceof Error) throw out;
       return out;
+    }),
+    addedBy: vi.fn(async () => {
+      if (!options.addedBy) throw new HubClientError(404, 'not_found');
+      return options.addedBy;
     }),
     removeFromCollection: vi.fn(async (id: number) => entry('removed', { id })),
     /** `GET /me`: a member, so no screen offers the whole house unless a test says otherwise. */
