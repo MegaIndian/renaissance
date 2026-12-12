@@ -1,6 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import { Icon } from './Icon';
@@ -51,12 +50,10 @@ export function Menu({
   const [shift, setShift] = useState(0);
   /** Shown as a sheet along the bottom: the screen is narrower than the popover. */
   const [sheet, setSheet] = useState(false);
-  /** Where the sheet is drawn: the trigger's landmark, outside any row that boxes fixed content. */
-  const [host, setHost] = useState<HTMLElement | null>(null);
-  const [active, setActive] = useState(0);
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const shade = useRef<HTMLDivElement>(null);
   const scroller = useScrollContainer();
 
   // Measured before paint: the list must exist to be measured, and a state change inside a layout
@@ -71,6 +68,8 @@ export function Menu({
     if (!open) return;
     const onDown = (event: MouseEvent | TouchEvent): void => {
       const target = event.target as Node;
+      // The sheet's backdrop closes it on its own click, so the tap never reaches what is under it.
+      if (shade.current?.contains(target)) return;
       if (!list.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
@@ -86,6 +85,8 @@ export function Menu({
     const container = scroller?.current;
     container?.addEventListener('scroll', place, { passive: true });
     window.addEventListener('resize', place);
+    // Focus starts on the first item, also when a resize turns the popover into the sheet (or back)
+    // and the list is drawn anew; the arrow keys go on from the focused item (`onKeyDown`).
     const first = list.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])');
     first?.focus();
     return () => {
@@ -96,15 +97,14 @@ export function Menu({
     };
   }, [open, scroller, sheet, align]);
 
-  const enabled = items.filter((i) => !i.disabled);
-
   const onKeyDown = (event: React.KeyboardEvent): void => {
+    const nodes = [
+      ...(list.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []),
+    ];
+    // The arrows go on from the item that has focus, whatever moved it there.
+    const active = Math.max(0, nodes.indexOf(document.activeElement as HTMLElement));
     const focusAt = (index: number): void => {
-      const next = (index + enabled.length) % enabled.length;
-      setActive(next);
-      list.current
-        ?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')
-        [next]?.focus();
+      nodes[(index + nodes.length) % nodes.length]?.focus();
     };
     switch (event.key) {
       case 'ArrowDown':
@@ -121,7 +121,7 @@ export function Menu({
         break;
       case 'End':
         event.preventDefault();
-        focusAt(enabled.length - 1);
+        focusAt(nodes.length - 1);
         break;
       case 'Escape':
       case 'Tab':
@@ -181,8 +181,20 @@ export function Menu({
       <span className="sr-only">{t('actions.menu')}</span>
     </div>
   );
-  // The sheet dims the screen behind it; a tap there closes it (the outside-click handler above).
-  const backdrop = <div aria-hidden className="fixed inset-0 z-40 bg-background/60" />;
+  // The sheet dims the screen behind it. A tap there closes it on the click, which the backdrop
+  // takes itself: closing on the press would let the click land on the row or tab underneath.
+  const backdrop = (
+    <div
+      ref={shade}
+      aria-hidden
+      onClick={(event) => {
+        event.preventDefault();
+        setOpen(false);
+        button.current?.focus();
+      }}
+      className="fixed inset-0 z-40 bg-background/60"
+    />
+  );
 
   return (
     <div className={`relative ${className}`}>
@@ -194,9 +206,7 @@ export function Menu({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => {
-          setActive(0);
           setSheet(needsSheet());
-          setHost(button.current?.closest<HTMLElement>(LANDMARKS) ?? document.body);
           setOpen((o) => !o);
         }}
         className={
@@ -207,17 +217,8 @@ export function Menu({
       >
         {trigger ?? <Icon name={icon} className="size-4" />}
       </button>
-      {open
-        ? sheet && host
-          ? createPortal(
-              <>
-                {backdrop}
-                {menu}
-              </>,
-              host,
-            )
-          : menu
-        : null}
+      {open && sheet ? backdrop : null}
+      {open ? menu : null}
     </div>
   );
 }
@@ -244,12 +245,6 @@ export function flipsAbove(
   const roomAbove = anchor.top - top;
   return height + GAP_PX > roomBelow && roomAbove > roomBelow;
 }
-
-/**
- * A song row is a size container, which boxes `position: fixed` content inside it, so the sheet is
- * drawn into the landmark around the trigger instead: still inside a landmark for screen readers.
- */
-const LANDMARKS = 'main, header, footer, nav, aside, [role="dialog"]';
 
 /** Space kept between a popover and the screen's edge, in CSS pixels. */
 const EDGE_PX = 8;

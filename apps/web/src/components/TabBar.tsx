@@ -89,6 +89,7 @@ export function TabBar() {
           type="button"
           aria-label={t('nav.more')}
           aria-haspopup="dialog"
+          aria-expanded={sheetOpen}
           onClick={() => setSheetOpen(true)}
           className={tab(false)}
         >

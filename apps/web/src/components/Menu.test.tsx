@@ -135,7 +135,7 @@ describe('Menu placement', () => {
     expect(shiftInside(null, menu(200), 'end')).toBe(0);
   });
 
-  it('a screen narrower than the list gets a sheet along the bottom edge, inside the landmark, every item whole', async () => {
+  it('a screen narrower than the list gets a sheet along the bottom edge, every item whole', async () => {
     setLanguage('en');
     const width = window.innerWidth;
     window.innerWidth = 360;
@@ -146,7 +146,6 @@ describe('Menu placement', () => {
       const menu = screen.getByRole('menu');
       expect(menu).toHaveAttribute('data-placement', 'sheet');
       expect(menu.className).toContain('fixed');
-      expect(menu.closest('main')).not.toBeNull();
       expect(screen.getAllByRole('menuitem')).toHaveLength(6);
       for (const item of screen.getAllByRole('menuitem'))
         expect(item.querySelector('.truncate')).toBeNull();
@@ -155,5 +154,18 @@ describe('Menu placement', () => {
       window.innerWidth = width;
       document.documentElement.style.fontSize = '';
     }
+  });
+
+  it('the arrow keys go on from the item that has focus', async () => {
+    setLanguage('en');
+    renderMenu();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'More for Carefree' }));
+    const items = screen.getAllByRole('menuitem');
+    items[3]?.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(items[4]).toHaveFocus();
+    await user.keyboard('{ArrowUp}{ArrowUp}');
+    expect(items[2]).toHaveFocus();
   });
 });

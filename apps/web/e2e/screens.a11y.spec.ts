@@ -455,9 +455,7 @@ for (const width of [390, 320] as const) {
       await textSize(page, 200);
       await page.setViewportSize({ width, height: 844 });
       await signInPlaying(page, `mode=${mode}`);
-      await visit(page, '/album/al1');
       const cut: string[] = [];
-      // Song rows: the title and the artist line are whole; the row's name still says both.
       // Song rows, on an album (numbers) and an artist (art, artist line): every line of every
       // row's Play button is whole, and the name still says every word the row shows.
       for (const path of ['/artist/ar1', '/album/al1']) {
@@ -580,4 +578,49 @@ test('no single-key player shortcut fires while a song menu is open', async ({ p
   // With the menu closed they work again.
   await page.keyboard.press('n');
   await expect(bar).toContainText('Sneaky Snitch');
+});
+
+test('a song menu paints over the rows below it, and every item takes its own click', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signInPlaying(page);
+  await visit(page, '/album/al1');
+  await page.getByRole('button', { name: 'More options for Monkeys Spinning Monkeys' }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  for (const item of await menu.getByRole('menuitem').all()) {
+    const hit = await item.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return !!top && el.contains(top);
+    });
+    expect(hit, await item.innerText()).toBe(true);
+  }
+});
+
+test.describe('on a touch phone with the text at 200 %', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('a tap on the dimmed screen behind a menu sheet closes it and reaches nothing underneath', async ({
+    page,
+  }) => {
+    await textSize(page, 200);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInPlaying(page);
+    await visit(page, '/album/al1');
+    const bar = page.getByRole('contentinfo', { name: 'Player' });
+    const under = page.getByRole('button', { name: 'Play Monkeys Spinning Monkeys' });
+    const box = await under.boundingBox();
+    await page.getByRole('button', { name: 'More options for Sneaky Snitch' }).tap();
+    const menu = page.getByRole('menu');
+    await expect(menu).toHaveAttribute('data-placement', 'sheet');
+    const sheet = await menu.boundingBox();
+    // The row's middle is above the sheet, behind the dimmed screen.
+    expect((box?.y ?? 0) + (box?.height ?? 0) / 2).toBeLessThan(sheet?.y ?? 0);
+    await page.touchscreen.tap((box?.x ?? 0) + 20, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+    await expect(menu).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await expect(bar).toContainText('Fluffing a Duck');
+  });
 });

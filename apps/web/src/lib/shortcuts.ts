@@ -1,8 +1,8 @@
 /**
  * Player shortcuts on a keyboard (F68): Space plays or pauses, ← and → seek 10 seconds, Shift ↑ and
  * Shift ↓ change the volume (plain ↑ and ↓ keep scrolling the page), N and P skip, M mutes, ? lists
- * them. None of them fires while a menu, a list box or a dialog is open or holds focus, or while
- * typing in a box: those own every key. Elsewhere they stand aside for a control that uses the same
+ * them. None of them fires while a menu, a list box or a dialog holds focus, while a menu or a
+ * modal dialog is open, or while typing in a box: those own every key. Elsewhere they stand aside for a control that uses the same
  * key itself (Space on a button, arrows in a radio group, a slider or a list that moves focus with
  * arrows) and for Ctrl, ⌘ or Alt. `shortcutFor` decides; `runShortcut` acts.
  */
@@ -59,12 +59,18 @@ export function dialogOpen(doc: Document = document): boolean {
   return !!doc.querySelector('[aria-modal="true"]');
 }
 
-/** Popups that own every key while they are open or focused: menus, list boxes and dialogs. */
+/** Popups that own every key while focus is inside them: menus, list boxes and dialogs. */
 const POPUPS = '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]';
 
-/** A menu, a list box or a dialog is open on the page, or focus is inside one. */
+/**
+ * Focus is inside a menu, a list box or a dialog, or a menu or a modal dialog is open on the page
+ * (both close when focus leaves them, so one that is open is the one in use). The Ask bar's list
+ * can stay on screen after Tab leaves the box; it holds the keys only while it has focus.
+ */
 export function popupOpen(target: EventTarget | null, doc: Document = document): boolean {
-  return dialogOpen(doc) || !!doc.querySelector(POPUPS) || !!asElement(target)?.closest(POPUPS);
+  return (
+    dialogOpen(doc) || !!doc.querySelector('[role="menu"]') || !!asElement(target)?.closest(POPUPS)
+  );
 }
 
 export function shortcutFor(event: KeyEventLike, doc: Document = document): ShortcutAction | null {

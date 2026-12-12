@@ -91,22 +91,21 @@ describe('shortcutFor', () => {
     expect(shortcutFor(key('ArrowLeft', at('row')))).toBe('seekBack');
   });
 
-  it('gives every key to an open menu, list box or dialog, focused or not', () => {
+  it('gives every key to a focused menu, list box or dialog, and to an open menu or modal dialog', () => {
     const keys = [' ', 'n', 'p', 'm', '?', 'ArrowLeft', 'ArrowRight'];
-    for (const popup of [
-      '<div role="menu"><button role="menuitem" id="in">Play next</button></div>',
-      '<div role="listbox"><div role="option" id="in" tabindex="-1">Song</div></div>',
-      '<div role="dialog"><button id="in">OK</button></div>',
-    ]) {
+    for (const [popup, blocksOutside] of [
+      ['<div role="menu"><button role="menuitem" id="in">Play next</button></div>', true],
+      ['<div role="dialog" aria-modal="true"><button id="in">OK</button></div>', true],
+      // The Ask bar's list stays on screen after Tab leaves the box: it holds the keys only with focus.
+      ['<div role="listbox"><div role="option" id="in" tabindex="-1">Song</div></div>', false],
+      ['<div role="dialog"><button id="in">OK</button></div>', false],
+    ] as const) {
       const host = mount(`<button id="out">More options</button>${popup}`);
-      for (const id of ['in', 'out']) {
-        for (const k of keys) {
-          expect(
-            shortcutFor(key(k, host.querySelector(`#${id}`))),
-            `${k} on #${id} with ${popup}`,
-          ).toBeNull();
-        }
+      for (const k of keys) {
+        expect(shortcutFor(key(k, host.querySelector('#in'))), `${k} inside ${popup}`).toBeNull();
       }
+      const outside = shortcutFor(key('n', host.querySelector('#out')));
+      expect(outside, `n outside ${popup}`).toBe(blocksOutside ? null : 'next');
       host.remove();
       // Closed again: the keys are the player's.
       expect(shortcutFor(key('n'))).toBe('next');
