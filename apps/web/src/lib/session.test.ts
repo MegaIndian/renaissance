@@ -8,14 +8,11 @@ import {
   createAdapter,
   expireSession,
   followOtherTabs,
-  isPlainHttp,
   resetSessionForTests,
   restoreSession,
-  serverFromAddress,
   sessionKey,
   sessionStore,
   signOut,
-  withHttp,
 } from './session';
 import { clearSession, saveSession } from './vault';
 
@@ -31,26 +28,6 @@ function answering(status: number, body = '{}') {
   };
   return { impl, auths };
 }
-
-describe('serverFromAddress', () => {
-  it('defaults to https, keeps a typed scheme, and refuses what is not an address', () => {
-    expect(serverFromAddress('music.example.com')?.url).toBe('https://music.example.com');
-    expect(serverFromAddress('music.example.com', 'http')?.url).toBe('http://music.example.com');
-    expect(serverFromAddress('http://192.168.1.5:8096/')?.url).toBe('http://192.168.1.5:8096');
-    expect(serverFromAddress('HTTPS://Music.Example.com/jellyfin/')?.url).toBe(
-      'https://music.example.com/jellyfin',
-    );
-    expect(serverFromAddress('localhost:8096')?.url).toBe('https://localhost:8096');
-    expect(serverFromAddress('not an address')).toBeNull();
-    expect(serverFromAddress('nodot')).toBeNull();
-    expect(serverFromAddress('ftp://music.example.com')).toBeNull();
-    expect(serverFromAddress('   ')).toBeNull();
-    expect(withHttp(serverFromAddress('music.example.com')!).url).toBe('http://music.example.com');
-    expect(isPlainHttp(serverFromAddress('http://music.example.com')!)).toBe(true);
-    expect(isPlainHttp(serverFromAddress('http://localhost:8096')!)).toBe(false);
-    expect(isPlainHttp(serverFromAddress('https://music.example.com')!)).toBe(false);
-  });
-});
 
 describe('a revoked token', () => {
   afterEach(async () => {

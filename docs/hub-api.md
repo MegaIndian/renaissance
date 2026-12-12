@@ -18,7 +18,7 @@ anything else.
 
 ## Who is asking
 
-Every route but `GET /health` needs the caller's Jellyfin access token, the one the app got from
+Every route but `GET /health` and `GET /server-info` needs the caller's Jellyfin access token, the one the app got from
 `AuthenticateByName`:
 
 ```sh
@@ -62,6 +62,20 @@ curl -s http://localhost:8787/health
 curl -s http://localhost:8787/health -H "Authorization: Bearer $TOKEN"
 # ...,"integrations":{"environment":"development","jellyfin":true,"anthropic":false,"lidarr":true,
 #   "slskd":true,"navidrome":false,"intentModel":"claude-opus-5-5","modelPick":false,...}
+```
+
+## `GET /server-info` (F4)
+
+The Jellyfin address this hub was set up with, for the web sign-in screen's "Find my server" (ADR
+0016). No token and no admin: the person asking is not signed in yet, and the address is what every
+device in the house types, not a secret. `RENAISSANCE_JELLYFIN_PUBLIC_URL` when set (the hub may
+reach Jellyfin by a container name the devices cannot resolve), else `JELLYFIN_URL`; only the
+scheme, host, port and path are answered (no user details, query or fragment). `null` when neither
+is set. Rate limited like every route but `/health`.
+
+```sh
+curl -s http://localhost:8787/server-info
+# {"service":"renaissance-hub","jellyfin":{"url":"http://192.168.86.5:8096"}}
 ```
 
 ## `GET /catalogue/search?q=` (F61)
@@ -521,6 +535,7 @@ the TrueNAS layout). Nothing is read from a file except `.env` through Node's ow
 | `RENAISSANCE_LIDARR_FAILED_IMPORTS_DIR` | `<downloads>/failed_imports` | Where soularr parks refused files, as Lidarr sees it; the album poll lists this folder, once per tick |
 | `RENAISSANCE_CONTACT`                   | repo URL                     | MusicBrainz `User-Agent` contact                                                                      |
 | `JELLYFIN_URL`, `JELLYFIN_API_KEY`      |                              | Token checks (`/Users/Me`), library lookups, `Library/Refresh`                                        |
+| `RENAISSANCE_JELLYFIN_PUBLIC_URL`       | `JELLYFIN_URL`               | The Jellyfin address devices use; `GET /server-info` answers it                                       |
 | `ANTHROPIC_API_KEY`                     |                              | Optional; only the tie pick uses it in F61                                                            |
 | `ANTHROPIC_INTENT_MODEL`                | `claude-opus-5-5`            | The model the tie pick (and later the intent engine) calls                                            |
 | `ANTHROPIC_ENRICHMENT_MODEL`            | `claude-haiku-5-5`           | Phase 4 enrichment batches                                                                            |

@@ -1,30 +1,38 @@
 import type { Server } from '@renaissance/core';
+import {
+  isPlainHttp,
+  parseAddress,
+  resolveAddress,
+  worstFailure,
+} from '@renaissance/core/discovery';
+import type { ProbeFailure } from '@renaissance/core/discovery';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 
 import {
-  addressHasScheme,
   classifySignInError,
   createAdapter,
-  isPlainHttp,
-  serverFromAddress,
   signIn,
   signInWithQuickConnect,
   useLastServer,
-  withHttp,
 } from '../lib/signin';
+import { probeAddress } from '../lib/discovery';
 import { useSession } from '../lib/queries';
 import { Button } from '../components/Button';
+import { AddressProblem, FindServer } from '../components/FindServer';
 import { SavedAccounts } from '../components/SavedAccounts';
 import { focusRing } from '../components/focus';
 
 /**
  * Sign in (F1) and Quick Connect (F2). Each household member signs in as their own Jellyfin user
- * (F86). Errors are full sentences that say what to do; the one primary is Sign in. An address
- * without a scheme is tried on https first; when only http answers, the address is rewritten to
- * `http://` and a notice says the password would travel in clear text, before anything is sent.
- * A revoked token lands here with a sentence saying so.
+ * (F86). Errors are full sentences that say what to do; the one primary is Sign in. The address
+ * field takes anything a person might paste (F4, core's `parseAddress`): a bare name or IP is tried
+ * on `http://…:8096` and https together, the first in that order to answer wins, and the field is
+ * rewritten to what answered. When that is plain http a notice says the password would travel in
+ * clear text, before anything is sent. A Quick Connect code typed here, an address blocked for
+ * being http on an https page, and an untrusted certificate each get their own sentence. "Find my
+ * server" fills the field from the servers it can see. A revoked token lands here with a sentence.
  */
 export function SignIn() {
   const { t } = useTranslation();
@@ -46,9 +54,14 @@ export function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{
+    failure: 'certificate' | 'needsHttps';
+    url: string;
+  } | null>(null);
   const expired = session.status === 'signedOut' && session.reason === 'expired';
-  const typed = serverFromAddress(address);
-  const plainHttp = !!typed && addressHasScheme(address) && isPlainHttp(typed);
+  const typed = parseAddress(address);
+  const plainHttp =
+    typed.kind === 'address' && typed.explicit && isPlainHttp(typed.candidates[0] as Server);
   const [quick, setQuick] = useState<{ server: Server; code: string; secret: string } | null>(null);
   const [quickError, setQuickError] = useState<string | null>(null);
   const alive = useRef(true);
@@ -95,47 +108,60 @@ export function SignIn() {
     };
   }, [quick, navigate, rememberServer, t]);
 
-  const parseServer = (): Server | null => {
-    const server = serverFromAddress(address);
-    if (!server) setError(t('signIn.errorAddress'));
-    return server;
+  const clearMessages = (): void => {
+    setError(null);
+    setNotice(null);
+    setProblem(null);
   };
 
   /**
-   * An address typed without a scheme: is https answering? When it is not and plain http is, the
-   * field is rewritten to `http://` and the notice shows; nothing is sent until the next press.
-   * When neither answers the unreachable sentence shows at once: a third round trip to the same
-   * dead host would only make the user wait another timeout. Returns the server to use now, or
-   * null when the user should read what the screen says first.
+   * The server the typed address names, or null with the reason on screen: not an address, a
+   * Quick Connect code, or no candidate answering as Jellyfin (the most fixable reason is told:
+   * a certificate, then https, then not Jellyfin, then unreachable). A scheme-less address is
+   * rewritten to the one that answered; when that is plain http the notice shows and nothing is
+   * sent until the next press.
    */
-  const resolveScheme = async (server: Server): Promise<Server | null> => {
-    if (addressHasScheme(address)) return server;
-    try {
-      await createAdapter(server).ping();
-      return server;
-    } catch {
-      const http = withHttp(server);
-      try {
-        await createAdapter(http).ping();
-      } catch {
-        setError(t('signIn.errorUnreachable'));
-        return null;
+  const resolveServer = async (): Promise<Server | null> => {
+    const parsed = parseAddress(address);
+    if (parsed.kind === 'quickConnectCode') {
+      setError(t('signIn.errorQuickConnectCode'));
+      return null;
+    }
+    if (parsed.kind !== 'address') {
+      setError(t('signIn.errorAddress'));
+      return null;
+    }
+    const result = await resolveAddress(parsed.candidates, (server) =>
+      probeAddress(server, parsed.explicit),
+    );
+    if (!alive.current) return null;
+    if (!result.ok) {
+      const worst = worstFailure(result.failures);
+      if (worst && (worst.failure === 'certificate' || worst.failure === 'needsHttps')) {
+        setProblem({ failure: worst.failure, url: worst.server.url });
+      } else if (worst?.failure === 'serverError' && worst.status) {
+        setError(t('signIn.errorServer', { status: worst.status }));
+      } else {
+        setError(t(failureKey(worst?.failure ?? 'unreachable')));
       }
-      setAddress(http.url);
+      return null;
+    }
+    const server = result.found.server;
+    if (parsed.explicit) return server;
+    setAddress(server.url);
+    if (isPlainHttp(server)) {
       setNotice(t('signIn.httpNotice'));
       return null;
     }
+    return server;
   };
 
   const submit = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
-    setError(null);
-    setNotice(null);
-    const typedServer = parseServer();
-    if (!typedServer) return;
+    clearMessages();
     setBusy(true);
     try {
-      const server = await resolveScheme(typedServer);
+      const server = await resolveServer();
       if (!server) return;
       await signIn(server, { userName: userName.trim(), password });
       rememberServer(server.url);
@@ -148,14 +174,11 @@ export function SignIn() {
   };
 
   const startQuickConnect = async (): Promise<void> => {
-    setError(null);
+    clearMessages();
     setQuickError(null);
-    setNotice(null);
-    const typedServer = parseServer();
-    if (!typedServer) return;
     setBusy(true);
     try {
-      const server = await resolveScheme(typedServer);
+      const server = await resolveServer();
       if (!server) return;
       const adapter = createAdapter(server);
       if (!(await adapter.quickConnect.enabled())) {
@@ -235,6 +258,14 @@ export function SignIn() {
           autoComplete="url"
           inputMode="url"
         />
+        <FindServer
+          lastServer={lastServer}
+          onPick={(url) => {
+            setAddress(url);
+            clearMessages();
+            document.getElementById('user')?.focus();
+          }}
+        />
         <Field
           id="user"
           label={t('signIn.userName')}
@@ -261,6 +292,7 @@ export function SignIn() {
             {error}
           </p>
         ) : null}
+        {problem ? <AddressProblem failure={problem.failure} url={problem.url} alert /> : null}
         <Button type="submit" tone="primary" disabled={busy || !address.trim() || !userName.trim()}>
           {busy ? t('signIn.signingIn') : t('signIn.submit')}
         </Button>
@@ -287,6 +319,10 @@ function describe(
   if (failure === 'unreachable') return t('signIn.errorUnreachable');
   if (failure === 'address') return t('signIn.errorAddress');
   return t('signIn.errorServer', { status: failure.status });
+}
+
+function failureKey(failure: ProbeFailure): 'signIn.errorNotJellyfin' | 'signIn.errorUnreachable' {
+  return failure === 'notJellyfin' ? 'signIn.errorNotJellyfin' : 'signIn.errorUnreachable';
 }
 
 function Field({

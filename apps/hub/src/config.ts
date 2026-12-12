@@ -71,6 +71,11 @@ const schema = z.object({
   /** Lidarr root folder for new artists; empty takes Lidarr's first root folder. */
   LIDARR_ROOT_FOLDER: optionalText,
   JELLYFIN_URL: optionalUrl,
+  /**
+   * The Jellyfin address the family's devices use, when it differs from `JELLYFIN_URL` (the hub may
+   * reach Jellyfin by a container name). `GET /server-info` answers it to the sign-in screen.
+   */
+  RENAISSANCE_JELLYFIN_PUBLIC_URL: optionalUrl,
   JELLYFIN_API_KEY: secret,
   ANTHROPIC_API_KEY: secret,
   ANTHROPIC_INTENT_MODEL: z.string().trim().min(1).default('claude-opus-5-5'),
@@ -105,7 +110,7 @@ export interface HubConfig {
   lidarrDownloadsDir: string;
   lidarrFailedImportsDir: string | undefined;
   contact: string | undefined;
-  jellyfin: { url: string | undefined; apiKey: string | undefined };
+  jellyfin: { url: string | undefined; apiKey: string | undefined; publicUrl?: string | undefined };
   anthropic: { apiKey: string | undefined; intentModel: string; enrichmentModel: string };
   lidarr: { url: string | undefined; apiKey: string | undefined; rootFolder: string | undefined };
   slskd: { url: string | undefined; apiKey: string | undefined };
@@ -145,7 +150,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     lidarrDownloadsDir: e.RENAISSANCE_LIDARR_DOWNLOADS_DIR,
     lidarrFailedImportsDir: e.RENAISSANCE_LIDARR_FAILED_IMPORTS_DIR,
     contact: e.RENAISSANCE_CONTACT,
-    jellyfin: { url: e.JELLYFIN_URL, apiKey: e.JELLYFIN_API_KEY },
+    jellyfin: {
+      url: e.JELLYFIN_URL,
+      apiKey: e.JELLYFIN_API_KEY,
+      publicUrl: e.RENAISSANCE_JELLYFIN_PUBLIC_URL,
+    },
     anthropic: {
       apiKey: e.ANTHROPIC_API_KEY,
       intentModel: e.ANTHROPIC_INTENT_MODEL,

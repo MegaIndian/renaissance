@@ -47,6 +47,7 @@ import { catalogueRoutes } from './routes/catalogue.js';
 import { eventRoutes } from './routes/events.js';
 import { healthRoutes } from './routes/health.js';
 import { requestRoutes } from './routes/requests.js';
+import { serverInfoRoutes } from './routes/server-info.js';
 import { version } from './version.js';
 
 /** Every method a route answers; the preflight for a DELETE (cancel, undo) must allow it. */
@@ -273,6 +274,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   }
 
   await healthRoutes(app, config, authenticator, health);
+  await serverInfoRoutes(app, config);
   await catalogueRoutes(app, { authenticator, catalogue, library });
   await requestRoutes(app, { authenticator, requests });
   // Discover (F88): the answer's songs are fetched in the background so they play at once; a weekly
