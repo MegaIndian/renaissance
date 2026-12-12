@@ -9,6 +9,7 @@ import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { SyncStatus } from '@/components/SyncStatus';
 import { PageShell } from '@/components/Shell';
+import { EqualizerRow } from '@/components/EqualizerRow';
 import { refreshLibrary } from '@/lib/library';
 import { networkFor } from '@/lib/network';
 import { useSession } from '@/lib/queries';
@@ -89,6 +90,7 @@ function SettingsScreenContent() {
         />
       </Card>
       <Card title={t('settings.playback')}>
+        <EqualizerRow />
         <Text style={label}>{t('settings.wifiQuality')}</Text>
         <Picker
           value={settings.wifiQuality}
