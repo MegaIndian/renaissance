@@ -57,8 +57,15 @@ export function Requests() {
 
 const ACTIVE = new Set(['requested', 'finding', 'downloading', 'importing']);
 
+/** The import this profile asked from (F62); the hub sends only the viewer's own. */
+function importName(request: MusicRequest, userId: string | null): string | undefined {
+  const imports = request.imports ?? [];
+  return imports.find((i) => i.profile === userId)?.name;
+}
+
 function RequestRow({ request }: { request: MusicRequest }) {
   const { t } = useTranslation();
+  const fromImport = importName(request, useStoreValue(hubStore).userId);
   const track = requestTrack(request);
   const name = request.matched ?? { title: request.title, artist: request.artist };
   const active = ACTIVE.has(request.status);
@@ -80,6 +87,11 @@ function RequestRow({ request }: { request: MusicRequest }) {
         <span className="truncate text-caption text-muted-foreground">
           {[name.artist, status].filter(Boolean).join(' · ')}
         </span>
+        {fromImport ? (
+          <span className="truncate text-caption text-muted-foreground">
+            {t('requests.fromImport', { name: fromImport })}
+          </span>
+        ) : null}
       </span>
     </>
   );

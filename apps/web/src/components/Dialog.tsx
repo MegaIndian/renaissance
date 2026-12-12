@@ -52,7 +52,7 @@ export function Dialog({
   }, [onClose, t]);
   return (
     <div
-      className="fixed inset-0 z-30 grid place-items-end bg-background/60 p-4 sm:place-items-center"
+      className="fixed inset-0 z-30 grid grid-cols-1 place-items-end bg-background/60 p-4 sm:place-items-center"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

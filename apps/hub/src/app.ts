@@ -41,6 +41,8 @@ import { jellyfinLibrary } from './jellyfin/library.js';
 import type { JellyfinLibrary } from './jellyfin/library.js';
 import { teeLogger } from './log.js';
 import type { Logger } from './log.js';
+import { PLAYLIST_SWEEP_MS, importPlaylists } from './requests/playlists.js';
+import type { ImportPlaylists } from './requests/playlists.js';
 import { createRequestService } from './requests/service.js';
 import { askRoutes } from './routes/ask.js';
 import { catalogueRoutes } from './routes/catalogue.js';
@@ -221,7 +223,10 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
           log,
         })
       : undefined);
+  // An import's songs go into its playlist when they are Ready (F62).
+  const playlists = importPlaylists({ stores, library, log });
   const pipeline = createPipeline({
+    onReady: (request) => void playlists.ready(request),
     stores,
     bus,
     catalogue,
@@ -260,6 +265,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     enqueue: (id, opts) => runner.enqueue(id, opts),
     promote: (id) => runner.promote(id),
     abandon: (req) => pipeline.abandon(req),
+    playlists,
   });
 
   if (config.corsOrigins.length > 0) {
@@ -330,11 +336,22 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     requests,
     catalogue,
     library,
+    playlists,
   });
   if (options.startRunner ?? true) {
     app.addHook('onReady', async () => runner.start());
   }
   const discoverTickMs = options.discoverTickMs ?? 60 * 60_000;
+  // Import songs whose playlist write failed earlier (Jellyfin away) are tried again at start and
+  // hourly, whether Discover runs or not (F62).
+  let sweepTimer: NodeJS.Timeout | undefined;
+  if (options.startRunner ?? true) {
+    app.addHook('onReady', async () => {
+      void playlists.sweep();
+      sweepTimer = setInterval(() => void playlists.sweep(), PLAYLIST_SWEEP_MS);
+      sweepTimer.unref();
+    });
+  }
   let discoverTimer: NodeJS.Timeout | undefined;
   if ((options.startRunner ?? true) && discoverTickMs > 0) {
     app.addHook('onReady', async () => {
@@ -354,7 +371,9 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   app.addHook('onClose', async () => {
     runner.stop();
     if (discoverTimer) clearInterval(discoverTimer);
+    if (sweepTimer) clearInterval(sweepTimer);
     if (tagTimer) clearInterval(tagTimer);
+    await playlists.idle();
     if (!options.stores) stores.close();
   });
   return app;
@@ -370,6 +389,7 @@ declare module 'fastify' {
       requests: ReturnType<typeof createRequestService>;
       catalogue: CatalogueService;
       library: JellyfinLibrary;
+      playlists: ImportPlaylists;
     };
   }
 }

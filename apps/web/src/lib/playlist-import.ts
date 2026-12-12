@@ -121,6 +121,7 @@ export function createImportedPlaylist(
   name: string,
   rows: readonly ImportRow[],
   t: TFunction,
+  options: Parameters<typeof createPlaylist>[3] = {},
 ): Promise<Playlist | null> {
-  return createPlaylist(name.trim(), playlistTrackIds(rows), t);
+  return createPlaylist(name.trim(), playlistTrackIds(rows), t, options);
 }

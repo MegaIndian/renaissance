@@ -199,6 +199,50 @@ export function jellyfinLibrary(options: {
       );
       return item ? { item, hit: toHit(item) } : undefined;
     },
+    /**
+     * Puts a song at the end of a profile's playlist (F62), with the hub's key acting for the
+     * playlist's owner. `added` when it went in or was already there, `gone` when Jellyfin no longer
+     * has the playlist (deleted, or not this profile's), so the caller stops trying. Throws when
+     * Jellyfin does not answer.
+     *
+     * At the end, not in CSV order: Jellyfin's move and remove calls act only as the signed-in user,
+     * and the hub's API key is no user, so it can add for the owner but cannot reorder.
+     */
+    async addToPlaylist(
+      playlistId: string,
+      itemId: string,
+      userId: string,
+    ): Promise<'added' | 'gone'> {
+      if (!configured || !options.apiKey) throw new Error('Jellyfin is not configured');
+      const auth = { authorization: mediaBrowserAuth(options.apiKey) };
+      const base = `${options.url}/Playlists/${encodeURIComponent(playlistId)}/Items`;
+      const listUrl = new URL(base);
+      listUrl.searchParams.set('userId', userId);
+      listUrl.searchParams.set('EnableImages', 'false');
+      listUrl.searchParams.set('EnableUserData', 'false');
+      const inside = await httpJson<ItemsResult | undefined>(
+        'jellyfin',
+        listUrl.toString(),
+        { headers: auth, timeoutMs: 15_000, okStatuses: [400, 403, 404] },
+        doFetch,
+      );
+      if (inside.status !== 200) return 'gone';
+      if ((inside.body?.Items ?? []).some((i) => i.Id === itemId)) return 'added';
+      if (options.dryRun) {
+        options.log?.info({ dryRun: true, playlistId, itemId }, 'would add to the playlist');
+        return 'added';
+      }
+      const addUrl = new URL(base);
+      addUrl.searchParams.set('ids', itemId);
+      addUrl.searchParams.set('userId', userId);
+      const added = await httpJson(
+        'jellyfin',
+        addUrl.toString(),
+        { method: 'POST', headers: auth, timeoutMs: 15_000, okStatuses: [204, 403, 404] },
+        doFetch,
+      );
+      return added.status === 403 || added.status === 404 ? 'gone' : 'added';
+    },
     /** The instant layer: what the caller may see, by their own token. */
     async search(token: string, text: string, limit = 8): Promise<InstantResults> {
       const empty: InstantResults = { tracks: [], albums: [], artists: [] };
