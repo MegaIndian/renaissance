@@ -411,10 +411,16 @@ curl -s -X POST http://localhost:8787/requests/<id>/retry -H "Authorization: Bea
 
 ## Ask (F75, F76)
 
-`POST /ask` with `{ "text": "...", "language"?: "en" | "gu" }` answers the Ask bar (shapes in
-`packages/core/src/ask.ts`, the app's client is `createAskClient` from `@renaissance/core/ask`). With
-`?stream=1` (or `Accept: text/event-stream`) the hub's library hits come first as `event: instant`
-and the answer follows as `event: answer` (`event: error` if the engine itself failed). Its own rate
+`POST /ask` with `{ "text": "...", "language"?: "en" | "gu", "requestId"?: "..." }` answers the Ask
+bar (shapes in `packages/core/src/ask.ts`, the app's client is `createAskClient` from
+`@renaissance/core/ask`). With `?stream=1` (or `Accept: text/event-stream`) the answer takes shape as
+events: `progress` (`"library"`, `"catalogue"`, `"thinking"`, `"acting"`), `instant` (the library
+hits), `catalogue` (the rows to add from), `action` (each action once it ran), then `answer`
+(`event: error` if the engine itself failed). `requestId` (8 to 64 of `A-Z a-z 0-9 _ -`) makes the
+ask idempotent for five minutes: the same person sending the same id again joins the first ask (its
+events so far, then the rest, the same answer) and nothing runs twice; the same id with other words
+is `409 {"error":"request_id_reused"}`. The answer is in Gujarati when the words are (its script, or
+its words in Latin letters such as "vagad"), else in `language`, else the profile's. Its own rate
 limit is per person: `RENAISSANCE_ASK_RATE_LIMIT` asks a minute (default 20), keyed by a hash of the
 caller's token, on top of the per-address one.
 
@@ -425,9 +431,13 @@ in the asker's language), `reason` when no model ran or it gave nothing (`no_key
 refused: `unknown_tool`, `invalid_input`, `ungrounded_id`, `ungrounded_name`, `too_many`,
 `too_many_rules`, `failed`), `usage` and `tools`. An action is `{ tool, input, summary, doneSummary?,
 ranBy: "hub" | "app", result?, undoable, undo? }`: `request` and `set_rule` run on the hub and carry
-`undo: { method: "DELETE", path: "/requests/<id>" | "/rules/<n>" }`; `play`, `queue` and
+`undo: { method: "DELETE", path: "/requests/<id>" | "/rules/<n>" }` (a `request` that wrote nothing
+carries no undo: the song is already on the server, already on its way, or, with no slskd and
+Lidarr set up, `result: { notFetchable: true }`); `play`, `queue` and
 `make_playlist` are done by the app when the card is tapped; `search_library`, `lookup_catalogue`
-and `explain` carry their `result`.
+and `explain` carry their `result` (`explain`'s has `facts`: kind, title, artist, album, year,
+length, whether the library holds it). `why` is the hub's own line, by cause, when the model's could
+claim what did not happen (every call refused, a request not written, a search that found nothing).
 
 ```sh
 curl -s http://localhost:8787/ask -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
