@@ -27,7 +27,8 @@ export function trackRowHeightPx(): number {
  * beside it reachable by keyboard. The playing row keeps its title in `foreground` and is marked by
  * the pause glyph, the muted fill and a `primary` hairline on its left edge. Mirrored on mobile by
  * name, and reused as is by any list of songs (the Library's "Mine" rows included): pass the
- * `track`, an `onPlay`, and whatever `menuExtra` the context adds.
+ * `track`, an `onPlay`, and whatever `menuExtra` the context adds. A row too narrow for its title
+ * (large text on a phone) drops the heart; the menu has Add to favourites too (styles.css).
  */
 export function TrackRow({
   track,
@@ -69,7 +70,7 @@ export function TrackRow({
     [track.artistName || t('library.unknownArtist'), track.albumTitle].filter(Boolean).join(' · ');
   return (
     <div
-      className={`group flex items-center gap-3 border-b border-border px-2 ${
+      className={`track-row group flex items-center gap-3 border-b border-border px-2 ${
         playing ? 'bg-muted/60 row-playing' : 'hover:bg-muted/40'
       }`}
       style={{ height: `${TRACK_ROW_HEIGHT_REM}rem` }}
@@ -111,13 +112,22 @@ export function TrackRow({
       <button
         type="button"
         onClick={onPlay}
+        // The name holds every word the button shows, title and subtitle (WCAG 2.5.3).
         aria-label={
-          playing && !paused ? t('actions.pause', { title }) : t('actions.play', { title })
+          sub
+            ? t(playing && !paused ? 'actions.pauseRow' : 'actions.playRow', {
+                title,
+                details: sub,
+              })
+            : playing && !paused
+              ? t('actions.pause', { title })
+              : t('actions.play', { title })
         }
         aria-current={playing ? 'true' : undefined}
         className={`flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-sm py-1 text-left ${focusRing}`}
       >
         <span className="w-full truncate text-body font-medium text-foreground">{title}</span>
+        {/* A space between the lines, so the text reads as words and matches the name. */}{' '}
         {sub ? (
           <span className="w-full truncate text-caption text-muted-foreground">{sub}</span>
         ) : null}
@@ -125,7 +135,7 @@ export function TrackRow({
       <span className="hidden shrink-0 font-mono text-caption text-muted-foreground sm:inline">
         {formatDuration(track.duration)}
       </span>
-      <FavoriteButton kind="track" item={track} />
+      <FavoriteButton kind="track" item={track} className="row-heart" />
       <TrackMenu
         track={track}
         extra={menuExtra ?? []}

@@ -236,7 +236,7 @@ function Page({ children, action }: { children: React.ReactNode; action?: React.
   const { t } = useTranslation();
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-heading font-semibold">{t('nav.discover')}</h1>
         {action}
       </div>

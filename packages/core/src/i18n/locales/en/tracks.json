@@ -34,7 +34,9 @@
     "open": "Open",
     "pause": "Pause {{title}}",
     "more": "More",
-    "menu": "Menu"
+    "menu": "Menu",
+    "playRow": "Play {{title}}, {{details}}",
+    "pauseRow": "Pause {{title}}, {{details}}"
   },
   "error": {
     "unreachable": "The server could not be reached. Try again when it is back."

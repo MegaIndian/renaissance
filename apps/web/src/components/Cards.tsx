@@ -65,16 +65,22 @@ export function PlaylistCard({ playlist }: { playlist: Playlist }) {
 /** A song as a square card for the home rows (simple mode shows these at 1.25×). */
 export function TrackCard({ track, onPlay }: { track: Track; onPlay: () => void }) {
   const { t } = useTranslation();
+  const title = titleOf(track, t);
   return (
     <button
       type="button"
       onClick={onPlay}
-      aria-label={t('actions.play', { title: titleOf(track, t) })}
+      // The name holds the words the card shows, title and artist (WCAG 2.5.3).
+      aria-label={
+        track.artistName
+          ? t('actions.playWithArtist', { title, artist: track.artistName })
+          : t('actions.play', { title })
+      }
       className={card}
     >
       <Artwork imageId={track.imageId} label={titleOf(track, t)} index={colorIndex(track.id)} />
       <span className="flex min-w-0 flex-col">
-        <span className="truncate text-body font-medium text-foreground">{titleOf(track, t)}</span>
+        <span className="truncate text-body font-medium text-foreground">{titleOf(track, t)}</span>{' '}
         <span className="truncate text-caption text-muted-foreground">{track.artistName}</span>
       </span>
     </button>

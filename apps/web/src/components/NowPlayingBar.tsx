@@ -56,7 +56,10 @@ export function NowPlayingBar() {
 
   if (!track) {
     return (
-      <footer className="flex items-center gap-3 border-t border-border bg-card px-4 py-3 text-body">
+      <footer
+        aria-label={t('player.bar')}
+        className="flex items-center gap-3 border-t border-border bg-card px-4 py-3 text-body"
+      >
         <span aria-hidden className="size-9 shrink-0 rounded-sm bg-muted" />
         <span className="min-w-0 truncate text-muted-foreground">{t('player.nothingPlaying')}</span>
         <button
@@ -72,11 +75,18 @@ export function NowPlayingBar() {
   }
 
   return (
-    <footer className="flex flex-col border-t border-border bg-card text-body">
+    <footer
+      aria-label={t('player.bar')}
+      className="flex flex-col border-t border-border bg-card text-body"
+    >
       <div className="flex items-center gap-3 px-3 py-2 md:px-4">
         <Link
           to="/now-playing"
-          aria-label={t('player.openNowPlaying')}
+          // The name holds the words the link shows (WCAG 2.5.3), then where it goes.
+          aria-label={t('player.openNowPlaying', {
+            title: titleOf(track, t),
+            details: statusLine ?? track.artistName,
+          })}
           className={`flex min-w-0 flex-1 items-center gap-3 rounded-sm md:w-44 md:flex-none lg:w-56 xl:w-64 ${focusRing}`}
         >
           <Artwork
@@ -86,7 +96,7 @@ export function NowPlayingBar() {
             size="xs"
           />
           <span className="flex min-w-0 flex-col">
-            <span className="truncate font-medium text-foreground">{titleOf(track, t)}</span>
+            <span className="truncate font-medium text-foreground">{titleOf(track, t)}</span>{' '}
             <span className="truncate text-caption text-muted-foreground">
               {statusLine ?? track.artistName}
             </span>

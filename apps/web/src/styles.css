@@ -103,6 +103,24 @@ body {
   }
 }
 
+/*
+ * A song row too narrow to show its title beside the heart and the menu (large text on a phone,
+ * F68) drops the heart; the row's menu holds Add to favourites. In rem, so it follows the text size.
+ */
+.track-row {
+  container-type: inline-size;
+}
+@container (max-width: 17rem) {
+  .row-heart {
+    display: none;
+  }
+}
+
+/* A placeholder's label is a picture of the title beside it (PlaceholderArt): generated content. */
+.placeholder-label::before {
+  content: attr(data-label);
+}
+
 /* The playing row: a primary hairline on its left edge (DESIGN.md rule 8); not a shadow, a mark. */
 .row-playing {
   box-shadow: inset 2px 0 0 var(--primary);
@@ -127,4 +145,38 @@ body {
 input[type='search']::-webkit-search-cancel-button,
 input[type='search']::-webkit-search-decoration {
   appearance: none;
+}
+
+/*
+ * A screen's heading takes focus after a route change (lib/focus.ts) so a screen reader reads it;
+ * it is not a control, so it draws no ring.
+ */
+h1[tabindex='-1']:focus {
+  outline: none;
+}
+
+/*
+ * Touch targets (F68): on a touch screen every control is at least 44 x 44 px (WCAG 2.5.5). Not in
+ * a layer, so it wins over the 24 px `min-h-6` floor the pointer layout uses. Inline links in text
+ * are exempt by being inline; a checkbox's target is its label row; the screen-reader-only skip
+ * link keeps its 1 px box.
+ */
+@media (pointer: coarse) {
+  :where(
+    a[href],
+    button,
+    select,
+    summary,
+    [role='button'],
+    [role='radio'],
+    [role='tab'],
+    input:not([type='checkbox'], [type='radio'], [type='hidden'])
+  ):not(.sr-only) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  label:has(> span > input[type='checkbox']),
+  label:has(> input[type='checkbox']) {
+    min-height: 44px;
+  }
 }

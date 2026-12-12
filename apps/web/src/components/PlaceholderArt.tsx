@@ -18,7 +18,9 @@ export const PLACEHOLDER_COLORS = chart.slice(1);
 /**
  * Square placeholder art, as in the mockup. Stands in for art that exists (an album without a
  * cover); an empty row shows an EmptyState instead (DESIGN.md rule 3). The label is drawn in
- * `--chart-ink`, the one ink that passes 4.5:1 on every swatch in both themes.
+ * `--chart-ink`, the one ink that passes 4.5:1 on every swatch in both themes. It is a picture of
+ * the title beside it, drawn as generated content (`.placeholder-label` in styles.css), so a card's
+ * name and its text agree (WCAG 2.5.3) and the title is not read twice.
  */
 export function PlaceholderArt({
   index,
@@ -40,9 +42,10 @@ export function PlaceholderArt({
       style={{ background: color }}
     >
       {label ? (
-        <span className="absolute bottom-1.5 left-2 right-2 truncate text-caption font-semibold text-chart-ink">
-          {label}
-        </span>
+        <span
+          data-label={label}
+          className="placeholder-label absolute bottom-1.5 left-2 right-2 truncate text-caption font-semibold text-chart-ink"
+        />
       ) : null}
     </div>
   );

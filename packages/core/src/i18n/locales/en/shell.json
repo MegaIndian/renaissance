@@ -72,7 +72,8 @@
     "favorites": "Favourites",
     "primary": "Navigation",
     "back": "Back",
-    "discover": "Discover"
+    "discover": "Discover",
+    "skipToContent": "Skip to content"
   },
   "player": {
     "play": "Play",
@@ -87,13 +88,18 @@
     "repeatOne": "Repeat one",
     "seek": "Position",
     "volume": "Volume",
-    "openNowPlaying": "Open now playing",
+    "openNowPlaying": "{{title}}, {{details}}: open now playing",
     "queue": "Queue",
     "direct": "Direct play",
     "transcode": "Transcoded by the server",
     "loading": "Loading…",
     "error": "This song could not be played. Skipping to the next one is safe.",
-    "signedOut": "Sign in again to keep playing"
+    "signedOut": "Sign in again to keep playing",
+    "bar": "Player",
+    "startedAnnounce": "Now playing {{title}} by {{artist}}",
+    "startedAnnounceNoArtist": "Now playing {{title}}",
+    "muted": "Muted",
+    "volumeAt": "Volume {{percent}}%"
   },
   "queue": {
     "addedNext": "{{title}} plays next",
@@ -137,7 +143,8 @@
     "undo": "Undo",
     "dismiss": "Dismiss",
     "close": "Close",
-    "play": "Play {{title}}"
+    "play": "Play {{title}}",
+    "playWithArtist": "Play {{title}}, {{artist}}"
   },
   "settings": {
     "language": "Language"

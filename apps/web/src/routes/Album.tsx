@@ -41,6 +41,7 @@ export function AlbumPage() {
       <EmptyState
         title={t(error && !isNotFound(error) ? 'error.unreachable' : 'album.notFound')}
         quiet
+        heading="h1"
       />
     );
   }
@@ -58,8 +59,9 @@ export function AlbumPage() {
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end">
-        <div className="w-40 shrink-0 sm:w-48">
+      {/* The text wraps under the art when the two do not fit side by side (large text, F68). */}
+      <header className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
+        <div className="w-40 max-w-full shrink-0 sm:w-48">
           <Artwork
             imageId={album.imageId}
             label={title}
@@ -68,7 +70,7 @@ export function AlbumPage() {
             className="shadow-art"
           />
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:basis-64">
           <h1 className="text-display font-semibold tracking-tight">{title}</h1>
           <p className="text-body">
             {album.artistIds[0] ? (

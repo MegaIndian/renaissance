@@ -72,7 +72,8 @@
     "favorites": "મનગમતાં",
     "primary": "નેવિગેશન",
     "back": "પાછળ",
-    "discover": "શોધખોળ"
+    "discover": "શોધખોળ",
+    "skipToContent": "સામગ્રી પર જાઓ"
   },
   "player": {
     "play": "વગાડો",
@@ -87,13 +88,18 @@
     "repeatOne": "એક જ ફરી વગાડો",
     "seek": "સ્થાન",
     "volume": "અવાજ",
-    "openNowPlaying": "હમણાં વાગે છે તે ખોલો",
+    "openNowPlaying": "{{title}}, {{details}}: હમણાં વાગે છે તે ખોલો",
     "queue": "કતાર",
     "direct": "સીધું વગાડે છે",
     "transcode": "સર્વર રૂપાંતર કરીને મોકલે છે",
     "loading": "લોડ થઈ રહ્યું છે…",
     "error": "આ ગીત વગાડી શકાયું નહીં. આગળનું વગાડવું સલામત છે.",
-    "signedOut": "વગાડવાનું ચાલુ રાખવા ફરી સાઇન ઇન કરો"
+    "signedOut": "વગાડવાનું ચાલુ રાખવા ફરી સાઇન ઇન કરો",
+    "bar": "પ્લેયર",
+    "startedAnnounce": "હવે વાગે છે: {{title}}, {{artist}}",
+    "startedAnnounceNoArtist": "હવે વાગે છે: {{title}}",
+    "muted": "અવાજ બંધ",
+    "volumeAt": "અવાજ {{percent}}%"
   },
   "queue": {
     "addedNext": "{{title}} હવે પછી વાગશે",
@@ -137,7 +143,8 @@
     "undo": "પાછું વાળો",
     "dismiss": "બંધ કરો",
     "close": "બંધ કરો",
-    "play": "{{title}} વગાડો"
+    "play": "{{title}} વગાડો",
+    "playWithArtist": "{{title}}, {{artist}} વગાડો"
   },
   "settings": {
     "language": "ભાષા"
