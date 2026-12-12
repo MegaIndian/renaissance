@@ -312,12 +312,16 @@ async function fetchDetails(current: NonNullable<typeof active>): Promise<void> 
   fillingDetailsFor = current;
   try {
     const library = current.adapter.library(current.session);
+    let firstId: string | undefined;
     for (let start = 0; ; start += DETAILS_PAGE) {
       if (active !== current) return;
       const page = await library.tracks(
         { start, limit: DETAILS_PAGE, signal: current.abort.signal },
         { sort: 'dateAdded', order: 'desc', details: true },
       );
+      // A server that ignores StartIndex sends the same page again: nothing new to fill.
+      if (start > 0 && page.items[0]?.id === firstId) break;
+      firstId = page.items[0]?.id;
       const details = new Map<string, Pick<Track, 'codec' | 'bitrate' | 'sampleRate'>>();
       for (const t of page.items) {
         detailsChecked.add(t.id);
@@ -348,7 +352,9 @@ async function fetchDetails(current: NonNullable<typeof active>): Promise<void> 
           .snapshot.tracks.some((t) => t.bitrate === undefined && !detailsChecked.has(t.id))
       )
         break;
-      if (page.items.length < DETAILS_PAGE || start + page.items.length >= page.total) break;
+      // A total of 0 is a server that left it out: then only a short page ends the pass.
+      const read = start + page.items.length;
+      if (page.items.length < DETAILS_PAGE || (page.total > 0 && read >= page.total)) break;
     }
   } catch (error) {
     debug('stream details fetch failed; the next sync resumes it', error);

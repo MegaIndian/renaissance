@@ -709,6 +709,7 @@ export class JellyfinAdapter implements ServerAdapter {
         const path = kind === 'artist' ? '/Artists' : '/Items';
         const out: string[] = [];
         const limit = 2000;
+        let firstId: string | undefined;
         for (let start = 0; ; start += limit) {
           const result = await this.request('GET', path, JfItemsResult, {
             token,
@@ -725,8 +726,13 @@ export class JellyfinAdapter implements ServerAdapter {
               Limit: limit,
             },
           });
+          // A server that ignores StartIndex sends the same page again: what is read so far is all.
+          if (start > 0 && result.Items[0]?.Id === firstId) break;
+          firstId = result.Items[0]?.Id;
           out.push(...result.Items.map((i) => i.Id));
-          if (result.Items.length < limit || out.length >= result.TotalRecordCount) break;
+          // A left-out total reads as 0 (the schema's default): then only a short page ends it.
+          const total = result.TotalRecordCount;
+          if (result.Items.length < limit || (total > 0 && out.length >= total)) break;
         }
         return out;
       },

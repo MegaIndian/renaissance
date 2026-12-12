@@ -129,10 +129,11 @@ export function jellyfinLibrary(options: {
     configured,
     /**
      * Every song on the server with its MusicBrainz ids and genres (mood tags, F77), 1,000 a page
-     * until the server's total is reached.
+     * until a short page or the server's total, when it gives one.
      */
     async allTracks(): Promise<(JellyfinItem & { Genres?: string[] })[]> {
       const out: (JellyfinItem & { Genres?: string[] })[] = [];
+      let firstId: string | undefined;
       for (let start = 0; ; start += ALL_TRACKS_PAGE) {
         const body = await adminGet<{
           Items?: (JellyfinItem & { Genres?: string[] })[];
@@ -147,9 +148,13 @@ export function jellyfinLibrary(options: {
           Limit: String(ALL_TRACKS_PAGE),
         });
         const page = body?.Items ?? [];
+        // A server that ignores StartIndex sends the same page again: what is read so far is all.
+        if (start > 0 && page[0]?.Id === firstId) return out;
+        firstId = page[0]?.Id;
         out.push(...page);
-        if (page.length < ALL_TRACKS_PAGE || out.length >= (body?.TotalRecordCount ?? 0))
-          return out;
+        // A server that leaves the total out (or sends 0) is read until a short page.
+        const total = body?.TotalRecordCount ?? 0;
+        if (page.length < ALL_TRACKS_PAGE || (total > 0 && out.length >= total)) return out;
       }
     },
     /**

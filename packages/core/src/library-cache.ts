@@ -230,9 +230,14 @@ async function allPages<T>(
   signal?: AbortSignal,
 ): Promise<T[]> {
   const out: T[] = [];
+  let firstId: unknown;
   for (let start = 0; ; start += pageSize) {
     checkCancelled(signal, 'sync');
     const page = await fetchPage({ start, limit: pageSize, signal });
+    // A server that ignores StartIndex sends the same page again: what is read so far is all.
+    const pageFirst = (page.items[0] as { id?: unknown } | undefined)?.id;
+    if (start > 0 && pageFirst !== undefined && pageFirst === firstId) break;
+    firstId = pageFirst;
     let stop = false;
     for (const item of page.items) {
       if (stopWhen?.(item)) {
@@ -241,8 +246,10 @@ async function allPages<T>(
       }
       out.push(item);
     }
-    onPage?.(page.total, Math.min(start + page.items.length, page.total));
-    if (stop || page.items.length < pageSize || start + page.items.length >= page.total) break;
+    const read = start + page.items.length;
+    onPage?.(page.total, page.total > 0 ? Math.min(read, page.total) : read);
+    // A total of 0 is a server that left it out (Jellyfin's schema default): a short page ends it.
+    if (stop || page.items.length < pageSize || (page.total > 0 && read >= page.total)) break;
   }
   return out;
 }

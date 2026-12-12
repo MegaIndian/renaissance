@@ -116,6 +116,22 @@ describe('syncLibrary', () => {
     expect((await loadSnapshot(store)).tracks).toHaveLength(25);
   });
 
+  it('first run reads every song when the server leaves the total out, and stops on a page it already had', async () => {
+    const tracks = Array.from({ length: 25 }, (_, i) => t(`t${i}`, 1 + (i % 9)));
+    const { lib } = fakeLibrary({ tracks, albums: [], artists: [], playlists: [] });
+    const withTotal = lib.tracks.bind(lib);
+    // Jellyfin's schema reads a left-out TotalRecordCount as 0.
+    lib.tracks = async (p, q) => ({ ...(await withTotal(p, q)), total: 0 });
+    const result = await syncLibrary(lib, new MemoryLibraryStore(), { pageSize: 10 });
+    expect(result.snapshot.tracks).toHaveLength(25);
+    // A server that ignores StartIndex sends page one again: the read ends instead of looping.
+    let asked = 0;
+    lib.tracks = async (_p, q) => (asked++, { ...(await withTotal({ limit: 10 }, q)), total: 0 });
+    const again = await syncLibrary(lib, new MemoryLibraryStore(), { pageSize: 10 });
+    expect(again.snapshot.tracks).toHaveLength(10);
+    expect(asked).toBeLessThan(10);
+  });
+
   it('delta: fetches only what is new or changed, and drops what the server deleted', async () => {
     const data = {
       tracks: [t('old1', 1), t('old2', 2), t('old3', 3)],

@@ -381,6 +381,30 @@ describe('JellyfinAdapter calls', () => {
     expect(calls[0]?.url.searchParams.get('EnableImages')).toBe('false');
   });
 
+  it('pages through every id until a short page when Jellyfin leaves the total out', async () => {
+    const { adapter, calls } = make({
+      'GET /Items': (url) => {
+        const start = Number(url.searchParams.get('StartIndex'));
+        const all = Array.from({ length: 4100 }, (_, i) => ({ Id: `t${i}` }));
+        return { Items: all.slice(start, start + 2000) };
+      },
+    });
+    const ids = await adapter.library(session).ids('track');
+    expect(ids).toHaveLength(4100);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('stops paging ids when the server sends the same page again', async () => {
+    const { adapter, calls } = make({
+      'GET /Items': () => ({
+        Items: Array.from({ length: 2000 }, (_, i) => ({ Id: `t${i}` })),
+        TotalRecordCount: 0,
+      }),
+    });
+    expect(await adapter.library(session).ids('track')).toHaveLength(2000);
+    expect(calls).toHaveLength(2);
+  });
+
   it('sets and clears favourites on /UserFavoriteItems', async () => {
     const { adapter, calls } = make({
       'POST /UserFavoriteItems/t1': () => ({ IsFavorite: true }),
