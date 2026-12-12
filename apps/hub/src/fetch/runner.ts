@@ -124,7 +124,10 @@ export function createRunner(options: {
             reason: 'interrupted',
             detail: 'The hub restarted while this was in progress',
           });
-          if (failed) bus.publish(failed.requestedBy, { type: 'request', request: failed });
+          // The watchers hear it too, as they hear every other change (F87).
+          if (failed)
+            for (const who of [failed.requestedBy, ...(failed.watchers ?? [])])
+              bus.publish(who, { type: 'request', request: failed });
         }
       }
       const pending = stores.requests.listByStatus('requested');

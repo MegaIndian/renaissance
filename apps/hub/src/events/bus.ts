@@ -2,8 +2,11 @@
  * The push channel (F61, F63): request status changes and "Ready" go to the profile that asked, to
  * the profiles watching the request, and to admins following the whole house; a late catalogue
  * answer goes to the typist alone. In memory; a reconnecting app lists `/requests` to catch up.
+ * A profile's own stream never names the other profiles watching a request (F87, `viewedBy`).
  */
 import type { HubEvent } from '@renaissance/core';
+
+import { viewedBy } from '../requests/view.js';
 
 export type Listener = (event: HubEvent) => void;
 
@@ -31,9 +34,19 @@ export function createEventBus() {
       };
     },
     publish(profile: string, event: HubEvent): void {
-      for (const l of mine.get(profile) ?? []) l(event);
+      const listeners = mine.get(profile);
+      if (listeners) {
+        const own =
+          event.type === 'request' || event.type === 'ready'
+            ? { ...event, request: viewedBy(profile, event.request) }
+            : event;
+        for (const l of listeners) l(own);
+      }
       if (event.type !== 'request' && event.type !== 'ready') return;
       const r = event.request;
+      // Discover's background songs were not asked for: the house list leaves them out, so does
+      // its stream (a person asking for one clears its origin first).
+      if (r.origin) return;
       const key = [event.type, r.id, r.status, r.updatedAt, r.origin, r.watchers?.join()].join('|');
       if (recentHouse.includes(key)) return;
       recentHouse.push(key);

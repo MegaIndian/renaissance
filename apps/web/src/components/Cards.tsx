@@ -16,8 +16,8 @@ export function AlbumCard({
   action,
 }: {
   album: Album;
-  /** Said after the artist and year ("In your collection"). */
-  note?: string;
+  /** Said after the artist and year ("added by Kevin" (F87), "In your collection" (F86)). */
+  note?: string | undefined;
   /** One control over the art's corner (the Library's "+"); kept outside the link. */
   action?: ReactNode;
 }) {

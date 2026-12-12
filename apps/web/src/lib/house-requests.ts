@@ -55,9 +55,14 @@ export function putHouseRequest(request: MusicRequest): void {
 
 /**
  * Lists the whole house and follows its stream until the returned stop is called; after a drop the
- * list is read again and the stream reopened, as for the caller's own requests.
+ * list is read again and the stream reopened, as for the caller's own requests. `onReady` hears
+ * each request the house stream shows turning Ready, once, (F87: an admin in Whole house is told about
+ * everyone's; the caller's own stream tells everyone else only about theirs).
  */
-export function followHouse(client: HubClient): () => void {
+export function followHouse(
+  client: HubClient,
+  onReady?: (request: MusicRequest) => void,
+): () => void {
   let stopped = false;
   let stopEvents: (() => void) | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -74,7 +79,14 @@ export function followHouse(client: HubClient): () => void {
         stopEvents?.();
         stopEvents = client.events(
           (event) => {
-            if (event.type === 'request' || event.type === 'ready') putHouseRequest(event.request);
+            // Discover's background songs were not asked for: the house leaves them out.
+            if ((event.type !== 'request' && event.type !== 'ready') || event.request.origin)
+              return;
+            const before = houseStore.get().requests.get(event.request.id);
+            putHouseRequest(event.request);
+            // The `request` copy of the change comes before the `ready` one: the first says it.
+            if (event.request.status === 'ready' && before?.status !== 'ready')
+              onReady?.(event.request);
           },
           (error) => {
             stopEvents = null;
@@ -97,6 +109,14 @@ export function followHouse(client: HubClient): () => void {
     if (timer) clearTimeout(timer);
     stopEvents?.();
   };
+}
+
+/**
+ * Whether this profile asked for the request or joined it: its own stream already says "Ready", so
+ * the whole house's must not say it twice.
+ */
+export function askedBy(request: MusicRequest, userId: string | null): boolean {
+  return !!userId && (request.requestedBy === userId || !!request.watchers?.includes(userId));
 }
 
 export type RequestScope = 'mine' | 'house';

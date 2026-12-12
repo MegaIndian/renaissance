@@ -4,7 +4,7 @@
  * What is not on the server yet goes through `POST /requests`, whose Ready files it in the asker's
  * collection and in every watcher's (pipeline.ts `finish`).
  */
-import type { CollectionItem, CollectionKind, Profile } from '@renaissance/core';
+import type { AddedBy, CollectionItem, CollectionKind, Profile } from '@renaissance/core';
 
 import type { Stores } from '../db/index.js';
 import { PLACEHOLDER_PREFIX } from '../db/index.js';
@@ -114,6 +114,24 @@ export function createCollectionService(deps: {
         source: 'add',
       });
       return { kind: 'added', item };
+    },
+
+    /**
+     * Who else brought each item onto the server (F87): names only, and only for items the
+     * caller's own Jellyfin account lists (the library is the whole house's; a library hidden from
+     * this profile stays hidden). What is still on its way stays on the asker's list. Jellyfin
+     * away answers none.
+     */
+    async addedBy(profile: Profile, token: string): Promise<AddedBy[]> {
+      const all = stores.collection.addedBy(profile.id);
+      if (all.length === 0 || !library.configured) return [];
+      const seen = await library
+        .visible(
+          token,
+          all.map((a) => a.item),
+        )
+        .catch(() => new Set<string>());
+      return all.filter((a) => seen.has(a.item));
     },
 
     /** Takes the item out of the caller's collection; the file and everyone else's rows stay. */

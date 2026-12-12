@@ -345,6 +345,11 @@ profile's, so a member asking for the house gets `403 {"error":"forbidden"}` and
 profile's rows. Discover's background songs are left out of the house list, as the tab leaves them
 out.
 
+A profile's own list, its own stream and the answers to its own calls are its view of each request
+(F87): `watchers` is left out, or holds only the caller when they joined the request, so nobody
+learns who else asked for the same song. `requestedByName` stays, for the "Mom asked first" line.
+The house list and an admin's single-request answers carry every watcher.
+
 ```sh
 curl -s http://localhost:8787/requests -H "Authorization: Bearer $TOKEN"
 curl -s "http://localhost:8787/requests?scope=house" -H "Authorization: Bearer $ADMIN_TOKEN"
@@ -474,10 +479,29 @@ curl -s -X POST http://localhost:8787/collection -H "Authorization: Bearer $TOKE
 Takes one of the caller's own rows out and answers it; someone else's id is `404`. The file and
 every other profile's row stay.
 
+### `GET /collection/added-by`
+
+Who in the house brought each item onto the server (F87), for "added by Kevin" on albums and songs
+in advanced mode: `[{ "item": "<jellyfin item id>", "name": "Kevin" }]`, newest first. The name is
+the asker's: a Ready request files the item for the asker and every watcher with `addedBy` set to
+the asker, so it holds whichever row was filed under the Jellyfin id first and after the asker
+takes it out of their own collection. Items still filed under a catalogue id are left out, so are
+the ones the caller brought in themselves (the apps show nothing for "you"), and so is anything
+the caller's own Jellyfin account does not list (one look-up per hundred items; Jellyfin away
+answers `[]`). Any profile may ask: the library is the whole house's, and the answer holds names
+only, never a request, its status, a date or a profile id. What is still on its way stays on the
+asker's own list.
+
+```sh
+curl -s http://localhost:8787/collection/added-by -H "Authorization: Bearer $TOKEN"
+```
+
 ## `GET /events` (Server-Sent Events)
 
-Request status changes and "Ready" for the caller only; `?scope=house` (admins only, `403`
-otherwise) streams every profile's request changes instead, for the Requests tab's "Whole house".
+Request status changes and "Ready" for the caller only (the requests they asked for or joined,
+on every device signed in as them, and no one else's); `?scope=house` (admins only, `403`
+otherwise) streams every profile's request changes instead, for the Requests tab's "Whole house",
+where the web app says "Tum Hi Ho is ready for Mom" (F87).
 Events are
 `request` (the full request after each change), `ready` (the request that just became ready) and
 `ping` every 25 seconds. A reconnecting app lists `GET /requests` to catch up.

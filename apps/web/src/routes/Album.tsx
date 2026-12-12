@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 
 import { addToQueue, playNext, playNow } from '../lib/actions';
+import { addedByNote, useAddedBy } from '../lib/added-by';
 import { removeFromMine } from '../lib/collection-actions';
 import { openDialog } from '../lib/dialogs';
 import { collectionStore } from '../lib/hub';
@@ -35,6 +36,8 @@ export function AlbumPage() {
   const paused = player.status !== 'playing' && player.status !== 'loading';
   // Filed in this profile's collection itself (F86): the menu can take it out.
   const mine = useStoreSlice(collectionStore, (s) => s.items?.find((i) => i.item === id));
+  // F87: who else brought the album, or one of its songs, onto the server (advanced mode only).
+  const addedBy = useAddedBy();
 
   if (!album) {
     // Say so while the server is asked, not a blank page (design AE); a 404 means gone, any other
@@ -57,6 +60,7 @@ export function AlbumPage() {
     album.genres[0],
     t('album.tracks', { count: album.trackCount ?? tracks.length }),
     total ? t('library.minutes', { count: Math.round(total / 60) }) : null,
+    addedByNote(addedBy, album.id, t),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -180,6 +184,7 @@ export function AlbumPage() {
                       showArt={false}
                       hideAlbumLink
                       subtitle={track.artistName !== album.artistName ? track.artistName : ''}
+                      note={addedByNote(addedBy, track.id, t)}
                       playing={track.id === currentId}
                       paused={paused}
                       onPlay={() => playNow(tracks, index)}

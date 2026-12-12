@@ -363,6 +363,8 @@ export function fakeLibrary(
     failRefresh?: boolean;
     /** What `item(token, id)` answers, by id; the token each lookup used is recorded. */
     items?: Record<string, JellyfinItem>;
+    /** Ids `visible(token, ids)` leaves out for this token (F87); every other id is visible. */
+    hidden?: Record<string, string[]>;
   } = {},
 ) {
   const refreshes: number[] = [];
@@ -375,6 +377,8 @@ export function fakeLibrary(
       itemLookups.push({ token, id });
       return options.items?.[id];
     },
+    visible: async (token: string, ids: readonly string[]) =>
+      new Set(ids.filter((id) => !options.hidden?.[token]?.includes(id))),
     search: async (_token: string, text: string) => {
       searches.push(text);
       return { tracks: [], albums: [], artists: [] };

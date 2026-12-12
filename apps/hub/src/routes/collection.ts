@@ -2,7 +2,8 @@
  * /collection (F86): what each profile counts as "mine". `GET` answers the caller's own, or
  * `?scope=house` (admins only, by the token's role) every profile's; `POST` files an item the server
  * already has, at once; `DELETE /collection/:id` takes one of the caller's own rows out. The files
- * stay on the server either way: only the membership is the hub's.
+ * stay on the server either way: only the membership is the hub's. `GET /collection/added-by`
+ * names who brought each item onto the server (F87).
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -32,6 +33,11 @@ export async function collectionRoutes(
         .send({ error: 'forbidden', message: "Only an admin sees the whole house's collections." });
     return deps.collection.list(request.profile!, query.data.scope);
   });
+
+  // Who brought each item onto the server (F87): "added by" on albums and songs in advanced mode.
+  app.get('/collection/added-by', { preHandler: guard }, async (request) =>
+    deps.collection.addedBy(request.profile!, request.callerToken!),
+  );
 
   app.post('/collection', { preHandler: guard }, async (request, reply) => {
     const parsed = NewCollectionEntry.safeParse(request.body);

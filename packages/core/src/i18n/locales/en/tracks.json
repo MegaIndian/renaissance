@@ -46,6 +46,7 @@
     "remove": "Remove from my collection",
     "removed": "Took {{title}} out of your collection",
     "failed": "Could not add {{title}} to your collection",
-    "hubAway": "Your collection can’t be changed while the hub is not answering"
+    "hubAway": "Your collection can’t be changed while the hub is not answering",
+    "addedBy": "added by {{name}}"
   }
 }

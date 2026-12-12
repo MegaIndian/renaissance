@@ -187,6 +187,20 @@ export function jellyfinLibrary(options: {
       const found = await items(token, { Ids: id, Limit: '1' });
       return found.find((i) => i.Id === id);
     },
+    /**
+     * Which of these ids the caller's own token lists (F87: "added by" names only what the caller
+     * may open). A hundred ids per call; any failure answers none.
+     */
+    async visible(token: string, ids: readonly string[]): Promise<Set<string>> {
+      const out = new Set<string>();
+      if (!options.url) return out;
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        const found = await items(token, { Ids: chunk.join(','), Limit: String(chunk.length) });
+        for (const item of found) if (chunk.includes(item.Id)) out.add(item.Id);
+      }
+      return out;
+    },
     /** Is this song or album already on the server? Uses the hub's key: the whole library counts. */
     async find(input: {
       kind: 'track' | 'album';
