@@ -1,0 +1,54 @@
+{
+  "about": {
+    "region": "{{name}} વિશે",
+    "loading": "MusicBrainz અને Wikipedia વાંચી રહ્યા છીએ…",
+    "failed": "MusicBrainz સુધી પહોંચી ન શકાયું. થોડી વાર પછી ફરી પ્રયાસ કરો",
+    "retry": "ફરી પ્રયાસ કરો",
+    "facts": {
+      "released": "પહેલી વાર બહાર પડ્યું",
+      "active": "સક્રિય",
+      "activeFrom": "{{year}} થી",
+      "activeSpan": "{{start}} થી {{end}}",
+      "type": "પ્રકાર",
+      "area": "ક્યાંના",
+      "label": "લેબલ",
+      "genres": "શૈલીઓ",
+      "tracklist": "ગીતોની યાદી",
+      "tracks_one": "{{count, number}} ગીત",
+      "tracks_other": "{{count, number}} ગીતો",
+      "editions_one": "{{count, number}} આવૃત્તિ નોંધાયેલી",
+      "editions_other": "{{count, number}} આવૃત્તિઓ નોંધાયેલી"
+    },
+    "summary": "સારાંશ",
+    "written": "નીચેના સ્રોતોમાંથી સહાયકે લખ્યું છે; દરેક વાક્ય તેનો સ્રોત જણાવે છે",
+    "cites": "સ્રોત: {{names}}",
+    "excerpt": "Wikipedia માંથી ({{language}})",
+    "language": {
+      "en": "અંગ્રેજી",
+      "gu": "ગુજરાતી",
+      "hi": "હિન્દી"
+    },
+    "sources": "સ્રોતો",
+    "source": {
+      "musicbrainz": "MusicBrainz",
+      "wikipedia": "Wikipedia",
+      "wikidata": "Wikidata"
+    },
+    "opensNew": "નવા ટૅબમાં ખૂલે છે",
+    "report": "ભૂલ જણાવો",
+    "reporting": "તેને છુપાવીને સ્રોતો ફરી વાંચી રહ્યા છીએ…",
+    "reported": "આભાર. એ સારાંશ છુપાવ્યો છે અને ફરી નહીં દેખાય",
+    "reportFailed": "જાણ મોકલી ન શકાઈ. ફરી પ્રયાસ કરો",
+    "reason": {
+      "no_key": "આ હબ પર સહાયક બંધ છે, એટલે અહીં હકીકતો અને Wikipedia નો પરિચય છે",
+      "budget": "આ મહિનાની સહાયકની મર્યાદા પૂરી થઈ ગઈ છે, એટલે અહીં હકીકતો અને Wikipedia નો પરિચય છે",
+      "daily_limit": "આજના સહાયકના જવાબો પૂરા થઈ ગયા છે, એટલે અહીં હકીકતો અને Wikipedia નો પરિચય છે",
+      "no_text": "Wikipedia પર આનું પાનું નથી, એટલે સારાંશ નથી",
+      "uncited": "સારાંશમાં એક વાક્ય સ્રોત વગરનું હતું, એટલે તે બતાવ્યો નથી",
+      "reported": "સારાંશ ખોટો હોવાની જાણ થઈ છે, એટલે તે બતાવ્યો નથી",
+      "error": "સારાંશ આવ્યો નહીં. હકીકતો નીચે છે",
+      "not_recorded": "આ માટે નોંધાયેલો સારાંશ નથી. હબ ફક્ત નોંધાયેલા જવાબો ફરી ચલાવે છે",
+      "not_found": "MusicBrainz માં આ નથી, એટલે આ લાઇબ્રેરીની પોતાની વિગતો છે"
+    }
+  }
+}
