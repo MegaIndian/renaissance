@@ -50,6 +50,13 @@
       "expo-secure-store",
       "expo-sqlite",
       [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Renaissance uses the microphone only while the mic in the Ask bar is on, to hear what you ask for.",
+          "speechRecognitionPermission": "Renaissance turns what you say into text, on this iPhone when the language allows, then asks your hub like typed words."
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {

@@ -37,3 +37,26 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000
 jest.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'en' }] }));
 
 jest.mock('react-native-track-player', () => jest.requireActual('./src/test/track-player-mock'));
+
+// Speech recognition (F75 voice): a recognizer the tests speak through with `__emit`.
+jest.mock('expo-speech-recognition', () => {
+  const listeners = new Map();
+  const module = {
+    isRecognitionAvailable: jest.fn(() => true),
+    requestPermissionsAsync: jest.fn(() => Promise.resolve({ granted: true, status: 'granted' })),
+    addListener: jest.fn((event, fn) => {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(fn);
+      return { remove: () => listeners.get(event).delete(fn) };
+    }),
+    start: jest.fn(),
+    stop: jest.fn(),
+    abort: jest.fn(),
+    setCategoryIOS: jest.fn(),
+    __emit: (event, payload) => {
+      for (const fn of [...(listeners.get(event) ?? [])]) fn(payload);
+    },
+    __reset: () => listeners.clear(),
+  };
+  return { ExpoSpeechRecognitionModule: module };
+});

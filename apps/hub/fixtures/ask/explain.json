@@ -1,0 +1,25 @@
+{
+  "utterance": "find monkeys",
+  "note": "explain: about the first library track found, from the context's facts only.",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "text",
+        "text": "Monkeys Spinning Monkeys is a Kevin MacLeod piece in your library."
+      },
+      {
+        "type": "tool_use",
+        "name": "explain",
+        "input": {
+          "subjectId": "$library.tracks.0.id"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}

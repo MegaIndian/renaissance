@@ -1,0 +1,28 @@
+{
+  "utterance": "get me fireman by lil wayne",
+  "note": "request: the first catalogue song for the words, copied from the catalogue row (the hub asks MusicBrainz and Deezer live).",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "text",
+        "text": "Fireman isn't in the library, so I asked for it."
+      },
+      {
+        "type": "tool_use",
+        "name": "request",
+        "input": {
+          "kind": "track",
+          "title": "$catalogue.songs.0.title",
+          "artist": "$catalogue.songs.0.artist",
+          "catalogueId": "$catalogue.songs.0.catalogueId"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}

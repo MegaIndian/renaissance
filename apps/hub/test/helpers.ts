@@ -61,18 +61,13 @@ export function memoryCollection(): CollectionSink & {
   };
 }
 
-/** Household rules in memory, standing in for F80's store behind the `RuleSource` seam. */
-export function memoryRules(): RuleSource & { add(profile: string, text: string): void } {
-  const rules: { profile: string; text: string }[] = [];
-  return {
-    add: (profile, text) => void rules.push({ profile, text }),
-    list: (profile) => rules.filter((r) => r.profile === profile).map((r) => r.text),
-  };
+/** The rules store as the pipeline's `RuleSource`: each rule's words, oldest first. */
+export function ruleSource(stores: Stores): RuleSource {
+  return { list: (profile) => stores.rules.list(profile).map((r) => r.text) };
 }
 
 export type TestStores = Stores & {
   collection: ReturnType<typeof memoryCollection>;
-  rules: ReturnType<typeof memoryRules>;
 };
 
 /** The pipeline with the test stores' collection and rules behind its seams. */
@@ -80,7 +75,7 @@ export function createPipeline(deps: PipelineDeps): ReturnType<typeof realCreate
   const stores = deps.stores as Partial<TestStores>;
   return realCreatePipeline({
     ...(stores.collection ? { collection: stores.collection } : {}),
-    ...(stores.rules ? { rules: stores.rules } : {}),
+    ...(stores.rules ? { rules: ruleSource(stores as Stores) } : {}),
     // The fake library never lists an import; the wait has its own test (pipeline.test.ts).
     libraryWaitMs: 0,
     ...deps,
@@ -101,7 +96,6 @@ export function buildApp(options: BuildOptions): ReturnType<typeof realBuildApp>
   const stores = options.stores as Partial<TestStores> | undefined;
   return realBuildApp({
     ...(stores?.collection ? { collection: stores.collection } : {}),
-    ...(stores?.rules ? { rules: stores.rules } : {}),
     ...options,
   });
 }
@@ -109,7 +103,6 @@ export function buildApp(options: BuildOptions): ReturnType<typeof realBuildApp>
 export function memoryStores(): TestStores {
   const stores = Object.assign(createStores(':memory:'), {
     collection: memoryCollection(),
-    rules: memoryRules(),
   });
   stores.profiles.seen(sahil.id, sahil.name, sahil.role);
   stores.profiles.seen(mom.id, mom.name, mom.role);
