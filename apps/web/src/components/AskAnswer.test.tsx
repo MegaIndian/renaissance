@@ -11,7 +11,7 @@ import { signInFake } from '../test/fakes';
 import { answer as catalogueAnswer, useFakeHub } from '../test/hub';
 import { renderWithI18n } from '../test/render';
 import { AskBar } from './AskBar';
-import { undoFailureKey } from './AskAnswer';
+import { invented, undoFailureKey } from './AskAnswer';
 
 const realMake = askClientSource.make;
 afterEach(() => {
@@ -200,6 +200,41 @@ describe('AskBar: the answer under the hits (F75)', () => {
       'href',
       '/search?q=lil%20wayne',
     );
+  });
+
+  it('keeps the answer when the panel closes and opens: nothing is asked or done twice', async () => {
+    setLanguage('en');
+    const { player } = signInFake();
+    useFakeHub({ search: (q) => catalogueAnswer(q) });
+    const { asked } = fakeAsk(reply({ actions: [queueDuck] }));
+    renderWithI18n(<AskBar />);
+    const { user, region } = await askFor('queue duck');
+    await user.click(within(region).getByRole('button', { name: 'Queue' }));
+    // A click elsewhere closes the panel; the answer is hidden, not dropped.
+    await user.click(document.body);
+    expect(screen.queryByRole('region', { name: 'Answer' })).toBeNull();
+    await user.click(screen.getByRole('combobox'));
+    const again = await screen.findByRole('region', { name: 'Answer' });
+    expect(within(again).getByText('Added 1 song to the queue')).toBeInTheDocument();
+    expect(asked).toEqual(['queue duck']);
+    // The queue moved on since the tap: the Undo says it did not take, instead of "Undone".
+    player.addToEnd([player.snapshot.queue.items[0]!]);
+    await user.click(within(again).getByRole('button', { name: 'Undo' }));
+    expect(await within(again).findByText("Couldn't undo that")).toBeInTheDocument();
+  });
+
+  it('counts only the suggestions that named what no search returned', () => {
+    expect(
+      invented(
+        reply({
+          rejected: [
+            { tool: 'play', reason: 'ungrounded_id' },
+            { tool: 'set_rule', reason: 'too_many_rules' },
+            { tool: 'queue', reason: 'too_many' },
+          ],
+        }),
+      ),
+    ).toBe(1);
   });
 
   it('words an undo that failed by what it was', () => {

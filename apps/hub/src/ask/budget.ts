@@ -81,6 +81,10 @@ export function createBudget(options: {
   const spentWithReservations = (now: Date): number =>
     usage.monthSpent(now) + inFlight * RESERVED_CALL_USD;
   return {
+    /** False when the cap is 0: the model is switched off, not spent. */
+    enabled(): boolean {
+      return capUsd > 0;
+    },
     /** True when the household may still call the model this month, counting calls in flight. */
     allows(now = new Date()): boolean {
       return capUsd > 0 && spentWithReservations(now) < capUsd;

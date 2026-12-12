@@ -279,14 +279,9 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     // app's Cancel and Undo die in the preflight while the hub never sees them.
     await app.register(cors, { origin: config.corsOrigins, methods: [...CORS_METHODS] });
   }
-  // Per client address, every route but /health; 429 with retry-after past the limit. Registered
-  // (not global) for /ask's own per-person limit when only that one is on.
-  if (config.rateLimitPerMinute > 0 || config.ask.perMinute > 0) {
-    await app.register(rateLimit, {
-      global: config.rateLimitPerMinute > 0,
-      max: config.rateLimitPerMinute,
-      timeWindow: '1 minute',
-    });
+  // Per client address, every route but /health; 429 with retry-after past the limit.
+  if (config.rateLimitPerMinute > 0) {
+    await app.register(rateLimit, { max: config.rateLimitPerMinute, timeWindow: '1 minute' });
   }
 
   await healthRoutes(app, config, authenticator, health);

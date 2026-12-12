@@ -92,15 +92,21 @@ export function AskAnswer({ text, onShow }: { text: string; onShow?: () => void 
           {state.answer.why ? (
             <p className="text-caption text-muted-foreground">{state.answer.why}</p>
           ) : null}
-          {state.answer.rejected.length > 0 ? (
+          {invented(state.answer) > 0 ? (
             <p className="text-caption text-muted-foreground">
-              {t('answer.rejected', { count: state.answer.rejected.length })}
+              {t('answer.rejected', { count: invented(state.answer) })}
             </p>
           ) : null}
         </>
       ) : null}
     </section>
   );
+}
+
+/** Suggestions the hub refused for naming what no tool returned (not limits or failures). */
+const GROUNDING = new Set(['unknown_tool', 'invalid_input', 'ungrounded_id', 'ungrounded_name']);
+export function invented(answer: AskResponse): number {
+  return answer.rejected.filter((r) => GROUNDING.has(r.reason)).length;
 }
 
 /** A quiet bar while the hub thinks (DESIGN.md rule 9), and the word for screen readers. */

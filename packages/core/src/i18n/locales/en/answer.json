@@ -52,7 +52,9 @@
         "error": "The assistant didn't come through. Type a song or artist name",
         "notRecorded": "No recorded answer for these words. The hub is replaying recorded answers only",
         "refusal": "I can't help with that one. Try a song, an artist or a mood",
-        "nothing": "Nothing in your library or the catalogue matches that. Check the spelling or try the artist's name"
+        "nothing": "Nothing in your library or the catalogue matches that. Check the spelling or try the artist's name",
+        "tooManyRules": "You have {{count, number}} rules saved, the most the hub keeps. This one was not saved",
+        "failed": "That didn't go through. Try again"
       }
     }
   }

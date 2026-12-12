@@ -143,14 +143,30 @@ export function groundingIds(ctx: GroundingContext) {
   const tracks = new Set(ctx.instant.tracks.map((x) => x.id));
   const albums = new Set(ctx.instant.albums.map((x) => x.id));
   const artists = new Set(ctx.instant.artists.map((x) => x.id));
-  const catalogue = new Map<string, { title: string; artist: string }>();
+  const catalogue = new Map<
+    string,
+    { kind: 'song' | 'album' | 'artist'; title: string; artist: string }
+  >();
   for (const s of ctx.catalogue?.songs ?? [])
-    catalogue.set(s.id, { title: s.title, artist: s.artist });
+    catalogue.set(s.id, { kind: 'song', title: s.title, artist: s.artist });
   for (const a of ctx.catalogue?.albums ?? [])
-    catalogue.set(a.id, { title: a.title, artist: a.artist });
+    catalogue.set(a.id, { kind: 'album', title: a.title, artist: a.artist });
   for (const a of ctx.catalogue?.artists ?? [])
-    catalogue.set(a.id, { title: a.name, artist: a.name });
+    catalogue.set(a.id, { kind: 'artist', title: a.name, artist: a.name });
   return { tracks, albums, artists, catalogue };
+}
+
+/**
+ * True when `needle`'s words appear in `haystack` in order and side by side ("lil wayne" in "get
+ * me fireman by lil wayne"; "up" is not in "upbeat"). Words that normalize to nothing never match.
+ */
+export function hasWords(haystack: string, needle: string): boolean {
+  const hay = normalize(haystack).split(' ').filter(Boolean);
+  const want = normalize(needle).split(' ').filter(Boolean);
+  if (want.length === 0) return false;
+  for (let i = 0; i + want.length <= hay.length; i++)
+    if (want.every((w, j) => hay[i + j] === w)) return true;
+  return false;
 }
 
 export type Grounded =
@@ -167,7 +183,6 @@ export function ground(
   const parsed = toolInputs[block.name].safeParse(block.input);
   if (!parsed.success) return { ok: false, tool: block.name, reason: 'invalid_input' };
   const ids = groundingIds(ctx);
-  const words = normalize(text);
   const input = parsed.data;
   switch (block.name) {
     case 'play': {
@@ -186,14 +201,18 @@ export function ground(
     case 'request': {
       const r = input as ToolInput<'request'>;
       if (r.catalogueId) {
+        // Only a song or album row can be requested; the request is built from that row alone.
         const entry = ids.catalogue.get(r.catalogueId);
-        if (!entry) return { ok: false, tool: block.name, reason: 'ungrounded_id' };
+        if (!entry || entry.kind === 'artist')
+          return { ok: false, tool: block.name, reason: 'ungrounded_id' };
         break;
       }
-      const inWords = words.includes(normalize(r.title)) && words.includes(normalize(r.artist));
+      const inWords = hasWords(text, r.title) && hasWords(text, r.artist);
       const inCatalogue = [...ids.catalogue.values()].some(
         (e) =>
-          normalize(e.title) === normalize(r.title) && normalize(e.artist) === normalize(r.artist),
+          e.kind !== 'artist' &&
+          normalize(e.title) === normalize(r.title) &&
+          normalize(e.artist) === normalize(r.artist),
       );
       if (!inWords && !inCatalogue)
         return { ok: false, tool: block.name, reason: 'ungrounded_name' };
@@ -212,8 +231,7 @@ export function ground(
     case 'set_rule': {
       // The rule is stored in the user's words: the model may only shorten them.
       const s = input as ToolInput<'set_rule'>;
-      if (!words.includes(normalize(s.text)))
-        (input as { text: string }).text = text.trim().slice(0, 200);
+      if (!hasWords(text, s.text)) (input as { text: string }).text = text.trim().slice(0, 200);
       break;
     }
     default:
@@ -285,6 +303,9 @@ export function createEngine(deps: EngineDeps) {
         const r = grounded.input as ToolInput<'request'>;
         const song = ctx.catalogue?.songs.find((s) => s.id === r.catalogueId);
         const album = ctx.catalogue?.albums.find((a) => a.id === r.catalogueId);
+        // ground() let a catalogue id through only for a song or album row; never anything else.
+        if (r.catalogueId && !song && !album)
+          throw new Error('catalogue id is not a song or album');
         const newRequest: NewRequest = { kind: r.kind, title: r.title, artist: r.artist };
         if (song) {
           newRequest.kind = 'track';
@@ -315,7 +336,9 @@ export function createEngine(deps: EngineDeps) {
             undoable: false,
             summary: t(
               language,
-              mine ? 'hub.summary.alreadyRequestedMine' : 'hub.summary.alreadyRequested',
+              mine
+                ? 'answer.hub.summary.alreadyRequestedMine'
+                : 'answer.hub.summary.alreadyRequested',
               {
                 title: created.request.title,
                 artist: created.request.artist,
@@ -518,7 +541,7 @@ export function createEngine(deps: EngineDeps) {
         : undefined;
       const withCatalogue = cat ? { catalogue: cat } : {};
       // Without a key (and no recorded answers) the model is off: the rows and hits stand alone.
-      if (!deps.client)
+      if (!deps.client || !budget.enabled())
         return {
           ...base,
           ...withCatalogue,
@@ -638,9 +661,20 @@ export function createEngine(deps: EngineDeps) {
         }
       }
       // The model's line speaks for its actions: when the hub refused every one, the line would
-      // claim what never happened ("Playing last night's song"), so the hub's own line stands.
-      if (actions.length === 0 && (base.rejected.length > 0 || !why))
-        why = t(language, 'answer.hub.why.nothing');
+      // claim what never happened ("Playing last night's song"), so the hub's own line stands,
+      // and it says why: a limit or a failure is not "nothing matches".
+      if (actions.length === 0 && (base.rejected.length > 0 || !why)) {
+        const reasons = new Set(base.rejected.map((r) => r.reason));
+        why = t(
+          language,
+          reasons.has('too_many_rules')
+            ? 'answer.hub.why.tooManyRules'
+            : reasons.has('failed')
+              ? 'answer.hub.why.failed'
+              : 'answer.hub.why.nothing',
+          { count: MAX_RULES },
+        );
+      }
       return {
         ...base,
         ...withCatalogue,

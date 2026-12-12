@@ -15,7 +15,14 @@ import type { AskAction } from '@renaissance/core/ask';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createBudget, priceFor, sampleFrom } from '../src/ask/budget.js';
-import { MAX_ACTIONS, ground, sourceUrl, stripCommand } from '../src/ask/engine.js';
+import {
+  MAX_ACTIONS,
+  MAX_RULES,
+  ground,
+  hasWords,
+  sourceUrl,
+  stripCommand,
+} from '../src/ask/engine.js';
 import type { ModelClient } from '../src/ask/engine.js';
 import { escapeFrame, userMessage } from '../src/ask/prompt.js';
 import type { GroundingContext } from '../src/ask/prompt.js';
@@ -28,6 +35,7 @@ import {
 } from '../src/ask/recorded.js';
 import { toolDefinitions } from '../src/ask/tools.js';
 import { staticAuthenticator } from '../src/auth/authenticator.js';
+import { perProfileLimit } from '../src/routes/ask.js';
 import { loadConfig } from '../src/config.js';
 import { fakeCatalogue, fakeLibrary, fakeLidarr, fakeSlskd, firemanSong } from './fakes.js';
 import { buildApp, memoryStores, mom, sahil } from './helpers.js';
@@ -166,7 +174,9 @@ describe('POST /ask with the model off', () => {
   it('turns the model off at a zero cap even with recorded answers', async () => {
     const { ask } = await recorded({ RENAISSANCE_ASK_BUDGET_USD_MONTH: '0' });
     const { body } = await ask('play monkeys');
-    expect(body.reason).toBe('budget');
+    // Switched off, not spent: the answer says the assistant is off, not "until the 1st".
+    expect(body.reason).toBe('no_key');
+    expect(body.why).toContain('The assistant is off');
     expect(body.actions).toEqual([]);
   });
 
@@ -256,7 +266,10 @@ describe('POST /ask with recorded answers', () => {
     const { ask, stores } = await recorded({}, waiting());
     await ask('get me fireman by lil wayne');
     const { body } = await ask('get me fireman by lil wayne', 'tok-mom');
-    expect(body.actions[0]).toMatchObject({ undoable: false });
+    expect(body.actions[0]).toMatchObject({
+      undoable: false,
+      summary: 'Lil Wayneનું Fireman Sahilએ પહેલેથી માગ્યું છે, આવી રહ્યું છે',
+    });
     expect(body.actions[0]?.undo).toBeUndefined();
     expect(stores.requests.listMine(sahil.id)).toHaveLength(1);
     expect(stores.requests.listMine(sahil.id)[0]?.watchers).toEqual([mom.id]);
@@ -393,12 +406,60 @@ describe('limits', () => {
     expect(second).toMatchObject({ reason: 'budget', actions: [] });
   });
 
-  it('rate-limits asks per person', async () => {
-    const { ask } = await recorded({ RENAISSANCE_ASK_RATE_LIMIT: '2' });
+  it('rate-limits asks per person, after the token is known; made-up tokens get no bucket', async () => {
+    const { ask, app } = await recorded({ RENAISSANCE_ASK_RATE_LIMIT: '2' });
     expect((await ask('play monkeys')).status).toBe(200);
     expect((await ask('play monkeys')).status).toBe(200);
-    expect((await ask('play monkeys')).status).toBe(429);
+    const third = await app.inject({
+      method: 'POST',
+      url: '/ask',
+      headers: auth(),
+      payload: { text: 'play monkeys' },
+    });
+    expect(third.statusCode).toBe(429);
+    expect(Number(third.headers['retry-after'])).toBeGreaterThan(0);
     expect((await ask('play monkeys', 'tok-mom')).status).toBe(200);
+    expect((await ask('play monkeys', 'made-up')).status).toBe(401);
+  });
+
+  it('keeps the per-address limit on /ask too', async () => {
+    const { ask } = await recorded({
+      RENAISSANCE_HUB_RATE_LIMIT: '2',
+      RENAISSANCE_ASK_RATE_LIMIT: '0',
+    });
+    expect((await ask('play monkeys', 'made-up-1')).status).toBe(401);
+    expect((await ask('play monkeys', 'made-up-2')).status).toBe(401);
+    expect((await ask('play monkeys', 'made-up-3')).status).toBe(429);
+  });
+
+  it('the per-person window opens again after a minute', async () => {
+    let at = 0;
+    const limit = perProfileLimit(1, () => at);
+    const sent: number[] = [];
+    const reply = {
+      code: (n: number) => (sent.push(n), reply),
+      header: () => reply,
+      send: () => reply,
+    };
+    const request = { profile: sahil } as never;
+    await limit(request, reply as never);
+    await limit(request, reply as never);
+    at = 60_000;
+    await limit(request, reply as never);
+    expect(sent).toEqual([429]);
+    await perProfileLimit(0)(request, reply as never);
+    expect(sent).toEqual([429]);
+  });
+
+  it('says the rule cap, not "nothing matches", when a person holds the most rules', async () => {
+    const { ask, stores } = await recorded();
+    for (let i = 0; i < MAX_RULES; i++) stores.rules.add(sahil.id, `rule ${i}`);
+    const { body } = await ask('no live versions please');
+    expect(body.actions).toEqual([]);
+    expect(body.rejected).toEqual([{ tool: 'set_rule', reason: 'too_many_rules' }]);
+    expect(body.why).toBe(
+      'You have 50 rules saved, the most the hub keeps. This one was not saved',
+    );
   });
 
   it('runs at most MAX_ACTIONS actions per answer', async () => {
@@ -507,6 +568,30 @@ describe('grounding and the frame', () => {
     expect(
       ground(req('Thriller', 'Michael Jackson'), ctx, 'get me thriller by michael jackson').ok,
     ).toBe(true);
+  });
+
+  it('a request may not name a catalogue artist, or a name typed only inside a word', () => {
+    const withArtist: GroundingContext = {
+      ...ctx,
+      catalogue: { ...ctx.catalogue!, artists: [{ id: 'mb:artist:x', name: 'Lil Wayne' }] },
+    };
+    const request = (input: Record<string, unknown>, c: GroundingContext, text: string) =>
+      ground({ name: 'request', input: { kind: 'track', catalogueId: null, ...input } }, c, text);
+    expect(
+      request(
+        { title: 'Invented', artist: 'Lil Wayne', catalogueId: 'mb:artist:x' },
+        withArtist,
+        'lil wayne',
+      ),
+    ).toMatchObject({ reason: 'ungrounded_id' });
+    expect(request({ title: 'Up', artist: 'U2' }, ctx, 'something upbeat by u2')).toMatchObject({
+      reason: 'ungrounded_name',
+    });
+    expect(request({ title: '!!!', artist: 'U2' }, ctx, 'get me !!! by u2')).toMatchObject({
+      reason: 'ungrounded_name',
+    });
+    expect(hasWords('get me fireman by lil wayne', 'Lil Wayne')).toBe(true);
+    expect(hasWords('lil waynes', 'lil wayne')).toBe(false);
   });
 
   it('keeps a rule in the person’s words', () => {

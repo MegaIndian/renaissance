@@ -69,7 +69,9 @@ export async function perform(action: AskAction, t: TFunction): Promise<() => Pr
     addToQueue(tracks, t);
     return async () => {
       const now = getPlayer();
-      if (now.snapshot.queue.items.length !== length + tracks.length) return;
+      // The queue moved on since (another add, a removal): nothing is taken out blindly.
+      if (now.snapshot.queue.items.length !== length + tracks.length)
+        throw new Error('queue moved');
       for (let i = 0; i < tracks.length; i++) now.removeAt(length);
     };
   }

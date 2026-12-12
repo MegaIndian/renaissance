@@ -286,7 +286,9 @@ export function AskBar({
             : t('ask.hintSearchOnly');
 
   const showList = open && hits.length > 0;
-  const showAnswer = open && hubOn && !!ask && asked !== null;
+  // The answer stays mounted while the panel is closed, so reopening it shows the same answer
+  // instead of asking again (and running its actions twice).
+  const showAnswer = hubOn && !!ask && asked !== null;
 
   return (
     <form
@@ -341,7 +343,10 @@ export function AskBar({
               setOpen(false);
               setActive(-1);
               if (!value) input.current?.blur();
-              else setValue('');
+              else {
+                setValue('');
+                setAsked(null);
+              }
             }
           }}
           autoComplete="off"
@@ -378,63 +383,67 @@ export function AskBar({
         // On a phone the box sits at the bottom of the screen: the panel opens upward.
         <div
           className={`absolute left-0 right-0 z-20 flex max-h-96 flex-col overflow-y-auto rounded-md border border-border bg-card shadow-low ${compact ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+          hidden={!open}
         >
-          <div
-            id={listId}
-            role="listbox"
-            aria-label={value.trim() ? t('ask.results') : t('ask.recent')}
-            className="flex flex-col p-1"
-          >
-            {!value.trim() ? (
-              <div className="flex items-center justify-between px-2 py-1 text-caption text-muted-foreground">
-                <span>{t('ask.recent')}</span>
-                <button
-                  type="button"
-                  onClick={() => clearRecent()}
-                  className={`rounded-sm hover:text-foreground ${focusRing}`}
+          {showList ? (
+            <div
+              id={listId}
+              role="listbox"
+              aria-label={value.trim() ? t('ask.results') : t('ask.recent')}
+              className="flex flex-col p-1"
+            >
+              {!value.trim() ? (
+                <div className="flex items-center justify-between px-2 py-1 text-caption text-muted-foreground">
+                  <span>{t('ask.recent')}</span>
+                  <button
+                    type="button"
+                    onClick={() => clearRecent()}
+                    className={`rounded-sm hover:text-foreground ${focusRing}`}
+                  >
+                    {t('ask.clearRecent')}
+                  </button>
+                </div>
+              ) : null}
+              {hits.map((hit, i) => (
+                <CatalogueBoundary
+                  key={'term' in hit ? `${hit.kind}-${hit.term}` : `${hit.kind}-${hit.item.id}`}
+                  heading={i === firstCatalogue}
+                  busy={!!catalogue?.busy}
                 >
-                  {t('ask.clearRecent')}
-                </button>
-              </div>
-            ) : null}
-            {hits.map((hit, i) => (
-              <CatalogueBoundary
-                key={'term' in hit ? `${hit.kind}-${hit.term}` : `${hit.kind}-${hit.item.id}`}
-                heading={i === firstCatalogue}
-                busy={!!catalogue?.busy}
-              >
-                {hit.kind === 'ask' && ask ? (
-                  <ask.AskOption
-                    id={`${listId}-${i}`}
-                    text={hit.term}
-                    active={i === active}
-                    onChoose={() => choose(hit)}
-                    onHover={() => setActive(i)}
-                  />
-                ) : isCatalogue(hit) ? (
-                  <CatalogueOption
-                    id={`${listId}-${i}`}
-                    row={toRow(hit)}
-                    status={rowStatus(toRow(hit), adds, requests)}
-                    index={i}
-                    active={i === active}
-                    onChoose={() => choose(hit)}
-                    onHover={() => setActive(i)}
-                  />
-                ) : (
-                  <ResultRow
-                    id={`${listId}-${i}`}
-                    hit={hit as Exclude<Hit, { kind: 'song' | 'catalogueAlbum' | 'ask' }>}
-                    active={i === active}
-                    onChoose={() => choose(hit)}
-                    onHover={() => setActive(i)}
-                  />
-                )}
-              </CatalogueBoundary>
-            ))}
-          </div>
+                  {hit.kind === 'ask' && ask ? (
+                    <ask.AskOption
+                      id={`${listId}-${i}`}
+                      text={hit.term}
+                      active={i === active}
+                      onChoose={() => choose(hit)}
+                      onHover={() => setActive(i)}
+                    />
+                  ) : isCatalogue(hit) ? (
+                    <CatalogueOption
+                      id={`${listId}-${i}`}
+                      row={toRow(hit)}
+                      status={rowStatus(toRow(hit), adds, requests)}
+                      index={i}
+                      active={i === active}
+                      onChoose={() => choose(hit)}
+                      onHover={() => setActive(i)}
+                    />
+                  ) : (
+                    <ResultRow
+                      id={`${listId}-${i}`}
+                      hit={hit as Exclude<Hit, { kind: 'song' | 'catalogueAlbum' | 'ask' }>}
+                      active={i === active}
+                      onChoose={() => choose(hit)}
+                      onHover={() => setActive(i)}
+                    />
+                  )}
+                </CatalogueBoundary>
+              ))}
+            </div>
+          ) : null}
           {showAnswer ? (
             <ask.AskAnswer
+              key={asked}
               text={asked}
               onShow={() => {
                 setOpen(false);
