@@ -7,6 +7,7 @@ import { JellyfinAdapter, ServerError, createStore } from '@renaissance/core';
 import type { Credentials, Server, Session } from '@renaissance/core';
 
 import { swallow } from './log';
+import { checkServer, noteServerAnswered, offlineStore } from './offline';
 import { clearSession, loadSession, saveSession } from './vault';
 import type { VaultMode } from './vault';
 
@@ -93,7 +94,28 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
     deviceId: deviceId(),
     version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0',
     fetch: async (input, init) => {
-      const response = await fetch(input, init);
+      // Offline mode (Q19) asks nothing of the server; signing in still goes (it carries no token),
+      // so the switch never locks anyone out.
+      if (offlineStore.get().manual && (carriesToken(init) || !SIGN_IN.test(requestUrl(input))))
+        throw new TypeError('offline mode');
+      // A server that takes the connection and never answers: check it while this waits, rather than
+      // after the request's own timeout (Q19). The check decides; a slow answer is no verdict.
+      const slow = setTimeout(checkServer, SLOW_ANSWER_MS);
+      let response: Response;
+      try {
+        response = await fetch(input, init);
+      } catch (error) {
+        // No answer, a timeout included, starts the checks; a request the app cancelled does not.
+        const reason: unknown = init?.signal?.reason;
+        const timedOut = reason instanceof DOMException && reason.name === 'TimeoutError';
+        if (!init?.signal?.aborted || timedOut) checkServer();
+        throw error;
+      } finally {
+        clearTimeout(slow);
+      }
+      // A proxy in front of a stopped server answers for it: that is no answer from the server.
+      if (NO_SERVER.has(response.status)) checkServer();
+      else noteServerAnswered();
       if (
         response.status === 401 &&
         onUnauthorized &&
@@ -107,6 +129,22 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
     ...(typeof WebSocket === 'undefined' ? {} : { WebSocket }),
   });
   return adapter;
+}
+
+/**
+ * A request with no answer by then starts a check of the server (Q19); with the check's own 5 s
+ * (`CHECK_TIMEOUT_MS`), a server that never answers shows as unreachable within 8 s.
+ */
+export const SLOW_ANSWER_MS = 3_000;
+
+/** What a proxy in front of the server says when the server behind it is not there. */
+export const NO_SERVER: ReadonlySet<number> = new Set([502, 504]);
+
+/** What signing in asks of a server, the only requests offline mode lets through. */
+const SIGN_IN = /\/(Users\/AuthenticateByName|QuickConnect\/|System\/Info\/Public)/;
+
+function requestUrl(input: RequestInfo | URL): string {
+  return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 }
 
 function carriesToken(init: RequestInit | undefined): boolean {

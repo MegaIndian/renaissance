@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { formatDuration, sortItems } from '@renaissance/core';
-import { useState } from 'react';
+import type { Track } from '@renaissance/core';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
@@ -9,6 +10,12 @@ import { addToQueue, playNext, playNow } from '../lib/actions';
 import { movePlaylistEntry, removeFromPlaylist } from '../lib/playlist-actions';
 import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
+import { useDownloadedIds } from '../lib/downloaded';
+import { useOffline } from '../lib/offline';
+import { accountOf, useDownloadedTracks, useDownloads } from '../lib/downloads';
+import { playlistSongIds, rememberPlaylistSongs } from '../lib/playlist-songs';
+import { sessionStore } from '../lib/session';
+import { useStoreValue } from '../lib/useStore';
 import { usePlaylistTracks, useLibrary } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
@@ -45,7 +52,59 @@ export function PlaylistPage() {
   const rowHeight = useTrackRowHeight();
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
-  const tracks = entries.data ?? [];
+  const { session } = useStoreValue(sessionStore);
+  const account = session ? accountOf() : undefined;
+  const { done, groups } = useDownloads();
+  const holdsDownloads = groups.length > 0;
+  // While this account holds downloads, which songs the playlist holds is kept on the device (Q19).
+  useEffect(() => {
+    if (entries.data && playlist && account && holdsDownloads)
+      void rememberPlaylistSongs(
+        account,
+        playlist,
+        entries.data.map((entry) => entry.id),
+      );
+  }, [entries.data, playlist, account, holdsDownloads]);
+  // The server cannot list it (offline, Q19): the songs kept for it, from the library or their
+  // downloads, the ones not downloaded dimmed, with any of its own download's songs they lack.
+  const kept = useDownloadedTracks('playlist', id);
+  const [keptIds, setKeptIds] = useState<{ id: string; ids: string[] | undefined } | null>(null);
+  const listed = !!entries.data;
+  useEffect(() => {
+    if (listed || !id || !account) return;
+    let live = true;
+    void playlistSongIds(account, id).then((ids) => {
+      if (live) setKeptIds({ id, ids });
+    });
+    return () => {
+      live = false;
+    };
+  }, [listed, id, account]);
+  const remembered = useMemo(() => {
+    const ids = !entries.data && keptIds && keptIds.id === id ? keptIds.ids : undefined;
+    if (!ids) return undefined;
+    const byId = new Map<string, Track>(snapshot.tracks.map((track) => [track.id, track]));
+    for (const record of done.values())
+      if (!byId.has(record.trackId)) byId.set(record.trackId, record.track);
+    const list = ids.flatMap((trackId) => byId.get(trackId) ?? []);
+    const listedIds = new Set(list.map((track) => track.id));
+    return [...list, ...(kept ?? []).filter((track) => !listedIds.has(track.id))];
+  }, [entries.data, keptIds, id, snapshot.tracks, done, kept]);
+  const known = remembered ?? kept;
+  // Then the rows are not the server's entries; offline the server cannot take a change either:
+  // nothing that changes the playlist is offered.
+  const fromDownloads = !entries.data && !!known;
+  const offline = useOffline();
+  const readOnly = fromDownloads || offline;
+  const tracks = useMemo(
+    () => entries.data ?? known?.map((track, i) => ({ ...track, entryId: `download-${i}` })) ?? [],
+    [entries.data, known],
+  );
+  const downloadedIds = useDownloadedIds();
+  // Offline only downloaded songs play: Play needs one (it passes over the others).
+  const playable = offline
+    ? tracks.some((track) => downloadedIds.has(track.id))
+    : tracks.length > 0;
   const currentId = player.queue.items[player.queue.index]?.id;
   const paused = player.status !== 'playing' && player.status !== 'loading';
 
@@ -80,21 +139,23 @@ export function PlaylistPage() {
           </h1>
           <p className="text-caption text-muted-foreground">
             {[
-              t('library.tracksCount', { count: tracks.length || playlist.trackCount }),
-              total ? formatDuration(total) : null,
+              t('library.tracksCount', {
+                count: fromDownloads ? playlist.trackCount : tracks.length || playlist.trackCount,
+              }),
+              fromDownloads || !total ? null : formatDuration(total),
               t('playlist.synced'),
             ]
               .filter(Boolean)
               .join(' · ')}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <Button tone="primary" disabled={!tracks.length} onClick={() => playNow(tracks, 0)}>
+            <Button tone="primary" disabled={!playable} onClick={() => playNow(tracks, 0)}>
               <Icon name="play" className="size-4" />
               {t('album.play')}
             </Button>
             <Button
               tone="secondary"
-              disabled={!tracks.length}
+              disabled={!playable}
               onClick={() => playNow(sortItems(tracks, 'random', 'asc', Date.now()), 0)}
             >
               <Icon name="shuffle" className="size-4" />
@@ -117,20 +178,21 @@ export function PlaylistPage() {
                   key: 'rename',
                   label: t('playlist.rename'),
                   icon: 'edit',
+                  disabled: readOnly,
                   onSelect: () => openDialog({ kind: 'renamePlaylist', playlist }),
                 },
                 {
                   key: 'next',
                   label: t('queue.playNext'),
                   icon: 'next',
-                  disabled: !tracks.length,
+                  disabled: !playable,
                   onSelect: () => playNext(tracks, t),
                 },
                 {
                   key: 'queue',
                   label: t('queue.addToQueue'),
                   icon: 'queue',
-                  disabled: !tracks.length,
+                  disabled: !playable,
                   onSelect: () => addToQueue(tracks, t),
                 },
                 {
@@ -138,6 +200,7 @@ export function PlaylistPage() {
                   label: t('playlist.delete'),
                   icon: 'trash',
                   tone: 'danger',
+                  disabled: readOnly,
                   onSelect: () =>
                     openDialog({
                       kind: 'deletePlaylist',
@@ -151,83 +214,97 @@ export function PlaylistPage() {
           </div>
         </div>
       </header>
-      {entries.isLoading ? null : tracks.length === 0 ? (
-        <EmptyState title={t('playlist.noTracks')} description={t('playlist.noTracksBody')} />
+      {entries.isLoading && !offline ? null : tracks.length === 0 ? (
+        offline && !entries.data ? (
+          <EmptyState title={t('playlist.offlineEmpty')} quiet />
+        ) : (
+          <EmptyState title={t('playlist.noTracks')} description={t('playlist.noTracksBody')} />
+        )
       ) : (
         <VirtualList
           items={tracks}
           rowHeight={rowHeight}
           label={t('library.tracks')}
           keyOf={(entry) => entry.entryId}
-          renderItem={(entry, i) => (
-            <DraggableRow
-              onDragStart={() => setDragging(i)}
-              onDragOver={() => setOver(i)}
-              onDragLeave={() => setOver((o) => (o === i ? null : o))}
-              onDrop={() => drop(i)}
-              onDragEnd={() => {
-                setDragging(null);
-                setOver(null);
-              }}
-              target={over === i && dragging !== i}
-            >
+          renderItem={(entry, i) =>
+            readOnly ? (
               <TrackRow
                 track={entry}
                 index={i}
                 playing={entry.id === currentId}
                 paused={paused}
                 onPlay={() => playNow(tracks, i)}
-                dragHandleProps={{ 'aria-label': t('queue.dragHandle'), role: 'img' }}
-                menuExtra={[
-                  {
-                    key: 'up',
-                    label: t('queue.moveUp'),
-                    icon: 'arrowUp',
-                    disabled: i === 0,
-                    onSelect: () =>
-                      void movePlaylistEntry(
-                        playlist,
-                        entry.entryId,
-                        i - 1,
-                        titleOf(entry, t),
-                        t,
-                        queryClient,
-                      ),
-                  },
-                  {
-                    key: 'down',
-                    label: t('queue.moveDown'),
-                    icon: 'arrowDown',
-                    disabled: i === tracks.length - 1,
-                    onSelect: () =>
-                      void movePlaylistEntry(
-                        playlist,
-                        entry.entryId,
-                        i + 1,
-                        titleOf(entry, t),
-                        t,
-                        queryClient,
-                      ),
-                  },
-                  {
-                    key: 'remove',
-                    label: t('playlist.removeFrom'),
-                    icon: 'close',
-                    tone: 'danger',
-                    onSelect: () =>
-                      void removeFromPlaylist(
-                        playlist,
-                        [entry.entryId],
-                        titleOf(entry, t),
-                        t,
-                        queryClient,
-                        { tracks: [entry] },
-                      ),
-                  },
-                ]}
               />
-            </DraggableRow>
-          )}
+            ) : (
+              <DraggableRow
+                onDragStart={() => setDragging(i)}
+                onDragOver={() => setOver(i)}
+                onDragLeave={() => setOver((o) => (o === i ? null : o))}
+                onDrop={() => drop(i)}
+                onDragEnd={() => {
+                  setDragging(null);
+                  setOver(null);
+                }}
+                target={over === i && dragging !== i}
+              >
+                <TrackRow
+                  track={entry}
+                  index={i}
+                  playing={entry.id === currentId}
+                  paused={paused}
+                  onPlay={() => playNow(tracks, i)}
+                  dragHandleProps={{ 'aria-label': t('queue.dragHandle'), role: 'img' }}
+                  menuExtra={[
+                    {
+                      key: 'up',
+                      label: t('queue.moveUp'),
+                      icon: 'arrowUp',
+                      disabled: i === 0,
+                      onSelect: () =>
+                        void movePlaylistEntry(
+                          playlist,
+                          entry.entryId,
+                          i - 1,
+                          titleOf(entry, t),
+                          t,
+                          queryClient,
+                        ),
+                    },
+                    {
+                      key: 'down',
+                      label: t('queue.moveDown'),
+                      icon: 'arrowDown',
+                      disabled: i === tracks.length - 1,
+                      onSelect: () =>
+                        void movePlaylistEntry(
+                          playlist,
+                          entry.entryId,
+                          i + 1,
+                          titleOf(entry, t),
+                          t,
+                          queryClient,
+                        ),
+                    },
+                    {
+                      key: 'remove',
+                      label: t('playlist.removeFrom'),
+                      icon: 'close',
+                      tone: 'danger',
+                      onSelect: () =>
+                        void removeFromPlaylist(
+                          playlist,
+                          [entry.entryId],
+                          titleOf(entry, t),
+                          t,
+                          queryClient,
+                          { tracks: [entry] },
+                        ),
+                    },
+                  ]}
+                />
+              </DraggableRow>
+            )
+          }
         />
       )}
     </div>

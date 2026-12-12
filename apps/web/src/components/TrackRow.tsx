@@ -8,7 +8,7 @@ import { FavoriteButton } from './FavoriteButton';
 import { Icon } from './Icon';
 import { TrackMenu } from './TrackMenu';
 import type { MenuItem } from './Menu';
-import { useDownloaded } from '../lib/downloaded';
+import { useDownloaded, useUnplayable } from '../lib/downloaded';
 import { titleOf } from '../lib/names';
 import { focusRing } from './focus';
 
@@ -65,6 +65,12 @@ export function TrackRow({
 }) {
   const { t } = useTranslation();
   const title = titleOf(track, t);
+  // Offline (Q19) a song that is not downloaded cannot play: dimmed, and its Play is off (the row
+  // would start the list again, which passes over it; the bar's Pause still pauses it).
+  const unavailable = useUnplayable(track.id);
+  // Only the song's own parts are dimmed: opacity on the row would make it a stacking context, and
+  // its menu would show through at half strength under the rows that follow.
+  const dim = unavailable ? 'opacity-50' : '';
   const sub =
     subtitle ??
     [track.artistName || t('library.unknownArtist'), track.albumTitle].filter(Boolean).join(' · ');
@@ -87,7 +93,7 @@ export function TrackRow({
       ) : null}
       {showNumber ? (
         <span
-          className={`w-6 shrink-0 text-center font-mono text-caption ${playing ? 'text-foreground' : 'text-muted-foreground'}`}
+          className={`w-6 shrink-0 text-center font-mono text-caption ${playing ? 'text-foreground' : 'text-muted-foreground'} ${dim}`}
           aria-hidden
         >
           {playing ? (
@@ -97,7 +103,7 @@ export function TrackRow({
           )}
         </span>
       ) : showArt ? (
-        <span className="relative shrink-0">
+        <span className={`relative shrink-0 ${dim}`}>
           <Artwork imageId={track.imageId} label={title} index={colorIndex(track.id)} size="xs" />
           {playing ? (
             <span
@@ -112,11 +118,12 @@ export function TrackRow({
       <button
         type="button"
         onClick={onPlay}
+        disabled={unavailable}
         aria-label={
           playing && !paused ? t('actions.pause', { title }) : t('actions.play', { title })
         }
         aria-current={playing ? 'true' : undefined}
-        className={`flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-sm py-1 text-left ${focusRing}`}
+        className={`flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-sm py-1 text-left disabled:cursor-not-allowed ${dim} ${focusRing}`}
       >
         <span className="w-full truncate text-body font-medium text-foreground">{title}</span>
         {sub ? (
@@ -124,7 +131,9 @@ export function TrackRow({
         ) : null}
       </button>
       <DownloadedMark trackId={track.id} />
-      <span className="hidden shrink-0 font-mono text-caption text-muted-foreground sm:inline">
+      <span
+        className={`hidden shrink-0 font-mono text-caption text-muted-foreground sm:inline ${dim}`}
+      >
         {formatDuration(track.duration)}
       </span>
       <FavoriteButton kind="track" item={track} />

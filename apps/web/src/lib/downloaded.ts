@@ -6,6 +6,8 @@
 import { createStore } from '@renaissance/core';
 import { useSyncExternalStore } from 'react';
 
+import { useOffline } from './offline';
+
 /** Song ids of the signed-in server with a finished download. */
 export const downloadedStore = createStore<ReadonlySet<string>>(new Set());
 
@@ -55,6 +57,12 @@ export function hasDownloads(): boolean {
 /** True when this song is downloaded; re-renders when that changes. */
 export function useDownloaded(trackId: string): boolean {
   return useSyncExternalStore(downloadedStore.subscribe, () => downloadedStore.get().has(trackId));
+}
+
+/** Offline (Q19) only a downloaded song plays: true for one that cannot now. */
+export function useUnplayable(trackId: string): boolean {
+  const downloaded = useDownloaded(trackId);
+  return useOffline() && !downloaded;
 }
 
 /** Every downloaded song id, for filters. */

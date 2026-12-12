@@ -18,6 +18,7 @@ import {
   startLibrary,
   stopLibrary,
 } from './library';
+import { setOfflineMode } from './offline';
 
 describe('IndexedDbLibraryStore', () => {
   it('writes, reads, replaces, removes and clears every kind plus the meta record', async () => {
@@ -461,5 +462,35 @@ describe('changes while a sync runs, and changes the server pushes', () => {
       expect((await store.read('playlist')).map((p) => p.id)).not.toContain('p1');
     });
     await store.close();
+  });
+});
+
+describe('offline mode (Q19)', () => {
+  afterEach(() => {
+    stopLibrary();
+    setOfflineMode(false);
+  });
+
+  it('closes the server socket and syncs nothing while on; back off, it listens and syncs again', async () => {
+    const { adapter } = fakeAdapter();
+    const closed = vi.fn();
+    const subscribe = vi.spyOn(adapter, 'subscribe').mockImplementation(() => closed);
+    const library = vi.spyOn(adapter, 'library');
+    await startLibrary(adapter, { ...session, userId: `offline-${Date.now()}` });
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    const syncs = library.mock.calls.length;
+    setOfflineMode(true);
+    expect(closed).toHaveBeenCalledTimes(1);
+    await refreshLibrary();
+    expect(library.mock.calls.length).toBe(syncs);
+    expect(libraryStore.get().sync.status).not.toBe('syncing');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('ok'))),
+    );
+    setOfflineMode(false);
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(library.mock.calls.length).toBeGreaterThan(syncs));
+    vi.unstubAllGlobals();
   });
 });

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 
@@ -11,10 +11,19 @@ import { ScrollContainerContext } from '../components/ScrollContainer';
 import { Sidebar } from '../components/Sidebar';
 import { TabBar } from '../components/TabBar';
 import { Toast } from '../components/Toast';
+import type { OfflineBanner as OfflineBannerType } from '../components/OfflineBanner';
 import { focusRing } from '../components/focus';
 import { withStrings } from '../lib/i18n';
 import { useIsDesktop } from '../lib/media';
 import { useMode } from '../lib/mode';
+import {
+  checkServer,
+  isOffline,
+  offlineHint,
+  offlineStore,
+  setOfflineMode,
+  useOfflineState,
+} from '../lib/offline';
 import { useSession } from '../lib/queries';
 import { routeTitleKey, setTitle } from '../lib/title';
 
@@ -27,6 +36,34 @@ const Dialogs = lazy(() =>
     default: m.Dialogs,
   })),
 );
+
+/**
+ * While offline (Q19), a line under the top bar says so; its code and strings (`downloads`) load only
+ * then. When they cannot load (offline, not kept on the device) there is no line this time, and the
+ * next offline spell tries again: the failed loader is replaced once the app is back online.
+ */
+let bannerFailed = false;
+function loadOfflineBanner() {
+  return lazy(() =>
+    withStrings(() => import('../components/OfflineBanner'), ['downloads'])().then(
+      (m) => ({ default: m.OfflineBanner }),
+      () => {
+        bannerFailed = true;
+        return { default: NoBanner };
+      },
+    ),
+  );
+}
+offlineStore.subscribe((state) => {
+  if (bannerFailed && !isOffline(state)) {
+    bannerFailed = false;
+    OfflineBanner = loadOfflineBanner();
+  }
+});
+function NoBanner(_: ComponentProps<typeof OfflineBannerType>): ReactNode {
+  return null;
+}
+let OfflineBanner = loadOfflineBanner();
 
 /**
  * The shell. Desktop (768 px and up): Sidebar, the Ask bar as a top bar, content, player.
@@ -46,6 +83,8 @@ export function Root({ children }: { children?: ReactNode }) {
   const main = useRef<HTMLElement>(null);
   const lastPath = useRef(location.pathname);
   const signedIn = session.status === 'signedIn';
+  const offlineState = useOfflineState();
+  const offline = isOffline(offlineState);
   const expired = session.status === 'signedOut' && session.reason === 'expired';
   useEffect(() => {
     if (expired && location.pathname !== '/sign-in') void navigate('/sign-in');
@@ -91,6 +130,16 @@ export function Root({ children }: { children?: ReactNode }) {
             </NavLink>
           </header>
         )}
+        {offline && signedIn ? (
+          <Suspense fallback={null}>
+            <OfflineBanner
+              manual={offlineState.manual}
+              onOnline={() => setOfflineMode(false)}
+              onRetry={checkServer}
+              onHint={offlineHint.set}
+            />
+          </Suspense>
+        ) : null}
         <ScrollContainerContext.Provider value={main}>
           <main
             ref={main}

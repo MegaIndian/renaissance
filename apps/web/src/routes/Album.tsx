@@ -5,7 +5,9 @@ import { Link, useParams } from 'react-router';
 import { addToQueue, playNext, playNow } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
+import { useDownloadedIds } from '../lib/downloaded';
 import { titleOf } from '../lib/names';
+import { useOffline, useOfflineHint } from '../lib/offline';
 import { isNotFound, useAlbum, useAlbumTracks } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
@@ -30,6 +32,12 @@ export function AlbumPage() {
   const player = usePlayer();
   const currentId = player.queue.items[player.queue.index]?.id;
   const paused = player.status !== 'playing' && player.status !== 'loading';
+  // Offline (Q19) a playlist cannot be changed: Add to playlist is off, saying why.
+  const offline = useOffline();
+  const offlineHint = useOfflineHint();
+  const downloadedIds = useDownloadedIds();
+  // Offline the queue takes only downloaded songs: with none here, its items are off too.
+  const queueable = offline ? tracks.some((track) => downloadedIds.has(track.id)) : true;
 
   if (!album) {
     // Say so while the server is asked, not a blank page (design AE); a 404 means gone, any other
@@ -114,18 +122,22 @@ export function AlbumPage() {
                   key: 'next',
                   label: t('queue.playNext'),
                   icon: 'next',
+                  disabled: !queueable,
                   onSelect: () => playNext(tracks, t),
                 },
                 {
                   key: 'queue',
                   label: t('queue.addToQueue'),
                   icon: 'queue',
+                  disabled: !queueable,
                   onSelect: () => addToQueue(tracks, t),
                 },
                 {
                   key: 'playlist',
                   label: t('playlist.addTo'),
                   icon: 'playlist',
+                  disabled: offline,
+                  hint: offlineHint || undefined,
                   onSelect: () => openDialog({ kind: 'addToPlaylist', tracks }),
                 },
               ]}

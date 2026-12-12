@@ -61,6 +61,8 @@
     "downloads": "Downloads",
     "downloadsHelp": "Albums, playlists and songs kept on this browser to play without the server.",
     "openDownloads": "Open downloads",
-    "downloadsUnsupported": "Downloads need a newer browser"
+    "downloadsUnsupported": "Downloads need a newer browser",
+    "offlineMode": "Offline mode",
+    "offlineModeHelp": "Play only what is downloaded and ask nothing of the server. Turns on by itself when the server can't be reached."
   }
 }

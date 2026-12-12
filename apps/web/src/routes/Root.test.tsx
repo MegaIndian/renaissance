@@ -204,7 +204,7 @@ describe('a screen whose chunk cannot load offline', () => {
     );
     expect(
       await screen.findByText(
-        /You seem to be offline. Your library still works from the last refresh/,
+        "This screen can't open without a connection. Downloaded music still plays.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText('Something went wrong on this page')).not.toBeInTheDocument();

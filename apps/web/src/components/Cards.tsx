@@ -2,6 +2,7 @@ import type { Album, Artist, Playlist, Track } from '@renaissance/core';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
+import { useUnplayable } from '../lib/downloaded';
 import { artistNameOf, playlistNameOf, titleOf } from '../lib/names';
 import { Artwork, colorIndex } from './Artwork';
 import { focusRing } from './focus';
@@ -62,15 +63,19 @@ export function PlaylistCard({ playlist }: { playlist: Playlist }) {
   );
 }
 
-/** A song as a square card for the home rows (simple mode shows these at 1.25×). */
+/**
+ * A song as a square card for the home rows (simple mode shows these at 1.25×). Offline (Q19) one
+ * that is not downloaded is dimmed and does nothing, as in the song lists.
+ */
 export function TrackCard({ track, onPlay }: { track: Track; onPlay: () => void }) {
   const { t } = useTranslation();
   return (
     <button
       type="button"
       onClick={onPlay}
+      disabled={useUnplayable(track.id)}
       aria-label={t('actions.play', { title: titleOf(track, t) })}
-      className={card}
+      className={`${card} disabled:cursor-not-allowed disabled:opacity-50`}
     >
       <Artwork imageId={track.imageId} label={titleOf(track, t)} index={colorIndex(track.id)} />
       <span className="flex min-w-0 flex-col">

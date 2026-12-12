@@ -1,9 +1,13 @@
 import { useState } from 'react';
 
+import { useOfflineState } from '../lib/offline';
 import { sessionStore } from '../lib/session';
 import { useStoreValue } from '../lib/useStore';
 import { ART_SIZES, PlaceholderArt } from './PlaceholderArt';
 import type { ArtSize } from './PlaceholderArt';
+
+/** Art this visit has shown: the browser holds it, so offline mode can show it without a request. */
+const shown = new Set<string>();
 
 /**
  * Cover art from the server at the width it is shown, with the six-colour placeholder when an item
@@ -30,10 +34,13 @@ export function Artwork({
   const [failed, setFailed] = useState(false);
   const widths = { xs: 72, sm: 96, md: 300, lg: 600 };
   const cls = `${ART_SIZES[size]} ${rounded} shrink-0 overflow-hidden ${className}`;
-  const src =
+  // Offline mode (Q19) asks nothing of the server: only art already shown this visit.
+  const { manual } = useOfflineState();
+  const url =
     imageId && adapter && session && !failed
       ? adapter.imageUrl(session, imageId, widths[size])
       : null;
+  const src = url && (!manual || shown.has(url)) ? url : null;
   if (!src) {
     // The same size class as the image: one box, whether the cover exists or not.
     return (
@@ -51,6 +58,7 @@ export function Artwork({
       alt={decorativeAlt}
       loading="lazy"
       decoding="async"
+      onLoad={() => shown.add(src)}
       onError={() => setFailed(true)}
       className={`${cls} bg-muted object-cover`}
     />

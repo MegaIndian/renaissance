@@ -20,6 +20,7 @@ import type {
   DownloadStorage,
   DownloadWriter,
 } from '../src/downloads';
+import { current } from '../src/queue';
 import { chooseSource, Player } from '../src/playback';
 import type { AudioEvent, AudioPort } from '../src/playback';
 import { defaultSettings, downloadQualityFor, parseSettings } from '../src/settings';
@@ -928,6 +929,9 @@ class LoadLog implements AudioPort {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
+  emit(event: AudioEvent) {
+    for (const l of this.listeners) l(event);
+  }
   destroy() {}
 }
 
@@ -976,5 +980,84 @@ describe('playback source', () => {
     expect(player.snapshot.status).not.toBe('error');
     player.restore(player.snapshot.queue, 0);
     expect(player.snapshot.method).toBe('direct');
+  });
+});
+
+describe('offline playback (Q19)', () => {
+  const adapter = {
+    streamUrl: (_s: unknown, t: Track) => `http://jf.test/Audio/${t.id}/universal`,
+    reportPlayback: () => Promise.resolve(),
+  } as unknown as ServerAdapter;
+  const local = new Set(['t2', 't4']);
+
+  function offlinePlayer(offline: { on: boolean }) {
+    const audio = new LoadLog();
+    const player = new Player({
+      audio,
+      adapter,
+      session: () => session,
+      reporter: null,
+      localUrl: (t) => (local.has(t.id) ? `blob:local-${t.id}` : null),
+      offline: () => offline.on,
+    });
+    return { audio, player };
+  }
+  const four = () => [track('t1'), track('t2'), track('t3'), track('t4')];
+
+  it('passes over songs not on the device, forwards and back, and never asks the server', () => {
+    const { audio, player } = offlinePlayer({ on: true });
+    player.playTracks(four(), 0);
+    expect(audio.loads).toEqual(['blob:local-t2']);
+    expect(current(player.snapshot.queue)?.id).toBe('t2');
+    // The next song on the device is buffered, never the one between that would need the server.
+    expect(audio.preloads.at(-1)).toBe('blob:local-t4');
+    player.next();
+    expect(audio.loads.at(-1)).toBe('blob:local-t4');
+    player.previous();
+    expect(audio.loads.at(-1)).toBe('blob:local-t2');
+    // Nothing earlier is on the device: back restarts this song.
+    player.previous();
+    expect(current(player.snapshot.queue)?.id).toBe('t2');
+    expect(audio.loads.every((url) => url.startsWith('blob:'))).toBe(true);
+  });
+
+  it('stops with an offline error when no song after this one is on the device', () => {
+    const { audio, player } = offlinePlayer({ on: true });
+    player.playTracks([track('t1'), track('t3')], 0);
+    expect(audio.loads).toEqual([]);
+    expect(player.snapshot.status).toBe('error');
+    expect(player.snapshot.error).toBe('offline');
+  });
+
+  it('Next and the end of a song never land on a queued song that is not on the device', () => {
+    const { audio, player } = offlinePlayer({ on: true });
+    // t2 plays; t3 (not downloaded) was queued after it, and nothing after t3 is on the device.
+    player.playTracks([track('t2'), track('t3')], 0);
+    expect(audio.loads).toEqual(['blob:local-t2']);
+    player.next();
+    expect(current(player.snapshot.queue)?.id).toBe('t2');
+    expect(player.snapshot.status).toBe('ended');
+    expect(player.snapshot.error).toBeNull();
+    player.playTracks([track('t2'), track('t3')], 0);
+    audio.emit({ type: 'ended' });
+    expect(current(player.snapshot.queue)?.id).toBe('t2');
+    expect(player.snapshot.status).toBe('ended');
+    // With a downloaded song further on, both go straight to it.
+    player.playTracks([track('t2'), track('t3'), track('t4')], 0);
+    // What the end of t2 starts is buffered ahead, for a gapless hand-over.
+    expect(audio.preloads.at(-1)).toBe('blob:local-t4');
+    player.next();
+    expect(current(player.snapshot.queue)?.id).toBe('t4');
+    expect(audio.loads.every((url) => url.startsWith('blob:'))).toBe(true);
+  });
+
+  it('streams every song again once back online', () => {
+    const offline = { on: true };
+    const { audio, player } = offlinePlayer(offline);
+    player.playTracks(four(), 0);
+    offline.on = false;
+    player.jumpTo(0);
+    expect(audio.loads.at(-1)).toBe('http://jf.test/Audio/t1/universal');
+    expect(audio.preloads.at(-1)).toBe('blob:local-t2');
   });
 });

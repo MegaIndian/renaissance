@@ -16,6 +16,7 @@ import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SignedOut } from '../components/SignedOut';
 import { downloadsSupported, useDownloadedIds } from '../lib/downloaded';
+import { useOffline, useOfflineHint } from '../lib/offline';
 import { SortBar } from '../components/SortBar';
 import type { View } from '../components/SortBar';
 import { SyncStatus } from '../components/SyncStatus';
@@ -77,7 +78,10 @@ export function Library() {
     params.get('view') === 'list' ? 'list' : section === 'tracks' ? 'list' : 'grid';
   const favoritesOnly = params.get('favorites') === '1';
   const canDownload = downloadsSupported();
-  const downloadedOnly = canDownload && params.get('downloaded') === '1';
+  // Offline (Q19) only downloaded songs play, so only they and their albums are listed.
+  const offline = useOffline();
+  const offlineHint = useOfflineHint();
+  const downloadedOnly = canDownload && (offline || params.get('downloaded') === '1');
   const downloadedIds = useDownloadedIds();
   const genre = params.get('genre');
   const yearParam = Number(params.get('year'));
@@ -177,8 +181,10 @@ export function Library() {
   const hasFilters = favoritesOnly || downloadedOnly || !!genre || !!year;
   // The cache is still being read, or the first sync over an empty cache is running: no count line
   // (it would say 0) and no empty sentence (nothing is known yet).
+  // A library on disk counts at once, while a start waits or a sync cannot reach the server (Q19).
   const firstSync =
-    !ready || sync.status === 'loading' || (sync.status === 'syncing' && !snapshot.syncedAt);
+    (!ready && !snapshot.syncedAt) ||
+    ((sync.status === 'loading' || sync.status === 'syncing') && !snapshot.syncedAt);
   // The first sync failed and there is no last time to fall back on.
   const firstSyncFailed = sync.status === 'error' && !snapshot.syncedAt;
   const showCount = !firstSync && !firstSyncFailed;
@@ -240,7 +246,7 @@ export function Library() {
                 onFavoritesOnly: (v: boolean) => update({ favorites: v ? '1' : null }),
               }
             : {})}
-          {...((section === 'tracks' || section === 'albums') && canDownload
+          {...((section === 'tracks' || section === 'albums') && canDownload && !offline
             ? {
                 downloadedOnly,
                 onDownloadedOnly: (v: boolean) => update({ downloaded: v ? '1' : null }),
@@ -346,6 +352,8 @@ export function Library() {
             <Button
               tone="secondary"
               className="ml-auto min-h-6 py-1"
+              disabled={offline}
+              title={offlineHint || undefined}
               onClick={() => openDialog({ kind: 'newPlaylist' })}
             >
               <Icon name="plus" className="size-3.5" />

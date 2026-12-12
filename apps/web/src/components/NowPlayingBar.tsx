@@ -45,14 +45,17 @@ export function NowPlayingBar() {
   const player = getPlayer();
   const playing = status === 'playing' || status === 'loading';
   const wideFrom = mode === 'simple' ? 'xl' : 'lg';
+  // Offline with nothing downloaded left (Q19): the offline line above already says why.
   const statusLine =
-    status === 'error'
-      ? error === 'signed-out'
-        ? t('player.signedOut')
-        : t('player.error')
-      : status === 'loading'
-        ? t('player.loading')
-        : null;
+    status === 'error' && error === 'offline'
+      ? null
+      : status === 'error'
+        ? error === 'signed-out'
+          ? t('player.signedOut')
+          : t('player.error')
+        : status === 'loading'
+          ? t('player.loading')
+          : null;
 
   if (!track) {
     return (

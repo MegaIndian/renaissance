@@ -4,13 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { startDownload } from '../lib/download-actions';
 import { downloadsSupported } from '../lib/downloaded';
 import { pauseDownload, resumeDownload, retryDownload, useDownloadGroup } from '../lib/downloads';
+import { useOfflineHint } from '../lib/offline';
 import { Button, LinkButton } from './Button';
 import { Icon } from './Icon';
 
 /**
  * Download for an album, playlist or artist page (F34): Download, then the progress (a tap pauses),
  * Resume, Retry, and Downloaded (a link to the Downloads screen). Nothing where the browser cannot
- * keep files. `big` is simple mode's album button.
+ * keep files. `big` is simple mode's album button. Offline (Q19) nothing can be fetched: Download,
+ * Resume and Retry are off, with the reason as their tooltip.
  */
 export function DownloadButton({
   kind,
@@ -31,6 +33,8 @@ export function DownloadButton({
 }) {
   const { t } = useTranslation();
   const view = useDownloadGroup(kind, id);
+  const offline = useOfflineHint();
+  const off = { disabled: offline !== null, title: offline || undefined };
   if (!downloadsSupported()) return null;
   const size = big ? 'px-5 py-3 text-title' : '';
   const key = view?.group.key;
@@ -39,7 +43,8 @@ export function DownloadButton({
       <Button
         tone="secondary"
         className={size}
-        disabled={!tracks.length}
+        {...off}
+        disabled={off.disabled || !tracks.length}
         onClick={() => startDownload({ kind, id, name, subtitle, imageId }, tracks, t)}
       >
         <Icon name="download" className="size-4" />
@@ -61,6 +66,7 @@ export function DownloadButton({
       <Button
         tone="secondary"
         className={size}
+        {...off}
         onClick={() => void (paused ? resumeDownload(key) : retryDownload(key))}
       >
         <Icon name={paused ? 'play' : 'refresh'} className="size-4" />

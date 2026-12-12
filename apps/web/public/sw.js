@@ -24,6 +24,36 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/assets/')) event.respondWith(cacheFirst(request, url));
 });
 
+// Offline mode (Q19) asks for the page and the files a page loaded before this worker controlled it
+// (the first visit's scripts, the screens that work offline), so a reload without a connection opens.
+// Only this origin's page and /assets/ files are taken; anything else in the list is ignored.
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || data.type !== 'keep' || !Array.isArray(data.urls)) return;
+  event.waitUntil(keep(data.urls).catch(() => undefined));
+});
+
+async function keep(urls) {
+  const cache = await caches.open(CACHE);
+  for (const href of urls) {
+    if (typeof href !== 'string') continue;
+    const url = new URL(href, self.location.origin);
+    if (url.origin !== self.location.origin) continue;
+    try {
+      if (url.pathname === PAGE) {
+        if (await cache.match(PAGE)) continue;
+        const response = await fetch(PAGE, { cache: 'no-cache' });
+        if (response.ok && !response.redirected && isType(response, 'text/html'))
+          await cache.put(PAGE, response);
+      } else if (url.pathname.startsWith('/assets/')) {
+        await cacheFirst(new Request(url.href), url);
+      }
+    } catch {
+      // Offline or gone: the next keep tries again.
+    }
+  }
+}
+
 async function shell(event) {
   const cache = await caches.open(CACHE);
   const cached = await cache.match(PAGE);
@@ -42,6 +72,20 @@ async function shell(event) {
     if (!response.ok || response.redirected || !isType(response, 'text/html')) return;
     const html = await response.text();
     if (html === before) return;
+    // The new page replaces the old one only once the files it names are kept too, so a reload
+    // without a connection (offline mode, Q19) never opens a page whose scripts are not here.
+    try {
+      for (const path of named(html)) {
+        const url = new URL(path, self.location.origin);
+        const request = new Request(url.href);
+        if (await cache.match(request, { ignoreVary: true })) continue;
+        const file = await fetch(request);
+        if (!storable(file, url)) return;
+        await cache.put(request, file);
+      }
+    } catch {
+      return;
+    }
     await cache.put(PAGE, new Response(html, { headers: response.headers }));
     await prune(cache, [before, html]);
   });
@@ -52,9 +96,20 @@ async function shell(event) {
 /** A hashed file never changes: from the cache when held, else fetched and kept if it is what it says. */
 async function cacheFirst(request, url) {
   const cache = await caches.open(CACHE);
-  const hit = await cache.match(request);
+  // A hashed name is one file whoever asks: a server that answers `Vary: Origin` (CORS for module
+  // scripts) must not hide a file kept for one request from another (Q19 keeps them by name).
+  const hit = await cache.match(request, { ignoreVary: true });
   if (hit) return hit;
   const response = await fetch(request);
+  if (storable(response, url)) await cache.put(request, response.clone());
+  return response;
+}
+
+/**
+ * Is this the file its name says? Never keep a page under a script's or a catalog's name (a server
+ * that answers a missing file with the page), a redirect or an error.
+ */
+function storable(response, url) {
   const wanted = url.pathname.endsWith('.css')
     ? 'text/css'
     : url.pathname.endsWith('.js')
@@ -62,11 +117,12 @@ async function cacheFirst(request, url) {
       : url.pathname.endsWith('.json')
         ? 'json'
         : '';
-  // Never keep a page under a script's or a catalog's name (a server that answers a missing file
-  // with the page).
-  if (response.ok && !response.redirected && (!wanted || isType(response, wanted)))
-    await cache.put(request, response.clone());
-  return response;
+  return response.ok && !response.redirected && (!wanted || isType(response, wanted));
+}
+
+/** The /assets/ files a page names. */
+function named(html) {
+  return [...html.matchAll(/\/assets\/[^"'\s)]+/g)].map((m) => m[0]);
 }
 
 function isType(response, part) {
@@ -78,13 +134,11 @@ function isType(response, part) {
  * old, so a page still open from the build before keeps the chunks it loads later.
  */
 async function prune(cache, pages) {
-  const named = new Set(
-    pages.flatMap((html) => [...html.matchAll(/\/assets\/[^"'\s)]+/g)].map((m) => m[0])),
-  );
+  const names = new Set(pages.flatMap(named));
   const now = Date.now();
   for (const request of await cache.keys()) {
     const path = new URL(request.url).pathname;
-    if (!path.startsWith('/assets/') || named.has(path)) continue;
+    if (!path.startsWith('/assets/') || names.has(path)) continue;
     const response = await cache.match(request);
     const date = Date.parse(response?.headers.get('date') || '');
     if (!Number.isFinite(date) || now - date > KEEP_OLD_MS) await cache.delete(request);

@@ -32,10 +32,11 @@ import type {
   DownloadRecord,
   DownloadRequest,
   DownloadsSnapshot,
+  Playlist,
   StreamQuality,
   Track,
 } from '@renaissance/core';
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
 import { IndexedDbManifest, OpfsStorage } from './download-storage';
 import {
@@ -46,7 +47,10 @@ import {
   noteDownloadsLoaded,
 } from './downloaded';
 import { reportError } from './errors';
+import { isOffline, offlineStore } from './offline';
+import { libraryStore } from './library';
 import { getPlayer } from './player';
+import { forgetPlaylistSongs, refreshPlaylistSongs } from './playlist-songs';
 import { sessionStore } from './session';
 import { settingsStore } from './settings';
 
@@ -92,7 +96,8 @@ function newId(): string {
 /** This tab, for the songs its player uses. */
 const TAB = newId();
 
-function accountOf(): string | undefined {
+/** The signed-in account's key for downloads (and the playlists kept with them). */
+export function accountOf(): string | undefined {
   const { session } = sessionStore.get();
   return session ? downloadAccount(session.server.id, session.userId) : undefined;
 }
@@ -119,7 +124,7 @@ function keptByAll(): Set<string> {
 function source(track: Track, quality: StreamQuality, account: string): string | null {
   const { session, adapter } = sessionStore.get();
   if (!session || !adapter || accountOf() !== account) return null;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  if (isOffline()) return null;
   return quality === 'original'
     ? adapter.downloadUrl(session, track)
     : adapter.streamUrl(session, track, quality);
@@ -451,6 +456,26 @@ function inUse(): Set<string> {
 }
 
 let following = false;
+let keepingPlaylists = false;
+
+/** Keep the song ids of the signed-in account's playlists, one fetch at a time (Q19). */
+async function keepPlaylists(playlists: readonly Playlist[]): Promise<void> {
+  const { session, adapter } = sessionStore.get();
+  const account = accountOf();
+  if (!session || !adapter || !account) return;
+  const library = adapter.library(session);
+  keepingPlaylists = true;
+  try {
+    await refreshPlaylistSongs(
+      account,
+      playlists,
+      async (id) => (await library.playlistTracks(id)).map((entry) => entry.id),
+      () => accountOf() === account && !isOffline(),
+    );
+  } finally {
+    keepingPlaylists = false;
+  }
+}
 
 /** Start at sign-in: the queue carries on, and follows the session and the connection. */
 export function startDownloads(): Promise<void> {
@@ -461,7 +486,21 @@ export function startDownloads(): Promise<void> {
       publish(current.manager.snapshot, current.storage);
       current.manager.kick();
     });
-    window.addEventListener('online', () => current?.manager.kick());
+    // Back online (Q19): the songs that waited for a connection start.
+    offlineStore.subscribe(() => {
+      if (!isOffline()) current?.manager.kick();
+    });
+    // Offline a playlist page lists the playlist's downloaded songs (Q19): after each library sync,
+    // keep which songs each playlist holds.
+    let syncedAt: string | undefined;
+    libraryStore.subscribe(({ snapshot, sync }) => {
+      if (sync.status !== 'idle' || !snapshot.syncedAt || snapshot.syncedAt === syncedAt) return;
+      if (isOffline() || keepingPlaylists || !downloadsStore.get().groups.length) return;
+      syncedAt = snapshot.syncedAt;
+      void keepPlaylists(snapshot.playlists);
+    });
+    // The screens that play downloads are kept on the device for a visit without a connection.
+    void import('./offline-watch').then((m) => m.keepOffline()).catch(() => undefined);
     // A song a remove left because a player used it goes once every tab's player moves on.
     let playing: string | undefined;
     getPlayer().subscribe((snapshot) => {
@@ -554,6 +593,7 @@ export async function removeDownload(
 export async function wipeDownloads(serverId: string, userId: string): Promise<void> {
   const rt = await ensureDownloads();
   if (rt) await act({ op: 'removeAccount', account: downloadAccount(serverId, userId) });
+  await forgetPlaylistSongs(downloadAccount(serverId, userId));
   for (const url of localUrls.values()) URL.revokeObjectURL(url);
   localUrls.clear();
   downloadedStore.set(new Set());
@@ -571,6 +611,26 @@ export function useDownloadGroup(
   const snapshot = useDownloads();
   const key = id ? keyFor(kind, id) : null;
   return key ? snapshot.groups.find((g) => g.group.key === key) : undefined;
+}
+
+/**
+ * The finished songs of a download, in its order: what a playlist page shows when the server cannot
+ * list the playlist (offline, Q19). `undefined` when this is not downloaded.
+ */
+export function useDownloadedTracks(
+  kind: DownloadKind,
+  id: string | undefined,
+): Track[] | undefined {
+  const view = useDownloadGroup(kind, id);
+  const done = useDownloads().done;
+  return useMemo(() => {
+    if (!view) return undefined;
+    const byId = new Map([...done.values()].map((record) => [record.trackId, record.track]));
+    return view.group.trackIds.flatMap((trackId) => {
+      const track = byId.get(trackId);
+      return track ? [track] : [];
+    });
+  }, [view, done]);
 }
 
 /** For tests: forget the manager, so the next call builds one over the storage as it is then. */

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import { catalogs, namespaces } from '@renaissance/core/i18n';
 
 import { catalogSource, loadStrings } from '../lib/i18n';
+import { offlineStore } from '../lib/offline';
 import { sessionStore } from '../lib/session';
 
 // The catalogs come from core here instead of the files the build writes (i18n.test.ts covers the
@@ -19,6 +20,7 @@ afterEach(() => cleanup());
 /** Tests start signed out unless they sign in; the app itself starts `loading` until the vault is read. */
 beforeEach(() => {
   localStorage.clear();
+  offlineStore.set({ manual: false, unreachable: false });
   sessionStore.set({
     status: 'signedOut',
     session: null,
