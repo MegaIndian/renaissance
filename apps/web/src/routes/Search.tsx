@@ -12,7 +12,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Row, RowItem } from '../components/Row';
 import { SignedOut } from '../components/SignedOut';
 import { focusRing } from '../components/focus';
-import { TrackList } from './Library';
+import { TrackList } from '../components/TrackList';
 
 /**
  * The full results page behind the Ask bar's instant list (F11): every match in the library, by

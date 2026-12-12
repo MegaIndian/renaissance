@@ -22,7 +22,7 @@ import { FavoriteButton } from '../components/FavoriteButton';
 import { Icon } from '../components/Icon';
 import { Row, RowItem } from '../components/Row';
 import { focusRing } from '../components/focus';
-import { TrackList } from './Library';
+import { TrackList } from '../components/TrackList';
 
 /**
  * Artist page (F10): art, name, biography, albums (full length) and singles/EPs, songs the artist

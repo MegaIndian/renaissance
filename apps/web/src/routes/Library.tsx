@@ -9,20 +9,20 @@ import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
 import { artistNameOf, titleOf } from '../lib/names';
 import { useLibrary, useSession } from '../lib/queries';
-import { Button } from '../components/Button';
+import { useSmartPlaylists } from '../lib/smart-playlists';
+import { Button, LinkButton } from '../components/Button';
 import { AlbumCard, ArtistCard, LabelCard, PlaylistCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SignedOut } from '../components/SignedOut';
+import { SmartPlaylistCard } from '../components/SmartPlaylistCard';
 import { SortBar } from '../components/SortBar';
 import type { View } from '../components/SortBar';
 import { SyncStatus } from '../components/SyncStatus';
 import { TrackList, useTrackRowHeight } from '../components/TrackList';
 import { VirtualList, useColumns } from '../components/VirtualList';
 import { focusRing } from '../components/focus';
-
-export { TrackList };
 
 type Section = 'artists' | 'albumArtists' | 'albums' | 'tracks' | 'genres' | 'years' | 'playlists';
 const simpleSections: Section[] = ['artists', 'albums', 'tracks', 'playlists'];
@@ -133,6 +133,14 @@ export function Library() {
     () => sortItems(snapshot.playlists, sort, order, seed),
     [snapshot.playlists, sort, order, seed],
   );
+  const savedSmart = useSmartPlaylists();
+  // Smart playlists come first; they follow the name sort, and keep their saved order otherwise.
+  const smart = useMemo(() => {
+    if (sort !== 'name') return savedSmart;
+    const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+    const sign = order === 'asc' ? 1 : -1;
+    return [...savedSmart].sort((a, b) => sign * collator.compare(a.name, b.name));
+  }, [savedSmart, sort, order]);
   // One pass over the tracks for the genre and year cards, not one filter per card per render.
   const counts = useMemo(() => {
     const genres = new Map<string, number>();
@@ -317,16 +325,20 @@ export function Library() {
             >
               {t('nav.favorites')}
             </Link>
+            <LinkButton tone="secondary" className="ml-auto min-h-6 py-1" to="/smart/new">
+              <Icon name="filter" className="size-3.5" />
+              {t('smart.new')}
+            </LinkButton>
             <Button
               tone="secondary"
-              className="ml-auto min-h-6 py-1"
+              className="min-h-6 py-1"
               onClick={() => openDialog({ kind: 'newPlaylist' })}
             >
               <Icon name="plus" className="size-3.5" />
               {t('playlist.new')}
             </Button>
           </div>
-          {playlists.length === 0 ? (
+          {playlists.length === 0 && smart.length === 0 ? (
             firstSync || firstSyncFailed ? (
               empty(0)
             ) : (
@@ -334,9 +346,14 @@ export function Library() {
             )
           ) : (
             <CardGrid
-              items={playlists}
-              keyOf={(p) => p.id}
-              render={(p) => <PlaylistCard playlist={p} />}
+              items={[
+                ...smart.map((p) => ({ smart: true as const, p })),
+                ...playlists.map((p) => ({ smart: false as const, p })),
+              ]}
+              keyOf={(x) => `${x.smart ? 's' : 'p'}:${x.p.id}`}
+              render={(x) =>
+                x.smart ? <SmartPlaylistCard playlist={x.p} /> : <PlaylistCard playlist={x.p} />
+              }
             />
           )}
         </>

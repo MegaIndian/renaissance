@@ -24,7 +24,7 @@ export const routes: RouteObject[] = [
       {
         path: 'library',
         lazy: lazyRoute(
-          withStrings(() => import('./routes/Library'), ['library', 'tracks']),
+          withStrings(() => import('./routes/Library'), ['library', 'tracks', 'smart']),
           (m) => m.Library,
         ),
       },
@@ -47,6 +47,30 @@ export const routes: RouteObject[] = [
         lazy: lazyRoute(
           withStrings(() => import('./routes/Playlist'), ['playlist', 'tracks', 'queue']),
           (m) => m.PlaylistPage,
+        ),
+      },
+      {
+        path: 'smart/new',
+        lazy: lazyRoute(
+          withStrings(() => import('./routes/SmartPlaylistEdit'), ['smart', 'library']),
+          (m) => m.SmartPlaylistEdit,
+        ),
+      },
+      {
+        path: 'smart/:id/edit',
+        lazy: lazyRoute(
+          withStrings(() => import('./routes/SmartPlaylistEdit'), ['smart', 'library']),
+          (m) => m.SmartPlaylistEdit,
+        ),
+      },
+      {
+        path: 'smart/:id',
+        lazy: lazyRoute(
+          withStrings(
+            () => import('./routes/SmartPlaylist'),
+            ['smart', 'playlist', 'album', 'library', 'tracks', 'queue'],
+          ),
+          (m) => m.SmartPlaylistPage,
         ),
       },
       {
