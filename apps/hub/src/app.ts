@@ -41,7 +41,7 @@ import { jellyfinLibrary } from './jellyfin/library.js';
 import type { JellyfinLibrary } from './jellyfin/library.js';
 import { teeLogger } from './log.js';
 import type { Logger } from './log.js';
-import { importPlaylists } from './requests/playlists.js';
+import { PLAYLIST_SWEEP_MS, importPlaylists } from './requests/playlists.js';
 import type { ImportPlaylists } from './requests/playlists.js';
 import { createRequestService } from './requests/service.js';
 import { askRoutes } from './routes/ask.js';
@@ -342,15 +342,20 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     app.addHook('onReady', async () => runner.start());
   }
   const discoverTickMs = options.discoverTickMs ?? 60 * 60_000;
+  // Import songs whose playlist write failed earlier (Jellyfin away) are tried again at start and
+  // hourly, whether Discover runs or not (F62).
+  let sweepTimer: NodeJS.Timeout | undefined;
+  if (options.startRunner ?? true) {
+    app.addHook('onReady', async () => {
+      void playlists.sweep();
+      sweepTimer = setInterval(() => void playlists.sweep(), PLAYLIST_SWEEP_MS);
+      sweepTimer.unref();
+    });
+  }
   let discoverTimer: NodeJS.Timeout | undefined;
   if ((options.startRunner ?? true) && discoverTickMs > 0) {
     app.addHook('onReady', async () => {
-      // Import songs whose playlist write failed earlier (Jellyfin away) are tried again hourly too.
-      void playlists.sweep();
-      discoverTimer = setInterval(() => {
-        void jobs.tick().catch(() => undefined);
-        void playlists.sweep();
-      }, discoverTickMs);
+      discoverTimer = setInterval(() => void jobs.tick().catch(() => undefined), discoverTickMs);
       discoverTimer.unref();
     });
   }
@@ -366,6 +371,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   app.addHook('onClose', async () => {
     runner.stop();
     if (discoverTimer) clearInterval(discoverTimer);
+    if (sweepTimer) clearInterval(sweepTimer);
     if (tagTimer) clearInterval(tagTimer);
     await playlists.idle();
     if (!options.stores) stores.close();

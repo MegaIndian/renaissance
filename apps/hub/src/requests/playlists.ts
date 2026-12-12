@@ -3,13 +3,20 @@
  * made once it is Ready, for every profile and playlist that asked. One Jellyfin write at a time,
  * so two songs landing together never race on the same playlist. A link whose write failed (Jellyfin
  * away) stays waiting and `sweep` tries it again; a playlist that is gone is never tried again.
+ *
+ * Who may write: the hub's key acts for the profile that asked (its Jellyfin user id), and Jellyfin
+ * (10.10 or later) adds only for the playlist's owner or a user it is shared with for editing. A
+ * playlist id that is someone else's answers 403, which counts as gone.
  */
 import type { MusicRequest } from '@renaissance/core';
 
 import type { Stores } from '../db/index.js';
-import type { PlaylistLink } from '../db/requests.js';
+import type { PendingAdd, PlaylistLink } from '../db/requests.js';
 import type { JellyfinLibrary } from '../jellyfin/library.js';
 import type { Logger } from '../log.js';
+
+/** How often failed playlist writes are tried again. */
+export const PLAYLIST_SWEEP_MS = 60 * 60 * 1000;
 
 export function importPlaylists(deps: {
   stores: Stores;
@@ -49,6 +56,19 @@ export function importPlaylists(deps: {
     }
   }
 
+  async function putPending(add: PendingAdd): Promise<void> {
+    try {
+      const result = await library.addToPlaylist(add.playlistId, add.itemId, add.profile);
+      if (result === 'gone') log.warn({ playlist: add.playlistId }, 'import playlist is gone');
+      stores.requests.addDone(add.id);
+    } catch (error) {
+      log.warn(
+        { error: error instanceof Error ? error.message : String(error) },
+        'could not add a song already on the server to its import playlist; tried again later',
+      );
+    }
+  }
+
   /** The library item a Ready request brought in, by the song that arrived. */
   async function itemFor(request: MusicRequest): Promise<string | undefined> {
     const name = request.matched ?? { title: request.title, artist: request.artist };
@@ -78,29 +98,34 @@ export function importPlaylists(deps: {
       });
     },
 
-    /** A song the server already had: straight into the playlist, no request needed. */
-    addNow(link: Omit<PlaylistLink, 'id' | 'requestId'>, itemId: string): Promise<void> {
-      return serial(async () => {
-        try {
-          await library.addToPlaylist(link.playlistId, itemId, link.profile);
-        } catch (error) {
-          log.warn(
-            { error: error instanceof Error ? error.message : String(error) },
-            'could not add a song already on the server to its import playlist',
-          );
-        }
+    /**
+     * A song the server already had: straight into the playlist, no request needed. Kept in the
+     * store until Jellyfin took it, so a write that failed is tried again by `sweep`.
+     */
+    addNow(link: Omit<PlaylistLink, 'id' | 'requestId' | 'name'>, itemId: string): Promise<void> {
+      const id = stores.requests.queueAdd({
+        profile: link.profile,
+        playlistId: link.playlistId,
+        itemId,
       });
+      return serial(() => putPending({ id, ...link, itemId }));
     },
 
-    /** Ready requests whose playlist write failed earlier: try each again. */
+    /** Playlist writes that failed earlier (Jellyfin away): try each again. */
     sweep(): Promise<void> {
       return serial(async () => {
+        for (const add of stores.requests.pendingAdds()) await putPending(add);
         const byRequest = new Map<string, PlaylistLink[]>();
         for (const link of stores.requests.waitingReadyPlaylists())
           byRequest.set(link.requestId, [...(byRequest.get(link.requestId) ?? []), link]);
         for (const [id, links] of byRequest) {
           const request = stores.requests.get(id);
-          const itemId = request ? await itemFor(request) : undefined;
+          // Only songs go into a playlist; an album's title would find the wrong track.
+          if (request?.kind !== 'track') {
+            for (const link of links) stores.requests.markAppended(link.id);
+            continue;
+          }
+          const itemId = await itemFor(request);
           if (itemId) await put(links, itemId);
         }
       });

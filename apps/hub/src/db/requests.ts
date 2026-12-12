@@ -137,6 +137,14 @@ const toLink = (r: LinkRow): PlaylistLink => ({
   playlistId: r.playlist_id,
 });
 
+/** A song already on the server waiting to go into an import playlist (F62). */
+export interface PendingAdd {
+  id: number;
+  profile: string;
+  playlistId: string;
+  itemId: string;
+}
+
 /** A parked file's state after it was handed to Lidarr. */
 export type FiledState = 'sent' | 'kept';
 
@@ -209,6 +217,13 @@ export function requestStore(db: DatabaseSync) {
   const appended = db.prepare(
     'UPDATE request_playlists SET appended_at = ? WHERE id = ? AND appended_at IS NULL',
   );
+  const addPending = db.prepare(
+    'INSERT INTO playlist_adds (profile, playlist_id, item_id, added_at) VALUES (?, ?, ?, ?) RETURNING id',
+  );
+  const pendingAdds = db.prepare(
+    'SELECT id, profile, playlist_id, item_id FROM playlist_adds ORDER BY id',
+  );
+  const addDone = db.prepare('DELETE FROM playlist_adds WHERE id = ?');
 
   return {
     create(
@@ -374,6 +389,32 @@ export function requestStore(db: DatabaseSync) {
     /** The song is in the playlist (or the playlist is gone): never tried again. */
     markAppended(linkId: number, now = new Date()): void {
       appended.run(now.toISOString(), linkId);
+    },
+    /** A song already on the server, to go into an import playlist; kept until Jellyfin took it. */
+    queueAdd(add: Omit<PendingAdd, 'id'>, now = new Date()): number {
+      const row = addPending.get(add.profile, add.playlistId, add.itemId, now.toISOString()) as {
+        id: number;
+      };
+      return row.id;
+    },
+    pendingAdds(): PendingAdd[] {
+      return (
+        pendingAdds.all() as unknown as {
+          id: number;
+          profile: string;
+          playlist_id: string;
+          item_id: string;
+        }[]
+      ).map((r) => ({
+        id: r.id,
+        profile: r.profile,
+        playlistId: r.playlist_id,
+        itemId: r.item_id,
+      }));
+    },
+    /** The song is in the playlist, or the playlist is gone: never tried again. */
+    addDone(id: number): void {
+      addDone.run(id);
     },
     remove(id: string): boolean {
       return remove.get(id) !== undefined;

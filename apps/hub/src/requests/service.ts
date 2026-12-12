@@ -19,6 +19,7 @@ import { ACTIVE_STATUSES } from '../fetch/pipeline.js';
 import type { JellyfinLibrary } from '../jellyfin/library.js';
 import { normalize } from '../text.js';
 import type { ImportPlaylists } from './playlists.js';
+import { forViewer } from './viewer.js';
 
 /** Library lookups a batch runs at once: Jellyfin answers a handful in parallel without strain. */
 export const LOOKUPS_AT_ONCE = 4;
@@ -145,7 +146,7 @@ export function createRequestService(deps: {
       });
       if (source?.playlistId && input.kind === 'track')
         void deps.playlists?.addNow(
-          { profile: profile.id, name: source.name, playlistId: source.playlistId },
+          { profile: profile.id, playlistId: source.playlistId },
           found.item.Id,
         );
       return { kind: 'already', already: { alreadyHere: true, item } };
@@ -194,7 +195,10 @@ export function createRequestService(deps: {
       input: NewRequest,
       options: { origin?: 'discover' } = {},
     ): Promise<CreateResult> {
-      return decide(profile, input, await lookup(input), options);
+      const result = decide(profile, input, await lookup(input), options);
+      return result.kind === 'already'
+        ? result
+        : { ...result, request: forViewer(result.request, profile.id) };
     },
 
     /**
@@ -208,19 +212,20 @@ export function createRequestService(deps: {
       return batch.items.map((input, i): RequestBatchResult => {
         const result = decide(profile, input, found[i], { source: batch.source });
         if (result.kind === 'already') return { kind: 'already', item: result.already.item };
-        if (result.kind === 'duplicate') return { kind: 'onItsWay', request: result.request };
-        return { kind: 'requested', request: result.request };
+        const request = forViewer(result.request, profile.id);
+        if (result.kind === 'duplicate') return { kind: 'onItsWay', request };
+        return { kind: 'requested', request };
       });
     },
 
     /** The caller's own requests and the ones they watch, newest first. */
     list(profile: Profile): MusicRequest[] {
-      return stores.requests.listMine(profile.id);
+      return stores.requests.listMine(profile.id).map((r) => forViewer(r, profile.id));
     },
 
     get(profile: Profile, id: string): MusicRequest | undefined {
       const req = stores.requests.get(id);
-      return req && access.canSee(profile, req) ? req : undefined;
+      return req && access.canSee(profile, req) ? forViewer(req, profile.id) : undefined;
     },
 
     /** A watcher only sees a request; stopping or retrying it is `RequestAccess.canManage`. */

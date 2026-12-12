@@ -139,6 +139,15 @@ export const migrations: readonly string[] = [
    CREATE UNIQUE INDEX request_playlists_once
      ON request_playlists (request_id, profile, name, IFNULL(playlist_id, ''));
    CREATE INDEX request_playlists_waiting ON request_playlists (appended_at, request_id);`,
+  // A song the server already had goes into its import playlist at once (F62); the row stays until
+  // Jellyfin took it, so a write that failed is tried again.
+  `CREATE TABLE playlist_adds (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     profile TEXT NOT NULL REFERENCES profiles(id),
+     playlist_id TEXT NOT NULL,
+     item_id TEXT NOT NULL,
+     added_at TEXT NOT NULL
+   );`,
 ];
 
 /** The database file cannot be opened, written or migrated: a read-only volume, a full disk, a bad path. */

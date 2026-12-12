@@ -5,6 +5,8 @@
  */
 import type { HubEvent } from '@renaissance/core';
 
+import { eventForViewer } from '../requests/viewer.js';
+
 export type Listener = (event: HubEvent) => void;
 
 export function createEventBus() {
@@ -20,7 +22,10 @@ export function createEventBus() {
       };
     },
     publish(profile: string, event: HubEvent): void {
-      for (const l of mine.get(profile) ?? []) l(event);
+      const listeners = mine.get(profile);
+      if (!listeners) return;
+      const seen = eventForViewer(event, profile);
+      for (const l of listeners) l(seen);
     },
     /** Keepalives for every open stream. */
     ping(now = new Date()): void {

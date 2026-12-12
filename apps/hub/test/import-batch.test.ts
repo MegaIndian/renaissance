@@ -37,6 +37,8 @@ function mockJellyfin() {
   const library: JellyfinItem[] = [];
   const playlists = new Map<string, string[]>();
   const adds: { playlist: string; ids: string; userId: string }[] = [];
+  /** Playlists with an owner: Jellyfin refuses an add for anyone else (403). */
+  const owners = new Map<string, string>();
   const state = { down: false };
   const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -48,6 +50,9 @@ function mockJellyfin() {
       const items = playlists.get(id);
       if (!items) return new Response('', { status: 404 });
       if (method === 'POST') {
+        const owner = owners.get(id);
+        if (owner && owner !== url.searchParams.get('userId'))
+          return new Response('', { status: 403 });
         const ids = url.searchParams.get('ids') ?? '';
         adds.push({ playlist: id, ids, userId: url.searchParams.get('userId') ?? '' });
         items.push(...ids.split(','));
@@ -66,7 +71,7 @@ function mockJellyfin() {
     if (url.pathname === '/Library/VirtualFolders') return Response.json([]);
     return new Response(null, { status: 204 });
   }) as typeof fetch;
-  return { library, playlists, adds, state, fetch: fetchFn };
+  return { library, playlists, adds, owners, state, fetch: fetchFn };
 }
 
 async function build(jf = mockJellyfin()) {
@@ -241,6 +246,65 @@ describe('POST /requests/batch', () => {
     await app.hub.playlists.idle();
     expect(jf.adds).toEqual([{ playlist: 'p1', ids: 'jf-halo', userId: sahil.id }]);
     expect(stores.collection.list(sahil.id)[0]).toMatchObject({ source: 'import' });
+    await app.close();
+  });
+
+  it('keeps a song already here that Jellyfin did not take, and the sweep puts it in later', async () => {
+    const jf = mockJellyfin();
+    jf.library.push(halo);
+    jf.playlists.set('p1', []);
+    const { app, stores } = await build(jf);
+    jf.state.down = true;
+    await batch(app, [song('Halo', 'Beyoncé')]);
+    await app.hub.playlists.idle();
+    expect(stores.requests.pendingAdds()).toHaveLength(1);
+    jf.state.down = false;
+    await app.hub.playlists.sweep();
+    expect(jf.playlists.get('p1')).toEqual(['jf-halo']);
+    expect(stores.requests.pendingAdds()).toEqual([]);
+    await app.close();
+  });
+
+  it("never writes into another member's playlist: Jellyfin refuses and it is not tried again", async () => {
+    const jf = mockJellyfin();
+    jf.library.push(halo);
+    jf.playlists.set('p-mom', []);
+    jf.owners.set('p-mom', mom.id);
+    const { app, stores } = await build(jf);
+    await batch(app, [song('Halo', 'Beyoncé')], {
+      kind: 'import',
+      name: 'Not mine',
+      playlistId: 'p-mom',
+    });
+    await app.hub.playlists.idle();
+    expect(jf.playlists.get('p-mom')).toEqual([]);
+    expect(jf.adds).toEqual([]);
+    expect(stores.requests.pendingAdds()).toEqual([]);
+    await app.close();
+  });
+
+  it('refuses an album in a batch', async () => {
+    const { app } = await build();
+    const res = await batch(app, [{ kind: 'album', title: 'Lemonade', artist: 'Beyoncé' }]);
+    expect(res.statusCode).toBe(400);
+    await app.close();
+  });
+
+  it("shows each profile only its own imports' names on a shared request", async () => {
+    const { app } = await build();
+    app.hub.runner.stop();
+    await batch(app, [song('Halo', 'Beyoncé')], { kind: 'import', name: 'Private mix' }, 'tok-mom');
+    const res = await batch(app, [song('Halo', 'Beyoncé')], { kind: 'import', name: 'Road trip' });
+    const request = res.json().results[0].request as MusicRequest;
+    expect(request.imports).toEqual([{ name: 'Road trip', profile: sahil.id }]);
+    const mine = (await app.inject({ url: '/requests', headers: auth() })).json() as MusicRequest[];
+    expect(mine.find((r) => r.id === request.id)!.imports).toEqual([
+      { name: 'Road trip', profile: sahil.id },
+    ]);
+    const moms = (
+      await app.inject({ url: `/requests/${request.id}`, headers: auth('tok-mom') })
+    ).json() as MusicRequest;
+    expect(moms.imports).toEqual([{ name: 'Private mix', profile: mom.id }]);
     await app.close();
   });
 
