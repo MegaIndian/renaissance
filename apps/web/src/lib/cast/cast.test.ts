@@ -17,8 +17,10 @@ const castStore = createStore<CastState>({ status: 'off', device: null });
 let castHost: CastHost;
 
 /** A stand-in for Google's Cast sender: one TV, every call recorded. */
-function fakeSdk(options: { device?: string; refuseLoad?: boolean } = {}) {
+function fakeSdk(options: { device?: string; refuseLoad?: boolean; holdLoads?: boolean } = {}) {
   const log: string[] = [];
+  /** With `holdLoads`, each load waits here for the receiver's answer (an error code or none). */
+  const held: ((failure?: string) => void)[] = [];
   const loads: { media: Record<string, unknown>; autoplay?: boolean; currentTime?: number }[] = [];
   const changeHandlers = new Set<(e: { field: string; value: unknown }) => void>();
   let sessionHandler: ((e: { sessionState: string }) => void) | null = null;
@@ -27,6 +29,9 @@ function fakeSdk(options: { device?: string; refuseLoad?: boolean } = {}) {
   const castSession = {
     loadMedia: (request: (typeof loads)[number]) => {
       loads.push(request);
+      if (options.holdLoads) {
+        return new Promise<string | undefined>((resolve) => held.push(resolve));
+      }
       return Promise.resolve(options.refuseLoad ? 'LOAD_FAILED' : undefined);
     },
     getMediaSession: () => (mediaGone ? null : { idleReason }),
@@ -125,6 +130,7 @@ function fakeSdk(options: { device?: string; refuseLoad?: boolean } = {}) {
     context,
     log,
     loads,
+    held,
     remote,
     fire,
     /** The session drops its media, as the sender does once a song is over. */
@@ -406,6 +412,64 @@ describe('casting session', () => {
     expect(audio.log).toEqual([]);
     expect(toastStore.get()?.message).toBe('Casting stopped; the song is paused here');
     expect(castStore.get().status).toBe('off');
+  });
+
+  it('Next twice before the TV has the first song does not mark either as failed', async () => {
+    const fake = fakeSdk({ holdLoads: true });
+    installSdk(fake);
+    const { player } = newPlayer();
+    player.playTracks(tracks.slice(0, 3), 0);
+    await startCasting(castHost);
+    fake.held.shift()?.();
+    await flush();
+    player.next();
+    player.next();
+    await flush();
+    expect(fake.loads).toHaveLength(3);
+    // The receiver drops the first Next's song for the second's.
+    fake.held.shift()?.('LOAD_CANCELLED');
+    await flush();
+    expect(player.snapshot.status).not.toBe('error');
+    fake.held.shift()?.();
+    await flush();
+    expect(player.snapshot).toMatchObject({ status: 'playing', error: null });
+    expect(player.snapshot.queue.index).toBe(2);
+  });
+
+  it('joining a TV already playing after a reload leaves the paused song here alone', async () => {
+    const fake = fakeSdk();
+    installSdk(fake);
+    const { player } = newPlayer();
+    // The page came back with its queue paused; the TV still plays what an earlier visit sent.
+    player.playTracks(tracks.slice(0, 2), 0);
+    await flush();
+    player.pause();
+    player.seek(30);
+    fake.context.requestSession.mockImplementationOnce(() => {
+      (fake.context as { getCurrentSession: () => unknown }).getCurrentSession = () => ({
+        loadMedia: (request: (typeof fake.loads)[number]) => {
+          fake.loads.push(request);
+          return Promise.resolve();
+        },
+        getMediaSession: () => ({ idleReason: 'FINISHED' }),
+        getCastDevice: () => ({ friendlyName: 'Den' }),
+      });
+      fake.fire('SESSION_RESUMED');
+      return Promise.resolve();
+    });
+    await startCasting(castHost);
+    expect(castStore.get()).toEqual({ status: 'on', device: 'Den' });
+    fake.change('playerState', 'PLAYING');
+    fake.change('currentTime', 99);
+    fake.change('playerState', 'IDLE', 'FINISHED');
+    await flush();
+    expect(player.snapshot).toMatchObject({ status: 'paused', position: 30 });
+    expect(player.snapshot.queue.index).toBe(0);
+    expect(fake.loads).toEqual([]);
+    // Play sends this page's song to the TV from where it was.
+    await player.play();
+    expect(fake.loads).toHaveLength(1);
+    expect(fake.loads[0]).toMatchObject({ currentTime: 30 });
   });
 
   it('closing the picker says nothing; a failure says so; a second press while busy waits', async () => {

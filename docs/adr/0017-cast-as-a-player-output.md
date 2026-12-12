@@ -39,7 +39,10 @@ that and leave two queues to reconcile when casting stops.
   play sends it to the TV again from the same spot. The TV's volume is shown on the slider while
   casting and is not kept as the browser's own volume.
 - A refresh while casting leaves the TV playing and brings the page back paused, so the song never
-  plays in two places; pressing the cast button rejoins the TV.
+  plays in two places; pressing the cast button rejoins the TV. Until the page sends a song, the
+  TV's reports about what it is playing are ignored, so the paused queue here stays as it was.
+- A load the receiver drops for a newer one (Next pressed twice quickly) settles quietly instead
+  of marking the song as failed.
 - This is the web half of F51. The cast button exists on web only until the mobile row adds its
   own (RNTP and the native Cast SDK), which can reuse `RemoteAudioPort` with its own
   `RemoteControl`; until then the screens differ there, by design.
