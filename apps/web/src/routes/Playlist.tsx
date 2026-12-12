@@ -9,6 +9,7 @@ import { addToQueue, playNext, playNow } from '../lib/actions';
 import { movePlaylistEntry, removeFromPlaylist } from '../lib/playlist-actions';
 import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
+import { useOffline } from '../lib/offline';
 import { useDownloadedTracks } from '../lib/downloads';
 import { usePlaylistTracks, useLibrary } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
@@ -48,8 +49,11 @@ export function PlaylistPage() {
   const [over, setOver] = useState<number | null>(null);
   // The server cannot list it (offline, Q19): the downloaded songs, in the playlist's order.
   const kept = useDownloadedTracks('playlist', id);
-  // Then the rows are not the server's entries: nothing that changes the playlist is offered.
+  // Then the rows are not the server's entries; offline the server cannot take a change either:
+  // nothing that changes the playlist is offered.
   const fromDownloads = !entries.data && !!kept;
+  const offline = useOffline();
+  const readOnly = fromDownloads || offline;
   const tracks = useMemo(
     () => entries.data ?? kept?.map((track, i) => ({ ...track, entryId: `download-${i}` })) ?? [],
     [entries.data, kept],
@@ -127,7 +131,7 @@ export function PlaylistPage() {
                   key: 'rename',
                   label: t('playlist.rename'),
                   icon: 'edit',
-                  disabled: fromDownloads,
+                  disabled: readOnly,
                   onSelect: () => openDialog({ kind: 'renamePlaylist', playlist }),
                 },
                 {
@@ -149,7 +153,7 @@ export function PlaylistPage() {
                   label: t('playlist.delete'),
                   icon: 'trash',
                   tone: 'danger',
-                  disabled: fromDownloads,
+                  disabled: readOnly,
                   onSelect: () =>
                     openDialog({
                       kind: 'deletePlaylist',
@@ -172,7 +176,7 @@ export function PlaylistPage() {
           label={t('library.tracks')}
           keyOf={(entry) => entry.entryId}
           renderItem={(entry, i) =>
-            fromDownloads ? (
+            readOnly ? (
               <TrackRow
                 track={entry}
                 index={i}

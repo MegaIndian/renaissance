@@ -94,9 +94,10 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
     deviceId: deviceId(),
     version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0',
     fetch: async (input, init) => {
-      // Offline mode (Q19) asks nothing of the server for the signed-in person; signing in (no
-      // token) still goes, so the switch never locks anyone out.
-      if (offlineStore.get().manual && carriesToken(init)) throw new TypeError('offline mode');
+      // Offline mode (Q19) asks nothing of the server; signing in still goes (it carries no token),
+      // so the switch never locks anyone out.
+      if (offlineStore.get().manual && (carriesToken(init) || !SIGN_IN.test(requestUrl(input))))
+        throw new TypeError('offline mode');
       let response: Response;
       try {
         response = await fetch(input, init);
@@ -108,7 +109,7 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
         throw error;
       }
       // A proxy in front of a stopped server answers for it: that is no answer from the server.
-      if (GATEWAY.has(response.status)) checkServer();
+      if (NO_SERVER.has(response.status)) checkServer();
       else noteServerAnswered();
       if (
         response.status === 401 &&
@@ -126,7 +127,14 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
 }
 
 /** What a proxy in front of the server says when the server behind it is not there. */
-const GATEWAY = new Set([502, 503, 504]);
+export const NO_SERVER: ReadonlySet<number> = new Set([502, 504]);
+
+/** What signing in asks of a server, the only requests offline mode lets through. */
+const SIGN_IN = /\/(Users\/AuthenticateByName|QuickConnect\/|System\/Info\/Public)/;
+
+function requestUrl(input: RequestInfo | URL): string {
+  return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+}
 
 function carriesToken(init: RequestInit | undefined): boolean {
   const headers = init?.headers;

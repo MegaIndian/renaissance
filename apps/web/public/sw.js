@@ -77,8 +77,11 @@ async function shell(event) {
     try {
       for (const path of named(html)) {
         const url = new URL(path, self.location.origin);
-        const kept = await cacheFirst(new Request(url.href), url);
-        if (!kept.ok) return;
+        const request = new Request(url.href);
+        if (await cache.match(request, { ignoreVary: true })) continue;
+        const file = await fetch(request);
+        if (!storable(file, url)) return;
+        await cache.put(request, file);
       }
     } catch {
       return;
@@ -98,6 +101,15 @@ async function cacheFirst(request, url) {
   const hit = await cache.match(request, { ignoreVary: true });
   if (hit) return hit;
   const response = await fetch(request);
+  if (storable(response, url)) await cache.put(request, response.clone());
+  return response;
+}
+
+/**
+ * Is this the file its name says? Never keep a page under a script's or a catalog's name (a server
+ * that answers a missing file with the page), a redirect or an error.
+ */
+function storable(response, url) {
   const wanted = url.pathname.endsWith('.css')
     ? 'text/css'
     : url.pathname.endsWith('.js')
@@ -105,11 +117,7 @@ async function cacheFirst(request, url) {
       : url.pathname.endsWith('.json')
         ? 'json'
         : '';
-  // Never keep a page under a script's or a catalog's name (a server that answers a missing file
-  // with the page).
-  if (response.ok && !response.redirected && (!wanted || isType(response, wanted)))
-    await cache.put(request, response.clone());
-  return response;
+  return response.ok && !response.redirected && (!wanted || isType(response, wanted));
 }
 
 /** The /assets/ files a page names. */

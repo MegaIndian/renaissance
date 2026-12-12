@@ -16,7 +16,13 @@ import { focusRing } from '../components/focus';
 import { withStrings } from '../lib/i18n';
 import { useIsDesktop } from '../lib/media';
 import { useMode } from '../lib/mode';
-import { checkServer, isOffline, setOfflineMode, useOfflineState } from '../lib/offline';
+import {
+  checkServer,
+  isOffline,
+  offlineStore,
+  setOfflineMode,
+  useOfflineState,
+} from '../lib/offline';
 import { useSession } from '../lib/queries';
 import { routeTitleKey, setTitle } from '../lib/title';
 
@@ -33,19 +39,26 @@ const Dialogs = lazy(() =>
 /**
  * While offline (Q19), a line under the top bar says so; its code and strings (`downloads`) load only
  * then. When they cannot load (offline, not kept on the device) there is no line this time, and the
- * next offline spell tries again.
+ * next offline spell tries again: the failed loader is replaced once the app is back online.
  */
+let bannerFailed = false;
 function loadOfflineBanner() {
   return lazy(() =>
     withStrings(() => import('../components/OfflineBanner'), ['downloads'])().then(
       (m) => ({ default: m.OfflineBanner }),
       () => {
-        OfflineBanner = loadOfflineBanner();
+        bannerFailed = true;
         return { default: NoBanner };
       },
     ),
   );
 }
+offlineStore.subscribe((state) => {
+  if (bannerFailed && !isOffline(state)) {
+    bannerFailed = false;
+    OfflineBanner = loadOfflineBanner();
+  }
+});
 function NoBanner(_: ComponentProps<typeof OfflineBannerType>): ReactNode {
   return null;
 }

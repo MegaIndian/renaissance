@@ -7,7 +7,7 @@ import { downloadedStore } from '../lib/downloaded';
 import { download, downloadsStore, resetDownloads } from '../lib/downloads';
 import { setLanguage } from '../lib/i18n';
 import { offlineStore, setOfflineMode, startOffline } from '../lib/offline';
-import { keepOffline, resetWatchForTests } from '../lib/offline-watch';
+import { check, keepOffline, resetWatchForTests } from '../lib/offline-watch';
 import { createAdapter } from '../lib/session';
 import { updateSettings } from '../lib/settings';
 import { session, signInFake, tracks } from '../test/fakes';
@@ -167,6 +167,19 @@ describe('offline because the server does not answer', () => {
     act(() => offlineStore.set({ manual: false, unreachable: false }));
     await expect(adapter.me(session)).rejects.toThrow();
     await waitFor(() => expect(offlineStore.get().unreachable).toBe(true));
+  });
+
+  it('a check started before the session was read runs once it is', async () => {
+    const fetch = vi.fn((_url: string) => Promise.resolve(new Response('ok')));
+    vi.stubGlobal('fetch', fetch);
+    act(() => offlineStore.set({ manual: false, unreachable: true }));
+    await check();
+    expect(fetch).not.toHaveBeenCalled();
+    act(() => {
+      signInFake();
+    });
+    await waitFor(() => expect(offlineStore.get().unreachable).toBe(false));
+    expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual(['http://demo.local/System/Ping']);
   });
 
   it('any answer from the server ends it', async () => {

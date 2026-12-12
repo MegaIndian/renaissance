@@ -6,7 +6,7 @@
 import { routes } from '../router';
 import { withStrings } from './i18n';
 import { isOffline, noteServerAnswered, offlineStore } from './offline';
-import { sessionStore } from './session';
+import { NO_SERVER, sessionStore } from './session';
 
 /** Between two checks of a server that did not answer. */
 export const RETRY_MS = 15_000;
@@ -26,18 +26,18 @@ export const OFFLINE_SCREENS = [
 ];
 
 /**
- * Does the server answer? Its ping must say OK: a proxy's 502 for a stopped server is no answer.
- * The check needs no token and reads nothing.
+ * Does the server answer? Asked the way the app's own requests are (CORS, the browser's default
+ * credentials), so whatever lets those through lets this through. Any answer but a proxy's
+ * 502 or 504 for a server behind it that is gone counts. The check needs no token and reads nothing.
  */
 export async function serverAnswers(url: string): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
   try {
     const response = await fetch(`${url}/System/Ping`, {
       cache: 'no-store',
-      credentials: 'omit',
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
     });
-    return response.ok;
+    return !NO_SERVER.has(response.status);
   } catch {
     return false;
   }
@@ -67,14 +67,18 @@ export function check(): Promise<void> {
 }
 
 let watching = false;
+let stops: (() => void)[] = [];
 
 /** Start following the offline state: check while unreachable, keep the screens on the device. */
 export function startWatch(): void {
   if (watching) return;
   watching = true;
-  offlineStore.subscribe((state) => {
+  const again = (): void => {
+    const state = offlineStore.get();
     if (state.unreachable && !state.manual && !retry && !checking) void check();
-  });
+  };
+  // A check before the session was read had no server to ask.
+  stops = [offlineStore.subscribe(again), sessionStore.subscribe(again)];
   if (offlineStore.get().unreachable) void check();
   if (isOffline()) void keepOffline();
 }
@@ -85,6 +89,8 @@ export function resetWatchForTests(): void {
   retry = undefined;
   checking = null;
   watching = false;
+  for (const stop of stops) stop();
+  stops = [];
 }
 
 /**
