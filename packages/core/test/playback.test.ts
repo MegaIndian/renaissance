@@ -458,3 +458,87 @@ describe('PlaybackReporter', () => {
     expect(sent.at(-1)).toBe('stopped:2');
   });
 });
+
+describe('Player.setOutput (casting, F51)', () => {
+  function withCast() {
+    const ctx = setup();
+    const cast = new FakeAudio();
+    return { ...ctx, cast };
+  }
+
+  it('moves a playing song to the new output from the same position, with that output’s policy', () => {
+    const { audio, cast, player } = withCast();
+    player.playTracks(tracks, 0);
+    audio.tick(42);
+    audio.log = [];
+    player.setOutput(
+      {
+        audio: cast,
+        network: () => 'wifi',
+        settings: () => ({ directPlayCodecs: [], cellularMaxBitrate: 0, wifiMaxBitrate: 0 }),
+      },
+      true,
+    );
+    expect(audio.log).toEqual(['pause', 'preload none']);
+    expect(cast.log[0]).toBe('load /Audio/1/universal@42');
+    expect(cast.log).toContain('play');
+    expect(player.snapshot.status).toBe('playing');
+    expect(player.snapshot.method).toBe('transcode');
+    // Events from the old output no longer move the player.
+    audio.tick(5);
+    expect(player.snapshot.position).toBe(42);
+    cast.tick(50);
+    expect(player.snapshot.position).toBe(50);
+  });
+
+  it('the queue continues on the new output when its song ends', () => {
+    const { cast, player } = withCast();
+    player.playTracks(tracks, 0);
+    player.setOutput({ audio: cast }, true);
+    cast.log = [];
+    cast.emit({ type: 'ended' });
+    // The next song was buffered on the new output, not the old one.
+    expect(cast.log[0]).toBe('takeover /Audio/2/universal');
+    expect(player.snapshot.queue.index).toBe(1);
+    player.next();
+    expect(player.snapshot.queue.index).toBe(2);
+    expect(cast.log.some((l) => /^(load|takeover) \/Audio\/3\//.test(l))).toBe(true);
+  });
+
+  it('hands back paused at the same spot, and the next play loads it on the device', async () => {
+    const { audio, cast, player } = withCast();
+    player.playTracks(tracks, 0);
+    player.setOutput({ audio: cast }, true);
+    cast.tick(70);
+    audio.log = [];
+    player.setOutput(null);
+    expect(cast.log.slice(-2)).toEqual(['pause', 'preload none']);
+    expect(player.snapshot.status).toBe('paused');
+    expect(player.snapshot.position).toBe(70);
+    expect(audio.log).toEqual([]);
+    await player.play();
+    expect(audio.log[0]).toBe('load /Audio/1/universal@70');
+    expect(player.snapshot.status).toBe('playing');
+  });
+
+  it('switching to the output in use, or with nothing queued, does nothing else', () => {
+    const { audio, cast, player } = withCast();
+    player.setOutput(null, true);
+    expect(audio.log).toEqual([]);
+    player.setOutput({ audio: cast }, true);
+    expect(cast.log).toEqual([]);
+    expect(player.snapshot.status).toBe('idle');
+  });
+
+  it('a paused song stays paused on the new output; destroy ends both', () => {
+    const { audio, cast, player } = withCast();
+    player.playTracks(tracks, 0);
+    player.pause();
+    player.setOutput({ audio: cast }, false);
+    expect(player.snapshot.status).toBe('paused');
+    expect(cast.log).toEqual([]);
+    player.destroy();
+    expect(cast.log).toContain('destroy');
+    expect(audio.log).toContain('destroy');
+  });
+});

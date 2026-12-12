@@ -1,0 +1,13 @@
+{
+  "cast": {
+    "label": "Cast",
+    "start": "Cast to a TV",
+    "stop": "Stop casting to {{device}}",
+    "connecting": "Connecting to a TV…",
+    "playingOn": "Playing on {{device}}",
+    "backHere": "Playing on this device again",
+    "ended": "Casting stopped; the song is paused here",
+    "failed": "Could not cast to that TV",
+    "aTv": "the TV"
+  }
+}

@@ -22,9 +22,15 @@ export type AudioEvent =
   | { type: 'ended' }
   | { type: 'error'; message: string };
 
+/** What a loaded url is: a remote output (a cast receiver) shows the song and picks its media type. */
+export interface AudioSource {
+  track: Track;
+  method: PlayMethod;
+}
+
 export interface AudioPort {
   /** Load a source into the current slot, starting from `position` seconds once it can. */
-  load(url: string, position?: number): void;
+  load(url: string, position?: number, source?: AudioSource): void;
   play(): Promise<void>;
   pause(): void;
   seek(seconds: number): void;
@@ -55,12 +61,19 @@ export interface PlayerSnapshot {
   error: string | null;
 }
 
-export interface PlayerDeps {
+/**
+ * Where the sound goes and the policy for it: the device itself, or a cast receiver, which fetches
+ * the stream on its own network and plays only some codecs.
+ */
+export interface PlayerOutput {
   audio: AudioPort;
-  adapter: ServerAdapter;
-  session: () => Session | null;
   network?: () => NetworkClass;
   settings?: () => PlaybackSettings;
+}
+
+export interface PlayerDeps extends PlayerOutput {
+  adapter: ServerAdapter;
+  session: () => Session | null;
   random?: () => number;
   /** Replace the default reporter (tests); `null` turns reporting off. */
   reporter?: PlaybackReporter | null;
@@ -82,7 +95,9 @@ export class Player {
   readonly store: Store<PlayerSnapshot>;
   private readonly deps: PlayerDeps;
   private readonly reporter: PlaybackReporter | null;
-  private readonly stopListening: () => void;
+  private stopListening: () => void;
+  /** The output in use; `deps` is the device's own. */
+  private out: PlayerOutput;
   private preloaded: { key: number; url: string; playSessionId: string | undefined } | null = null;
   /** The queue key whose stream is loaded in the current slot. */
   private loadedKey: number | undefined;
@@ -100,7 +115,37 @@ export class Player {
             ...(deps.onReportError ? { onError: deps.onReportError } : {}),
           })
         : deps.reporter;
+    this.out = deps;
     this.stopListening = deps.audio.on((event) => this.onAudio(event));
+  }
+
+  /**
+   * Move the sound to another output (casting starts), or back to the device's own with `null`
+   * (casting stops). The old output is paused and forgotten; the current song carries on from the
+   * same position on the new one when `resume`, and waits there paused otherwise, loading on the
+   * next play.
+   */
+  setOutput(output: PlayerOutput | null, resume = false): void {
+    const next = output ?? this.deps;
+    if (next.audio === this.out.audio) return;
+    const previous = this.out.audio;
+    this.stopListening();
+    previous.pause();
+    previous.preload(null);
+    this.out = next;
+    this.stopListening = next.audio.on((event) => this.onAudio(event));
+    this.preloaded = null;
+    this.loadedKey = undefined;
+    const { queue, status, position } = this.snapshot;
+    if (!Q.current(queue)) return;
+    if (resume) {
+      this.start(queue, position);
+      return;
+    }
+    if (status === 'playing' || status === 'loading') {
+      this.patch({ status: 'paused' });
+      this.reporter?.progress(position, true, true);
+    }
   }
 
   get snapshot(): PlayerSnapshot {
@@ -114,7 +159,8 @@ export class Player {
   destroy(): void {
     this.stopListening();
     this.reporter?.stopped(this.snapshot.position);
-    this.deps.audio.destroy();
+    this.out.audio.destroy();
+    if (this.out.audio !== this.deps.audio) this.deps.audio.destroy();
   }
 
   private patch(partial: Partial<PlayerSnapshot>): void {
@@ -126,8 +172,8 @@ export class Player {
   }
 
   private decide(track: Track) {
-    const network = this.deps.network?.() ?? 'wifi';
-    const settings = this.deps.settings?.() ?? defaultPlaybackSettings;
+    const network = this.out.network?.() ?? 'wifi';
+    const settings = this.out.settings?.() ?? defaultPlaybackSettings;
     return decidePlayback(track, network, settings);
   }
 
@@ -190,8 +236,8 @@ export class Player {
       this.patch({ queue, status: 'error', error: 'signed-out', method: null, quality: null });
       return;
     }
-    const tookOver = canTakeOver && this.deps.audio.takeOver(preloaded.url);
-    if (!tookOver) this.deps.audio.load(stream.url, position);
+    const tookOver = canTakeOver && this.out.audio.takeOver(preloaded.url);
+    if (!tookOver) this.out.audio.load(stream.url, position, { track, method: stream.method });
     this.loadedKey = key;
     this.patch({
       queue,
@@ -202,7 +248,7 @@ export class Player {
       quality: stream.quality,
       error: null,
     });
-    this.deps.audio.play().catch((error: unknown) => {
+    this.out.audio.play().catch((error: unknown) => {
       this.patch({ status: 'error', error: error instanceof Error ? error.message : 'play' });
     });
     this.preloadNext(queue);
@@ -213,7 +259,7 @@ export class Player {
     const nextTrack = Q.peekNext(queue);
     if (!nextTrack || queue.repeat === 'one') {
       this.preloaded = null;
-      this.deps.audio.preload(null);
+      this.out.audio.preload(null);
       return;
     }
     const advanced = Q.next(queue);
@@ -224,7 +270,7 @@ export class Player {
     const stream = this.streamFor(nextTrack, playSessionId);
     if (!stream) return;
     this.preloaded = { key, url: stream.url, playSessionId };
-    this.deps.audio.preload(stream.url);
+    this.out.audio.preload(stream.url);
   }
 
   private onAudio(event: AudioEvent): void {
@@ -251,7 +297,7 @@ export class Player {
         // The spare slot buffered beside this failure (a refused stream, an outage) is not trusted:
         // the next start loads its track fresh instead of adopting a broken element.
         this.preloaded = null;
-        this.deps.audio.preload(null);
+        this.out.audio.preload(null);
         this.patch({ status: 'error', error: event.message });
         return;
     }
@@ -292,8 +338,8 @@ export class Player {
     this.reporter?.stopped(this.snapshot.position);
     this.loadedKey = undefined;
     this.preloaded = null;
-    this.deps.audio.pause();
-    this.deps.audio.preload(null);
+    this.out.audio.pause();
+    this.out.audio.preload(null);
     const decision = this.decide(track);
     this.patch({
       queue,
@@ -339,7 +385,7 @@ export class Player {
     if (index === before.index) {
       if (Q.current(queue)) this.start(queue, 0);
       else {
-        this.deps.audio.pause();
+        this.out.audio.pause();
         this.start(queue, 0);
       }
       return;
@@ -356,8 +402,8 @@ export class Player {
   }
 
   clear(): void {
-    this.deps.audio.pause();
-    this.deps.audio.preload(null);
+    this.out.audio.pause();
+    this.out.audio.preload(null);
     this.preloaded = null;
     this.start(Q.clear(this.queue), 0);
   }
@@ -376,7 +422,7 @@ export class Player {
     }
     this.patch({ status: 'loading' });
     try {
-      await this.deps.audio.play();
+      await this.out.audio.play();
       this.reporter?.progress(this.snapshot.position, false, true);
     } catch (error) {
       this.patch({ status: 'error', error: error instanceof Error ? error.message : 'play' });
@@ -385,7 +431,7 @@ export class Player {
 
   pause(): void {
     if (this.snapshot.status !== 'playing' && this.snapshot.status !== 'loading') return;
-    this.deps.audio.pause();
+    this.out.audio.pause();
     this.patch({ status: 'paused' });
     this.reporter?.progress(this.snapshot.position, true, true);
   }
@@ -400,7 +446,7 @@ export class Player {
     const queue = Q.next(this.queue, { manual: true });
     if (queue === this.queue) {
       if (this.queue.repeat === 'off' && Q.current(this.queue)) {
-        this.deps.audio.pause();
+        this.out.audio.pause();
         this.reporter?.stopped(this.snapshot.position);
         this.loadedKey = undefined;
         this.patch({ status: 'ended' });
@@ -424,14 +470,14 @@ export class Player {
   seek(seconds: number): void {
     const duration = this.snapshot.duration;
     const position = Math.max(0, duration ? Math.min(seconds, duration) : seconds);
-    this.deps.audio.seek(position);
+    this.out.audio.seek(position);
     this.patch({ position });
     this.reporter?.progress(position, this.snapshot.status === 'paused', true);
   }
 
   setVolume(volume: number): void {
     const clamped = Math.min(1, Math.max(0, volume));
-    this.deps.audio.setVolume(clamped);
+    this.out.audio.setVolume(clamped);
     this.patch({ volume: clamped });
   }
 
