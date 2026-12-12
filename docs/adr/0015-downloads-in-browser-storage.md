@@ -38,8 +38,8 @@ rest of the site, so `navigator.storage.estimate()` and `persist()` cover it.
    the device does not play directly (or whose codec is not known) is kept as a 320 kbps transcode,
    since a download plays without the server. F35 (Settings > Downloads) adds fixed caps (`high`,
    `medium`, `low`: 320, 192, 128 kbps) and lists the finished songs whose file was kept at another
-   bitrate than a new download would ask for (`outdated`); `redownload` queues them again, and each
-   file is replaced when its song starts (the song playing and the next keep theirs).
+   bitrate than a new download would ask for (`outdated`); `redownload` marks them, and each stays
+   done with its file, and playable, until its new download starts (a song a player uses waits).
 5. **The file first.** The player asks `localUrl(track)` before the stream: a downloaded song plays
    from an object URL of its file, direct, whether or not the server answers. The page's policy allows
    `media-src blob:` for it. A song is marked downloaded only once its object URL exists. Removing
@@ -52,12 +52,13 @@ rest of the site, so `navigator.storage.estimate()` and `persist()` cover it.
 7. **Lazy.** The manager is its own chunk, loaded at start only when a hint in localStorage says this
    browser holds downloads; the shell carries the set of downloaded ids and the object URLs.
    A sign-out the person asked for removes the downloads with the library (F86).
-8. **Wi-Fi only (F35).** `downloadWifiOnly` holds every download unless the network is Wi-Fi, read
-   as playback reads it (`networkFor`): the browser's `navigator.connection.type` where it gives one
-   (Chrome on Android and ChromeOS; a slow `effectiveType` reads as mobile data), otherwise a computer counts as Wi-Fi and a phone or tablet as
-   unknown, which waits; the Network setting overrides either. Settings says which of these applies.
-   A song that cannot start gets no source and waits for `kick()`; a change to mobile data stops the
-   songs downloading (`interrupt`), keeping what arrived for a `Range` resume.
+8. **Wi-Fi only (F35).** `downloadWifiOnly` holds every download unless the network is Wi-Fi:
+   the Network setting when it is not Detect, else the browser's `navigator.connection.type` where
+   it gives one (Chrome on Android and ChromeOS), else a computer counts as Wi-Fi and a phone or
+   tablet as unknown, which waits. Unlike playback it ignores `effectiveType`: a slow Wi-Fi is
+   still Wi-Fi. Settings says which of these decided. A song that cannot start gets no source and
+   waits for `kick()`; a change to mobile data stops the songs downloading (`interrupt`), keeping
+   what arrived for a `Range` resume.
 9. **Clear all (F35)** removes the signed-in account's groups, as Remove does for one (other
    accounts' stay, the song playing keeps its file until the player moves on). Its Undo asks for the
    groups again, so the files download again from the server; the confirm says so.
