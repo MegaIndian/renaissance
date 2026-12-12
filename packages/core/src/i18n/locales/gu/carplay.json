@@ -1,0 +1,23 @@
+{
+  "carplay": {
+    "library": "લાઇબ્રેરી",
+    "recent": "હમણાં વગાડેલાં",
+    "mixes": "મિક્સ",
+    "artists": "કલાકારો",
+    "albums": "આલ્બમ",
+    "playlists": "પ્લેલિસ્ટ",
+    "previous": "પાછળનાં",
+    "more": "વધુ",
+    "range": "{{total}}માંથી {{from}} થી {{to}}",
+    "songCount_one": "{{count}} ગીત",
+    "songCount_other": "{{count}} ગીતો",
+    "shuffleAll": "બધાં શફલ કરો",
+    "mixFor": "{{name}} મિક્સ",
+    "mixDetail": "આ કલાકાર જેવાં ગીતો, તમારી લાઇબ્રેરીમાંથી",
+    "signedOut": "ફોન પર સાઇન ઇન કરો",
+    "signedOutBody": "ફોન પર Renaissance ખોલો અને તમારા સર્વરમાં સાઇન ઇન કરો.",
+    "empty": "અહીં હજી કંઈ નથી",
+    "emptyRecent": "તમે વગાડો એ ગીતો અહીં દેખાશે",
+    "upNext": "હવે પછી"
+  }
+}
