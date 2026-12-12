@@ -475,11 +475,27 @@ export const MOOD_WORDS = [
 export const MoodWord = z.enum(MOOD_WORDS);
 export type MoodWord = z.infer<typeof MoodWord>;
 
+/** The tag fields the model can fill in (F77, model fill-in, ADR 0018). */
+export const TAG_FIELDS = ['moods', 'energy', 'era', 'language', 'vocal', 'explicit'] as const;
+export const TagField = z.enum(TAG_FIELDS);
+export type TagField = z.infer<typeof TagField>;
+
 export const SongTags = z.object({
   /** Strongest first; empty when no source said anything about the mood. */
   moods: z.array(MoodWord),
   /** 0 calm to 1 intense; null when unknown. */
   energy: z.number().min(0).max(1).nullable(),
+  /** The decade the song comes from, as its first year ("1990" for the nineties). */
+  era: z.number().int().min(1900).max(2100).optional(),
+  /** The sung language as an ISO 639-1 code; absent for instrumentals and unknowns. */
+  language: z.string().min(2).max(3).optional(),
+  vocal: z.enum(['vocal', 'instrumental']).optional(),
+  explicit: z.boolean().optional(),
+  /**
+   * Fields the model guessed (the Batch API fill-in, ADR 0018) rather than read from MusicBrainz or
+   * Deezer. Advanced mode marks them; absent when every field came from the websites.
+   */
+  guessed: z.array(TagField).optional(),
 });
 export type SongTags = z.infer<typeof SongTags>;
 
@@ -490,3 +506,37 @@ export const TagsAnswer = z.object({
   total: z.number().int().nonnegative(),
 });
 export type TagsAnswer = z.infer<typeof TagsAnswer>;
+
+/**
+ * `GET /tags/status` (admins): how far tagging got and what the model fill-in last did. `mode` is
+ * `off` with no Anthropic key on the hub, `recorded` when it replays saved batch results (tests,
+ * demos), `live` when it sends batches to Anthropic.
+ */
+export const TagStatus = z.object({
+  mode: z.enum(['off', 'recorded', 'live']),
+  /** Library songs, songs with any website tag, songs with a model guess, songs with neither. */
+  total: z.number().int().nonnegative(),
+  website: z.number().int().nonnegative(),
+  guessed: z.number().int().nonnegative(),
+  untagged: z.number().int().nonnegative(),
+  /** New songs waiting for the next run. */
+  queued: z.number().int().nonnegative(),
+  running: z.boolean(),
+  /** Spent this month and the monthly cap, in US dollars. */
+  monthCostUsd: z.number().nonnegative(),
+  monthCapUsd: z.number().nonnegative(),
+  lastRun: z
+    .object({
+      at: z.string(),
+      /** `off`, `capped` and `nothing` runs sent nothing. */
+      outcome: z.enum(['off', 'capped', 'nothing', 'submitted', 'ended', 'failed']),
+      sent: z.number().int().nonnegative(),
+      stored: z.number().int().nonnegative(),
+      malformed: z.number().int().nonnegative(),
+      failed: z.number().int().nonnegative(),
+      missing: z.number().int().nonnegative(),
+      costUsd: z.number().nonnegative(),
+    })
+    .nullable(),
+});
+export type TagStatus = z.infer<typeof TagStatus>;

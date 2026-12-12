@@ -124,6 +124,39 @@ export const migrations: readonly string[] = [
      detail TEXT
    );
    CREATE INDEX error_log_by_at ON error_log (at);`,
+  // Model tag fill-in (F77, ADR 0018): what the model guessed per song, kept apart from the website
+  // tags so a guess never overwrites them; every Message Batch sent, so a restart resumes polling
+  // instead of paying twice; songs sent without a usable answer (given up after three); and new
+  // songs from Ready waiting for the next run.
+  `CREATE TABLE model_tags (
+     item_id TEXT PRIMARY KEY,
+     tags TEXT NOT NULL,
+     model TEXT NOT NULL,
+     batch_id TEXT NOT NULL,
+     tagged_at TEXT NOT NULL
+   );
+   CREATE TABLE tag_batches (
+     id TEXT PRIMARY KEY,
+     mode TEXT NOT NULL CHECK (mode IN ('recorded', 'live')),
+     status TEXT NOT NULL CHECK (status IN ('submitted', 'ended', 'failed')),
+     items TEXT NOT NULL,
+     estimate_usd REAL NOT NULL,
+     submitted_at TEXT NOT NULL,
+     ended_at TEXT,
+     result TEXT
+   );
+   CREATE TABLE tag_attempts (
+     item_id TEXT PRIMARY KEY,
+     tries INTEGER NOT NULL,
+     last_at TEXT NOT NULL
+   );
+   CREATE TABLE tag_queue (
+     key TEXT PRIMARY KEY,
+     title TEXT NOT NULL,
+     artist TEXT NOT NULL,
+     recording_id TEXT,
+     added_at TEXT NOT NULL
+   );`,
 ];
 
 /** The database file cannot be opened, written or migrated: a read-only volume, a full disk, a bad path. */

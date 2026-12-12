@@ -56,6 +56,8 @@ export class PipelineError extends Error {
 
 export interface PipelineDeps {
   stores: Stores;
+  /** Told of every Ready (the tag fill-in queues the new song, ADR 0018). */
+  onReady?: (req: MusicRequest) => void;
   /** Where a Ready item is filed for the asker and the watchers (F86 seam; default: not stored). */
   collection?: CollectionSink;
   /** The asker's household rules for the ranking (F80 seam; default: none). */
@@ -313,6 +315,17 @@ export function createPipeline(deps: PipelineDeps) {
     for (const who of parties(next)) {
       bus.publish(who, { type: 'request', request: next });
       if (next.status === 'ready') bus.publish(who, { type: 'ready', request: next });
+    }
+    if (next.status === 'ready') {
+      // The song is here whatever the tagger's queue says: its failure never fails the request.
+      try {
+        deps.onReady?.(next);
+      } catch (error) {
+        log.warn(
+          { request: id, error: error instanceof Error ? error.message : String(error) },
+          'could not queue the new song for tagging',
+        );
+      }
     }
     return next;
   }

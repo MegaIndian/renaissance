@@ -30,6 +30,13 @@
       "low": "ઓછી ઊર્જા",
       "mid": "મધ્યમ ઊર્જા",
       "high": "વધુ ઊર્જા"
-    }
+    },
+    "thisSong": "આ ગીત",
+    "guessedField": "{{value}} (અનુમાન)",
+    "vocal": "ગાયન",
+    "instrumental": "વાદ્ય",
+    "explicit": "સ્પષ્ટ શબ્દો",
+    "guessedCount_one": "મૉડલે અનુમાનથી ટૅગ આપ્યા: {{count}} ગીત",
+    "guessedCount_other": "મૉડલે અનુમાનથી ટૅગ આપ્યા: {{count}} ગીતો"
   }
 }

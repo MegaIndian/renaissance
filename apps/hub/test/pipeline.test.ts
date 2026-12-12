@@ -157,7 +157,9 @@ describe('helpers', () => {
 describe('pipeline: a single', () => {
   it('finds, downloads, maps and imports with albumReleaseId and disableReleaseSwitching, then scans and fills the collection', async () => {
     let clock = 1_000_000;
+    const readied: string[] = [];
     const t = setup({
+      onReady: (r) => readied.push(r.title),
       transfers: {
         [FLAC]: [
           { state: 'InProgress', bytesTransferred: 15_000_000 },
@@ -175,6 +177,8 @@ describe('pipeline: a single', () => {
     );
     const result = await t.pipeline.run(req.id);
     expect(result?.status).toBe('ready');
+    // The tag fill-in hears of the new song (ADR 0018).
+    expect(readied).toEqual(['Fireman']);
     expect(result?.recordingId).toBe(ids.recording);
     expect(result?.releaseGroupId).toBe(ids.releaseGroup);
     expect(result?.duration).toBe(183);
@@ -262,6 +266,24 @@ describe('pipeline: a single', () => {
     expect(result?.steps.map((s) => s.status)).toContain('downloading');
     expect(result?.detail).toBe('Imported 03 - Fireman.flac');
     expect(result?.steps.some((s) => s.detail === 'Importing 03 - Fireman.flac')).toBe(true);
+  });
+
+  it('a tagger that cannot queue the new song does not fail the download', async () => {
+    const t = setup({
+      downloadTimeoutMs: 60_000,
+      tracksTimeoutMs: 60_000,
+      transfers: { [FLAC]: [{ state: 'Completed, Succeeded' }] },
+      onReady: () => {
+        throw new Error('database is locked');
+      },
+    });
+    const req = t.stores.requests.create(
+      { kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
+      sahil.id,
+    );
+    const result = await t.pipeline.run(req.id);
+    expect(result?.status).toBe('ready');
+    expect(t.stores.requests.get(req.id)?.status).toBe('ready');
   });
 
   it('drops the leading Lil when the first query returns nothing', async () => {
