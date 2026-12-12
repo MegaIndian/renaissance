@@ -167,6 +167,14 @@ export class Player {
     return { rate, contentKind };
   }
 
+  private keepRate(
+    rate: number,
+    contentKind: ContentKind,
+  ): { rate: number; contentKind: ContentKind } {
+    this.deps.audio.setPlaybackRate?.(rate);
+    return { rate, contentKind };
+  }
+
   private decide(track: Track) {
     const network = this.deps.network?.() ?? 'wifi';
     const settings = this.deps.settings?.() ?? defaultPlaybackSettings;
@@ -229,11 +237,23 @@ export class Player {
       canTakeOver ? preloaded.playSessionId : undefined,
     );
     const stream = this.streamFor(track, playSessionId);
+    // The same item again (repeat one, a retry after an error) keeps the speed it had, so a music
+    // speed that is not pinned lasts for the whole song; a new item starts from the memory.
+    const speed =
+      key === this.loadedKey && Q.current(this.queue)?.id === track.id && this.snapshot.contentKind
+        ? this.keepRate(this.snapshot.rate, this.snapshot.contentKind)
+        : this.rateFor(track);
     if (!stream) {
-      this.patch({ queue, status: 'error', error: 'signed-out', method: null, quality: null });
+      this.patch({
+        queue,
+        status: 'error',
+        error: 'signed-out',
+        method: null,
+        quality: null,
+        ...speed,
+      });
       return;
     }
-    const speed = this.rateFor(track);
     const tookOver = canTakeOver && this.deps.audio.takeOver(preloaded.url);
     if (!tookOver) this.deps.audio.load(stream.url, position);
     this.loadedKey = key;

@@ -119,7 +119,8 @@ export function SpeedButton() {
   const mode = useMode();
   const { rate, contentKind } = usePlayer();
   const [open, setOpen] = useState(false);
-  if (!speedControlShown(mode, contentKind, rate)) return null;
+  // An open dialog stays: in simple mode on music the button hides at 1×, mid-adjustment.
+  if (!open && !speedControlShown(mode, contentKind, rate)) return null;
   const changed = clampSpeed(rate) !== 1;
   return (
     <>

@@ -103,3 +103,26 @@ describe('playback speed (F29)', () => {
     expect(await screen.findByRole('dialog', { name: 'Playback speed' })).toBeInTheDocument();
   });
 });
+
+describe('playback speed in the bar, simple mode, a pinned music speed', () => {
+  afterEach(() => updateSettings({ mode: 'simple', talkSpeed: 1, musicSpeed: null }));
+
+  it('keeps the dialog open when the speed goes back to 1× and the button would hide', async () => {
+    setLanguage('en');
+    setViewport(1280);
+    updateSettings({ musicSpeed: 1.25 });
+    const { player } = signInFake();
+    player.playTracks(tracks, 0);
+    renderApp('/');
+    const user = userEvent.setup();
+    const footer = within(await screen.findByRole('contentinfo'));
+    await user.click(await footer.findByRole('button', { name: 'Playback speed, 1.25×' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Playback speed' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Keep this speed for all music' }));
+    await user.click(dialog.getByRole('button', { name: '1×' }));
+    expect(player.snapshot.rate).toBe(1);
+    expect(screen.getByRole('dialog', { name: 'Playback speed' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(footer.queryByRole('button', { name: /Playback speed/ })).not.toBeInTheDocument();
+  });
+});

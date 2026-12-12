@@ -31,16 +31,19 @@ mobile agree, and what position Jellyfin is told while the audio runs faster or 
    `preservesPitch`: a new `src` resets `playbackRate` to the default, and the preloaded element must
    hand over at the same speed. The MediaSession position state carries the rate so lock screens
    extrapolate correctly.
-
-## Timers that depend on the song's end
-
-The sleep timer (F28, parked PR #57) is not on main. When it lands, a timer that ends "at the end of
-this song" or after an amount of content must wait `wallSeconds(remainingContent, rate)` of real time
-(core helper), recomputed whenever the rate changes; a timer set in clock minutes needs no change.
+5. **Timers tied to the content.** A timer that ends at the end of this song, or after an amount of
+   content, runs `wallSeconds(remainingContent, rate)` of real time (core helper), recomputed when
+   the rate changes; a timer set in clock minutes is not affected. The sleep timer (F28) is on the
+   parked PR #57, not on main, so nothing on main uses the helper yet.
 
 ## Consequences
 
-- One speed for all talk rather than one per show; per-show memory can be added as a map keyed by
-  album or series without changing the rules above.
+- One speed for all talk, not one per show.
+- A song tagged plain "Comedy" (a parody album) is talk: it starts at the talk speed, and a change
+  made on it is the talk speed. The genre list names Comedy because F29 does.
 - The library sync asks Jellyfin for `Audio` items only, so `AudioBook` items in a books library do
-  not reach the queue yet; on a music library, talk is found by genre.
+  not reach the web app's queue, and the web app passes no library type; there, talk is found by
+  genre (or by item type on lists that return other types).
+- An unpinned music speed lasts for the song, repeat one and a retry included; the next song is 1×.
+- Web only in this change. The mobile app (parked PR #34) is untouched; detection, memory and the
+  `Player` rules are in core, and its port gains the speed by implementing `setPlaybackRate`.

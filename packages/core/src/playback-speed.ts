@@ -37,13 +37,13 @@ export type ContentKind = 'talk' | 'music';
 /**
  * Genres that mark an item as talk, compared without case, spaces, hyphens or a plural `s`, so
  * "Spoken Word", "spoken-word" and "Podcasts" all match. Exact names only: "Comedy Rock" is music.
+ * A song tagged plain "Comedy" (a parody album) counts as talk and shares the talk speed (ADR 0032).
  */
 const TALK_GENRES = new Set([
   'podcast',
   'audiobook',
   'audiobooks',
   'spokenword',
-  'spoken',
   'comedy',
   'standup',
   'standupcomedy',
@@ -73,8 +73,9 @@ function isTalkGenre(genre: string): boolean {
 
 /**
  * Talk or music, for an item in the queue. Talk when the server's item type is an audiobook or
- * podcast, when the library it lives in is a books or podcast library (`libraryType`, Jellyfin's
- * `CollectionType`, when the caller knows it), or when any of its genres is a talk genre.
+ * podcast, when the caller passes a books or podcast library type (Jellyfin's `CollectionType`), or
+ * when any of its genres is a talk genre. The web app passes no library type: it syncs music
+ * libraries only, so there genres and item type decide.
  */
 export function contentKindOf(
   track: Pick<Track, 'genres'> & { itemType?: string | undefined },
@@ -122,9 +123,8 @@ export function rememberSpeed(
 }
 
 /**
- * Wall-clock seconds until `contentSeconds` of the item have played at `speed`. A timer that ends
- * "at the end of this song" or after a number of content minutes (the sleep timer, F28) waits this
- * long; one set in wall minutes needs no change.
+ * Wall-clock seconds until `contentSeconds` of the item have played at `speed`: how long a timer tied
+ * to the content (the end of this song, a number of content minutes) runs at that speed (ADR 0032).
  */
 export function wallSeconds(contentSeconds: number, speed: number): number {
   return Math.max(0, contentSeconds) / clampSpeed(speed);

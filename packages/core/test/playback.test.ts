@@ -593,3 +593,43 @@ describe('Player speed (F29)', () => {
     expect(stopped?.position).toBe(15);
   });
 });
+
+describe('Player speed on the same item (F29)', () => {
+  const songs = ['m1', 'm2'].map((id) => track(id, { genres: ['Rock'] }));
+  const talk = ['p1'].map((id) => track(id, { genres: ['Podcast'] }));
+
+  it('an unpinned music speed lasts through repeat one and a retry after an error', async () => {
+    let memory = { talkSpeed: 1, musicSpeed: null } as SpeedMemory;
+    const speed = { memory: () => memory, remember: (m: SpeedMemory) => (memory = m) };
+    const { audio, player } = setup({ speed });
+    player.playTracks(songs, 0);
+    player.setRepeat('one');
+    player.setRate(1.5);
+    audio.emit({ type: 'ended' });
+    expect(player.snapshot).toMatchObject({ rate: 1.5, queue: { index: 0 } });
+    audio.emit({ type: 'error', message: 'refused' });
+    await player.play();
+    expect(player.snapshot.rate).toBe(1.5);
+    expect(audio.rate).toBe(1.5);
+    // A new list is a new item, even when its first key has the same number.
+    player.playTracks(talk, 0);
+    expect(player.snapshot).toMatchObject({ rate: 1, contentKind: 'talk' });
+  });
+
+  it('a start that fails signed out still names the new item and its speed', () => {
+    let signedIn = true;
+    const audio = new FakeAudio();
+    const player = new Player({
+      audio,
+      adapter: { streamUrl: () => 'http://h/a', reportPlayback: () => Promise.resolve() } as never,
+      session: () => (signedIn ? session : null),
+      reporter: null,
+      speed: { memory: () => ({ talkSpeed: 1.75, musicSpeed: null }), remember: () => undefined },
+    });
+    player.playTracks(talk, 0);
+    expect(player.snapshot.rate).toBe(1.75);
+    signedIn = false;
+    player.playTracks(songs, 0);
+    expect(player.snapshot).toMatchObject({ status: 'error', contentKind: 'music', rate: 1 });
+  });
+});
