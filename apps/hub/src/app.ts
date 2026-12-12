@@ -399,11 +399,8 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   if ((options.startRunner ?? true) && scrobbleTickMs > 0) {
     app.addHook('onReady', async () => {
       // What was queued before a restart goes at once; retries come due on the tick.
-      void scrobble.flush().catch(() => undefined);
-      scrobbleTimer = setInterval(
-        () => void scrobble.flush().catch(() => undefined),
-        scrobbleTickMs,
-      );
+      scrobble.kick();
+      scrobbleTimer = setInterval(() => scrobble.kick(), scrobbleTickMs);
       scrobbleTimer.unref();
     });
   }

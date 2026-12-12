@@ -80,6 +80,8 @@ export const ScrobbleErrorCode = z.enum([
   'rate_limited',
   /** The service turned the song down (too old, missing names); it is not retried. */
   'rejected',
+  /** The service refused the hub's own API key or secret: the hub's operator must fix it; kept. */
+  'hub_config',
   /** Anything else the service said; the queue retries. */
   'failed',
 ]);
@@ -218,7 +220,7 @@ export class ScrobbleTracker {
     play.lastPosition = position;
     if (!play.counted && shouldScrobble(song.duration, play.played)) {
       play.counted = true;
-      this.sink.listen({ song, listenedAt: play.startedAt, played: Math.round(play.played) });
+      this.sink.listen({ song, listenedAt: play.startedAt, played: Math.ceil(play.played) });
     }
   }
 }

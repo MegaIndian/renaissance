@@ -126,6 +126,9 @@ export async function startStandin(port = 0): Promise<Standin> {
   ): Promise<void> {
     const token = (req.headers.authorization ?? '').replace(/^Token\s+/i, '');
     if (path === '/1/validate-token') {
+      const failure = takeFailure('listenbrainz');
+      if (failure === 'revoked') return json(res, 403, { code: 403, error: 'Forbidden' });
+      if (failure === 'down') return json(res, 503, { code: 503, error: 'down' });
       return token === STANDIN_LB_TOKEN
         ? json(res, 200, {
             code: 200,

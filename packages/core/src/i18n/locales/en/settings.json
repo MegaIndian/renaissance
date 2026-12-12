@@ -94,7 +94,8 @@
       "unreachable": "{{service}} could not be reached. Waiting scrobbles are sent when it answers.",
       "rate_limited": "{{service}} asked for fewer requests. Waiting scrobbles are sent a little later.",
       "rejected": "{{service}} turned down a song (too old, or missing details). It was not counted.",
-      "failed": "{{service}} did not take the last scrobble. It will be tried again."
+      "failed": "{{service}} did not take the last scrobble. It will be tried again.",
+      "hub_config": "Last.fm refused this hub's API key. The person who runs the hub needs to check LASTFM_API_KEY and LASTFM_API_SECRET; waiting scrobbles are kept."
     }
   }
 }

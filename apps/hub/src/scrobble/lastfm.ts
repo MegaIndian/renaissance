@@ -29,11 +29,13 @@ export function lastfmErrorKind(code: number): ScrobbleSendError['code'] {
   switch (code) {
     case 9: // invalid session key
     case 4: // authentication failed
-    case 10: // invalid API key (the app's, but the person's connection cannot work either)
     case 14: // token not authorised
     case 15: // token expired
-    case 26: // API key suspended
       return 'reconnect';
+    case 10: // invalid API key
+    case 26: // API key suspended
+    case 13: // invalid method signature: a wrong LASTFM_API_SECRET
+      return 'hub_config';
     case 11: // service offline
     case 16: // temporarily unavailable
       return 'unreachable';
@@ -41,7 +43,6 @@ export function lastfmErrorKind(code: number): ScrobbleSendError['code'] {
       return 'rate_limited';
     case 6: // invalid parameters
     case 7: // invalid resource
-    case 13: // invalid method signature (a bug or a wrong secret: retrying will not help)
       return 'rejected';
     default:
       return 'failed';
@@ -79,6 +80,8 @@ export function lastfmClient(options: {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
     let res: Response;
+    let text: string;
+    // The timer covers the body too: a service that sends headers and stalls must not hold the queue.
     try {
       res = await doFetch(options.apiUrl, {
         method: 'POST',
@@ -89,6 +92,7 @@ export function lastfmClient(options: {
         body: new URLSearchParams(all).toString(),
         signal: controller.signal,
       });
+      text = await res.text();
     } catch {
       throw new ScrobbleSendError('lastfm', 'unreachable', 'Last.fm did not answer');
     } finally {
@@ -96,7 +100,7 @@ export function lastfmClient(options: {
     }
     let body: { error?: number; message?: string } & Record<string, unknown> = {};
     try {
-      body = (await res.json()) as typeof body;
+      body = JSON.parse(text) as typeof body;
     } catch {
       /* not JSON: judged by the status below */
     }

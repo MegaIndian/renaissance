@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { ScrobbleSong } from '@renaissance/core/scrobble';
 
@@ -160,7 +161,7 @@ describe('Last.fm signing', () => {
       authUrl: `${standin.url}/lastfm/auth/`,
     });
     await expect(wrong.scrobble(session.key, fireman, nowS())).rejects.toMatchObject({
-      code: 'rejected',
+      code: 'hub_config',
     });
   });
 
@@ -171,6 +172,10 @@ describe('Last.fm signing', () => {
     expect(lastfmErrorKind(29)).toBe('rate_limited');
     expect(lastfmErrorKind(6)).toBe('rejected');
     expect(lastfmErrorKind(8)).toBe('failed');
+    // The hub's own key or secret: neither the person's fault nor a reason to drop anything.
+    expect(lastfmErrorKind(10)).toBe('hub_config');
+    expect(lastfmErrorKind(13)).toBe('hub_config');
+    expect(lastfmErrorKind(26)).toBe('hub_config');
   });
 
   it('says unreachable when nothing answers', async () => {
@@ -184,6 +189,32 @@ describe('Last.fm signing', () => {
     await expect(client.updateNowPlaying('sk', fireman)).rejects.toMatchObject({
       code: 'unreachable',
     });
+  });
+});
+
+describe('a service that stalls', () => {
+  it('times out a body that never finishes, so the queue is never stuck', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.write('{"scrob');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    try {
+      const fm = lastfmClient({
+        apiKey: 'k',
+        apiSecret: 's',
+        apiUrl: `http://127.0.0.1:${port}/2.0/`,
+        authUrl: `http://127.0.0.1:${port}/auth/`,
+        timeoutMs: 200,
+      });
+      await expect(fm.scrobble('sk', fireman, 1)).rejects.toMatchObject({ code: 'unreachable' });
+      const lb = listenBrainzClient({ url: `http://127.0.0.1:${port}`, timeoutMs: 200 });
+      await expect(lb.listen('t', fireman, 1)).rejects.toMatchObject({ code: 'unreachable' });
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });
 
@@ -376,6 +407,16 @@ describe('/scrobble routes', () => {
     });
     expect(bad.statusCode).toBe(400);
     expect(bad.json().error).toBe('listenbrainz_token');
+    // A token ListenBrainz refuses outright is the token's fault, not "did not answer".
+    standin.fail('listenbrainz', 1, 'revoked');
+    const refused = await app.inject({
+      method: 'POST',
+      url: '/scrobble/listenbrainz',
+      headers: auth(),
+      payload: { token: 'not-a-token' },
+    });
+    expect(refused.json().error).toBe('listenbrainz_token');
+    standin.fail('listenbrainz', 0, 'down');
     const good = await connectListenBrainz(app);
     expect(good.statusCode).toBe(200);
     expect(good.json().listenbrainz).toMatchObject({ connected: true, user: 'standin-lb' });
@@ -614,6 +655,130 @@ describe('the scrobble queue', () => {
     expect(svc.status(sahil.id)).toMatchObject({ queued: 0, lastfm: { connected: true } });
     expect(svc.status(sahil.id).lastfm.error).toBeUndefined();
     expect(due(stores)).toEqual([]);
+  });
+
+  it('one failure leaves the rest of the queue due, not held', async () => {
+    const now = { t: Date.now() };
+    const { svc, stores } = service(now);
+    await svc.listenBrainzConnect(sahil.id, STANDIN_LB_TOKEN);
+    await svc.flush();
+    const at = Math.floor(now.t / 1000) - 300;
+    standin.fail('listenbrainz', 1, 'down');
+    // Straight into the table, so one pass meets all three.
+    for (const id of ['a', 'b', 'c'])
+      scrobbleStore(stores.db).enqueue(sahil.id, 'listenbrainz', { ...fireman, id }, at, now.t);
+    await svc.flush();
+    const rows = due(stores);
+    expect(rows).toHaveLength(3);
+    // Only the row that failed waits a minute; the others are still due now, never held for a year.
+    expect(rows.filter((r) => r.next_attempt_at > now.t + 24 * 60 * 60_000)).toHaveLength(0);
+    expect(rows.filter((r) => r.attempts === 1)).toHaveLength(1);
+    now.t += 60_000;
+    await svc.flush();
+    expect(due(stores)).toEqual([]);
+    expect(standin.received.filter((r) => r.kind === 'scrobble')).toHaveLength(3);
+  });
+
+  it("keeps the queue when Last.fm refuses the hub's own key, and says so", async () => {
+    const now = { t: Date.now() };
+    const { svc, stores, log } = service(now);
+    const back = await approveLastfm(svc.lastfmConnectUrl(sahil.id, `${APP}/settings`));
+    await svc.lastfmSession(
+      sahil.id,
+      back.searchParams.get('token')!,
+      back.searchParams.get('state')!,
+    );
+    await svc.flush();
+    const broken = scrobbleService({
+      store: scrobbleStore(stores.db),
+      sealer: createSealer('s'),
+      cache: stores.cache,
+      lastfm: lastfmClient({
+        apiKey: STANDIN_API_KEY,
+        apiSecret: 'mistyped-secret',
+        apiUrl: `${standin.url}/lastfm/2.0/`,
+        authUrl: `${standin.url}/lastfm/auth/`,
+      }),
+      listenbrainz: listenBrainzClient({ url: `${standin.url}/listenbrainz` }),
+      log,
+      now: () => now.t,
+    });
+    broken.listen(sahil.id, {
+      song: fireman,
+      listenedAt: Math.floor(now.t / 1000) - 100,
+      played: 100,
+    });
+    await broken.flush();
+    expect(broken.status(sahil.id).lastfm.error).toBe('hub_config');
+    expect(broken.status(sahil.id).queued).toBe(1);
+    expect(log.lines.some((l) => l.startsWith('error') && l.includes("hub's own lastfm key"))).toBe(
+      true,
+    );
+    // Fixed: the kept scrobble goes on the next due pass.
+    now.t += 60_000;
+    await svc.flush();
+    expect(svc.status(sahil.id).queued).toBe(0);
+  });
+
+  it('leaves Last.fm rows due while the hub has no Last.fm keys, and sends them once it has', async () => {
+    const now = { t: Date.now() };
+    const { svc, stores } = service(now);
+    const back = await approveLastfm(svc.lastfmConnectUrl(sahil.id, `${APP}/settings`));
+    await svc.lastfmSession(
+      sahil.id,
+      back.searchParams.get('token')!,
+      back.searchParams.get('state')!,
+    );
+    svc.listen(sahil.id, {
+      song: fireman,
+      listenedAt: Math.floor(now.t / 1000) - 100,
+      played: 100,
+    });
+    // The listen's own pass may already have sent it; queue another for the keyless hub.
+    await svc.flush();
+    const keyless = scrobbleService({
+      store: scrobbleStore(stores.db),
+      sealer: createSealer('s'),
+      cache: stores.cache,
+      listenbrainz: listenBrainzClient({ url: `${standin.url}/listenbrainz` }),
+      log: recordingLogger(),
+      now: () => now.t,
+    });
+    scrobbleStore(stores.db).enqueue(
+      sahil.id,
+      'lastfm',
+      { ...fireman, id: 'later' },
+      Math.floor(now.t / 1000) - 50,
+      now.t,
+    );
+    await keyless.flush();
+    expect(due(stores)).toEqual([{ attempts: 0, next_attempt_at: now.t, last_error: null }]);
+    await svc.flush();
+    expect(due(stores)).toEqual([]);
+  });
+
+  it('accepts a listen measured a fraction under half a song of fractional length', async () => {
+    const now = { t: Date.now() };
+    const { svc } = service(now);
+    await svc.listenBrainzConnect(sahil.id, STANDIN_LB_TOKEN);
+    expect(
+      svc.listen(sahil.id, {
+        song: { ...fireman, duration: 200.5 },
+        listenedAt: Math.floor(now.t / 1000) - 120,
+        played: 100,
+      }),
+    ).toBe('queued');
+    await svc.flush();
+  });
+
+  it('logs a failed pass instead of letting it reach the process', async () => {
+    const now = { t: Date.now() };
+    const { svc, stores, log } = service(now);
+    stores.db.exec('DROP TABLE scrobble_sent');
+    svc.kick();
+    await vi.waitFor(() =>
+      expect(log.lines.some((l) => l.includes('a scrobble queue pass failed'))).toBe(true),
+    );
   });
 
   it('lets go of scrobbles older than two weeks', async () => {

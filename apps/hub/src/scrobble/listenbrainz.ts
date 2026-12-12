@@ -32,6 +32,8 @@ export function listenBrainzClient(options: {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
     let res: Response;
+    let text: string;
+    // The timer covers the body too: a service that sends headers and stalls must not hold the queue.
     try {
       res = await doFetch(`${base}${path}`, {
         method: body === undefined ? 'GET' : 'POST',
@@ -43,6 +45,7 @@ export function listenBrainzClient(options: {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: controller.signal,
       });
+      text = await res.text();
     } catch {
       throw new ScrobbleSendError('listenbrainz', 'unreachable', 'ListenBrainz did not answer');
     } finally {
@@ -50,7 +53,7 @@ export function listenBrainzClient(options: {
     }
     let parsed: T | undefined;
     try {
-      parsed = (await res.json()) as T;
+      parsed = JSON.parse(text) as T;
     } catch {
       parsed = undefined;
     }

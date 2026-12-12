@@ -152,4 +152,30 @@ describe('scrobble feed', () => {
     await vi.waitFor(() => expect(client.listen).toHaveBeenCalledWith(kept));
     await vi.waitFor(() => expect(readOutbox(userId)).toHaveLength(0));
   });
+
+  it('keeps a listen kept during a pass, even with the outbox full', async () => {
+    const userId = sessionStore.get().session!.userId;
+    const full = Array.from({ length: 500 }, (_, i) => ({
+      song: scrobbleSong(track(`old${i}`), 0)!,
+      listenedAt: 1_700_000_000 + i,
+      played: 100,
+    }));
+    localStorage.setItem(`renaissance.scrobble.outbox.${userId}`, JSON.stringify(full));
+    const client = hub();
+    // The hub takes the first old listen, then goes away.
+    let calls = 0;
+    client.listen.mockImplementation(async () => {
+      calls += 1;
+      if (calls > 1) throw new TypeError('Failed to fetch');
+      return { result: 'queued' as const };
+    });
+    const player = fakePlayer();
+    feed = attachScrobbling(player);
+    player.play(track('new'), 7, 120);
+    await vi.waitFor(() => expect(readOutbox(userId).some((l) => l.song.id === 'new')).toBe(true));
+    await feed.drain();
+    const left = readOutbox(userId);
+    expect(left.some((l) => l.song.id === 'new')).toBe(true);
+    expect(left.some((l) => l.song.id === 'old0')).toBe(false);
+  });
 });

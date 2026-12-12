@@ -129,6 +129,28 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
   let flushing: Promise<number> | null = null;
   let again = false;
 
+  /** What a pass does with a profile's rows for one service. */
+  type Route = { secret: string } | 'pause' | 'hold' | 'drop';
+
+  function route(profile: string, service: ScrobbleService): Route {
+    // No Last.fm keys on this hub (yet): the rows stay due for when they are back.
+    if (service === 'lastfm' && !lastfm) return 'pause';
+    const account = store.account(profile, service);
+    if (!account) return 'drop';
+    if (account.error === 'reconnect') return 'hold';
+    const secret = credential(account);
+    if (secret === null) {
+      // Another key than the one it was sealed with (the secret changed): only a new connect helps.
+      store.setError(profile, service, 'reconnect');
+      log.warn(
+        { kind: 'scrobble', service, profile },
+        'a scrobbling credential does not open with this key; it must be connected again',
+      );
+      return 'hold';
+    }
+    return { secret };
+  }
+
   /** Sends every due scrobble, oldest first; returns how many went. One pass at a time. */
   async function flushOnce(): Promise<number> {
     const t = now();
@@ -136,21 +158,29 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
     if (dropped > 0)
       log.warn({ kind: 'scrobble', dropped }, 'scrobbles older than two weeks were let go');
     let sent = 0;
-    const secrets = new Map<string, string | null>();
+    const routes = new Map<string, Route>();
+    /** Services that failed for everyone this pass (down, busy, the hub's own key refused). */
+    const pausedServices = new Set<ScrobbleService>();
     for (const row of store.due(t, 200)) {
+      if (pausedServices.has(row.service)) continue;
       const key = context(row.profile, row.service);
-      if (!secrets.has(key)) {
-        const found = usable(row.profile).find((u) => u.account.service === row.service);
-        secrets.set(key, found?.secret ?? null);
+      let r = routes.get(key);
+      if (r === undefined) {
+        r = route(row.profile, row.service);
+        routes.set(key, r);
       }
-      const secret = secrets.get(key);
-      if (!secret) {
-        // Not connected any more, or waiting on a reconnect: the rows wait with it.
+      if (r === 'pause') continue;
+      if (r === 'drop') {
+        store.drop(row.id);
+        continue;
+      }
+      if (r === 'hold') {
+        // Waiting on a reconnect: the rows wait with it, and a reconnect releases them.
         store.hold(row.profile, row.service, now() + HOLD_MS, 'reconnect');
         continue;
       }
       try {
-        const result = await sendOne(row, secret);
+        const result = await sendOne(row, r.secret);
         if (result === 'sent') {
           store.sent(row, now());
           sent += 1;
@@ -160,19 +190,24 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
         }
       } catch (raw) {
         const error = asSendError(row.service, raw);
-        log.warn(
-          { kind: 'scrobble', service: row.service, code: error.code, attempts: row.attempts + 1 },
-          `a scrobble did not go: ${error.message}`,
-        );
+        const line = {
+          kind: 'scrobble',
+          service: row.service,
+          code: error.code,
+          attempts: row.attempts + 1,
+        };
+        if (error.code === 'hub_config')
+          log.error(line, `the hub's own ${row.service} key was refused: ${error.message}`);
+        else log.warn(line, `a scrobble did not go: ${error.message}`);
         store.setError(row.profile, row.service, error.code);
         if (error.code === 'rejected') store.drop(row.id);
         else if (error.code === 'reconnect') {
           store.hold(row.profile, row.service, now() + HOLD_MS, 'reconnect');
-          secrets.set(key, null);
+          routes.set(key, 'hold');
         } else {
           store.retry(row.id, now() + retryDelay(row.attempts), error.code);
-          // The service is down or busy: the rest of its rows wait for the next pass.
-          if (error.code !== 'failed') secrets.set(key, null);
+          // Down, busy or the hub's key: the rest wait for a later pass, untouched.
+          if (error.code !== 'failed') pausedServices.add(row.service);
         }
       }
     }
@@ -201,9 +236,20 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
     return flushing;
   }
 
+  /** A pass in the background; a failure is logged, never thrown into the caller or the process. */
+  function kick(): void {
+    flush().catch((error: unknown) =>
+      log.error(
+        { kind: 'scrobble', error: error instanceof Error ? error.message : String(error) },
+        'a scrobble queue pass failed',
+      ),
+    );
+  }
+
   return {
     status,
     flush,
+    kick,
 
     setEnabled(profile: string, enabled: boolean): ScrobbleStatus {
       store.setEnabled(profile, enabled);
@@ -239,6 +285,13 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
         session = await lastfm.getSession(token);
       } catch (raw) {
         const error = asSendError('lastfm', raw);
+        if (error.code === 'hub_config') {
+          log.error(
+            { kind: 'scrobble', service: 'lastfm' },
+            `the hub's Last.fm key was refused: ${error.message}`,
+          );
+          throw new ScrobbleUserError(503, 'lastfm_hub_key', "Last.fm refused this hub's API key.");
+        }
         throw new ScrobbleUserError(
           error.code === 'unreachable' || error.code === 'rate_limited' ? 503 : 400,
           error.code === 'unreachable' || error.code === 'rate_limited'
@@ -254,7 +307,7 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
         sealer.seal(session.key, context(profile, 'lastfm')),
       );
       store.release(profile, 'lastfm', now());
-      void flush();
+      kick();
       return status(profile);
     },
 
@@ -262,12 +315,15 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
       let user: string | null;
       try {
         user = await listenbrainz.validate(token);
-      } catch {
-        throw new ScrobbleUserError(
-          503,
-          'listenbrainz_unreachable',
-          'ListenBrainz did not answer; try again shortly.',
-        );
+      } catch (raw) {
+        const error = asSendError('listenbrainz', raw);
+        if (error.code === 'unreachable' || error.code === 'rate_limited')
+          throw new ScrobbleUserError(
+            503,
+            'listenbrainz_unreachable',
+            'ListenBrainz did not answer; try again shortly.',
+          );
+        user = null;
       }
       if (!user)
         throw new ScrobbleUserError(
@@ -282,7 +338,7 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
         sealer.seal(token, context(profile, 'listenbrainz')),
       );
       store.release(profile, 'listenbrainz', now());
-      void flush();
+      kick();
       return status(profile);
     },
 
@@ -313,7 +369,8 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
       if (!store.enabled(profile)) return 'off';
       const nowS = Math.floor(now() / 1000);
       if (
-        !shouldScrobble(input.song.duration, input.played) ||
+        // A second of slack: the player measures listening in whole updates.
+        !shouldScrobble(input.song.duration, input.played + 1) ||
         input.listenedAt > nowS + FUTURE_SLACK_S ||
         input.listenedAt < nowS - MAX_AGE_S
       )
@@ -330,7 +387,7 @@ export function scrobbleService(deps: ScrobbleServiceDeps) {
         if (store.enqueue(profile, service, input.song, input.listenedAt, now())) queued += 1;
       }
       if (queued === 0) return 'duplicate';
-      void flush();
+      kick();
       return 'queued';
     },
   };

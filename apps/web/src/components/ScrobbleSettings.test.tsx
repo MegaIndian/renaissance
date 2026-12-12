@@ -71,6 +71,8 @@ describe('Settings, Scrobbling', () => {
     await user.type(input, 'wrong');
     await user.click(screen.getByRole('button', { name: 'Connect' }));
     expect(await screen.findByText(/ListenBrainz did not accept that token/)).toBeInTheDocument();
+    // A failed try keeps what was pasted.
+    expect(screen.getByLabelText('User token')).toHaveValue('wrong');
     await user.clear(screen.getByLabelText('User token'));
     await user.type(screen.getByLabelText('User token'), 'good-token');
     await user.click(screen.getByRole('button', { name: 'Connect' }));

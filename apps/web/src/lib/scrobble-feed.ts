@@ -21,6 +21,8 @@ export const OUTBOX_RETRY_MAX_MS = 30 * 60_000;
 const STATUS_TTL_MS = 10 * 60_000;
 
 const outboxKey = (userId: string) => `renaissance.scrobble.outbox.${userId}`;
+/** One play: the song and when it started. */
+const listenKey = (input: ListenInput) => `${input.song.id}@${input.listenedAt}`;
 
 /** The song as the services want it, or null when it lacks a title or an artist. */
 export function scrobbleSong(track: Track, mediaDuration: number): ScrobbleSong | null {
@@ -121,7 +123,9 @@ export function attachScrobbling(player: Pick<Player, 'subscribe' | 'snapshot'>)
   function keep(input: ListenInput): void {
     const id = userId();
     if (!id) return;
-    writeOutbox(id, [...readOutbox(id), input]);
+    const waiting = readOutbox(id);
+    if (!waiting.some((w) => listenKey(w) === listenKey(input)))
+      writeOutbox(id, [...waiting, input]);
     schedule();
   }
 
@@ -143,19 +147,16 @@ export function attachScrobbling(player: Pick<Player, 'subscribe' | 'snapshot'>)
       const id = userId();
       if (!id) return 0;
       let sent = 0;
-      const waiting = readOutbox(id);
-      const left: ListenInput[] = [];
-      for (const [i, input] of waiting.entries()) {
-        if (await send(input)) sent += 1;
-        else {
-          left.push(...waiting.slice(i));
-          break;
-        }
+      const done = new Set<string>();
+      for (const input of readOutbox(id)) {
+        if (!(await send(input))) break;
+        done.add(listenKey(input));
+        sent += 1;
       }
-      // Listens kept while this pass ran stay too.
-      const added = readOutbox(id).slice(waiting.length);
-      writeOutbox(id, [...left, ...added]);
-      if (left.length + added.length > 0) schedule();
+      // Only what this pass sent leaves: listens kept meanwhile, here or in another tab, stay.
+      const rest = readOutbox(id).filter((w) => !done.has(listenKey(w)));
+      writeOutbox(id, rest);
+      if (rest.length > 0) schedule();
       else retryMs = OUTBOX_RETRY_MS;
       return sent;
     })().finally(() => {

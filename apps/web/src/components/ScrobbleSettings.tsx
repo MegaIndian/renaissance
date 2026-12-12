@@ -63,6 +63,8 @@ export function ScrobbleSettings() {
       else if (error.code === 'lastfm_state') message = t('scrobble.lastfmStarted');
       else if (error.code === 'listenbrainz_token') message = t('scrobble.tokenRefused');
       else if (error.code === 'lastfm_not_configured') message = t('scrobble.lastfmUnavailable');
+      else if (error.code === 'lastfm_hub_key')
+        message = t('scrobble.error.hub_config', { service: name('lastfm') });
       else if (error.code.endsWith('_unreachable') && service)
         message = t('scrobble.serviceAway', { service: name(service) });
     }
@@ -106,13 +108,15 @@ export function ScrobbleSettings() {
     action: () => Promise<ScrobbleStatus>,
     done: string,
     service?: ScrobbleService,
-  ) {
+  ): Promise<boolean> {
     setBusy(true);
     try {
       apply(await action());
       toast(done);
+      return true;
     } catch (error) {
       fail(error, service);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -138,7 +142,10 @@ export function ScrobbleSettings() {
       () => client.listenBrainzConnect(value),
       t('scrobble.connected', { service: name('listenbrainz') }),
       'listenbrainz',
-    ).then(() => setToken(''));
+    ).then((ok) => {
+      // A failed try keeps what was pasted, so it can be sent again.
+      if (ok) setToken('');
+    });
   }
 
   if (!client || away)
