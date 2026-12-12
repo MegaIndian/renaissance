@@ -8,6 +8,7 @@ import {
   createAdapter,
   expireSession,
   followOtherTabs,
+  loadAdapter,
   isPlainHttp,
   resetSessionForTests,
   restoreSession,
@@ -17,6 +18,7 @@ import {
   signOut,
   withHttp,
 } from './session';
+import { identifyServer } from './signin';
 import { clearSession, saveSession } from './vault';
 
 /** A fetch that answers every request with one status and records the Authorization header. */
@@ -227,5 +229,54 @@ describe('other tabs', () => {
       stop();
       otherTab.close();
     }
+  });
+});
+
+describe('a Subsonic server (F6)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetSessionForTests();
+  });
+
+  const subsonic = { id: 'nd', kind: 'subsonic' as const, name: 'nd', url: 'http://nd.local:4533' };
+  const failed = (code: number) =>
+    new Response(
+      JSON.stringify({
+        'subsonic-response': { status: 'failed', version: '1.16.1', error: { code, message: 'x' } },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+
+  it('finds the kind from the address', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) =>
+      Promise.resolve(
+        String(input).includes('/rest/ping')
+          ? failed(10)
+          : new Response('Not found', { status: 404 }),
+      ),
+    );
+    const found = await identifyServer({ ...subsonic, kind: 'jellyfin' });
+    expect(found.kind).toBe('subsonic');
+  });
+
+  it('loads its adapter on demand, and a refused signature on the current session expires it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(failed(40)));
+    const expired = vi.fn();
+    const previous = await loadAdapter(subsonic, expired);
+    const adapter = await loadAdapter(subsonic, expired);
+    expect(adapter.constructor.name).toBe('SubsonicAdapter');
+    expect((await loadAdapter(session.server)).constructor.name).toBe('JellyfinAdapter');
+    const signedIn = { server: subsonic, userId: 'mom', userName: 'mom', token: 'token:s:t' };
+    sessionStore.set({
+      status: 'signedIn',
+      session: signedIn,
+      adapter,
+      vault: 'none',
+      reason: null,
+    });
+    await expect(previous.me(signedIn)).rejects.toMatchObject({ status: 401 });
+    expect(expired).not.toHaveBeenCalled();
+    await expect(adapter.me(signedIn)).rejects.toMatchObject({ status: 401 });
+    expect(expired).toHaveBeenCalledOnce();
   });
 });

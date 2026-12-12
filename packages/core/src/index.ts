@@ -15,7 +15,6 @@ export * from './store';
 export {
   JellyfinAdapter,
   NotImplementedError,
-  ServerError,
   CLIENT_NAME,
   UNIVERSAL_CONTAINERS,
   headerSafe,
@@ -30,6 +29,8 @@ export {
 } from './adapters/jellyfin';
 export { greetingKey } from './greeting';
 export { trimTrailingSlashes } from './url';
+export { detectServerKind } from './server-detect';
+export type { DetectOptions } from './server-detect';
 export type { JellyfinAdapterOptions, MoveSemantics, RequestTimeouts } from './adapters/jellyfin';
 export { DEFAULT_TIMEOUTS } from './adapters/jellyfin';
 export * from './hub';

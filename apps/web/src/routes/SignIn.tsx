@@ -1,3 +1,4 @@
+import { UnreachableError } from '@renaissance/core';
 import type { Server } from '@renaissance/core';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +8,7 @@ import {
   addressHasScheme,
   classifySignInError,
   createAdapter,
+  identifyServer,
   isPlainHttp,
   serverFromAddress,
   signIn,
@@ -19,8 +21,9 @@ import { Button } from '../components/Button';
 import { focusRing } from '../components/focus';
 
 /**
- * Sign in (F1) and Quick Connect (F2). Each household member signs in as their own Jellyfin user
- * (F86). Errors are full sentences that say what to do; the one primary is Sign in. An address
+ * Sign in (F1) and Quick Connect (F2). Each household member signs in as their own server user
+ * (F86). The address says which kind of server it is (F6): Jellyfin or Subsonic (Navidrome, Gonic,
+ * LMS), found before anything is sent; Quick Connect is Jellyfin's only. Errors are full sentences that say what to do; the one primary is Sign in. An address
  * without a scheme is tried on https first; when only http answers, the address is rewritten to
  * `http://` and a notice says the password would travel in clear text, before anything is sent.
  * A revoked token lands here with a sentence saying so.
@@ -51,7 +54,7 @@ export function SignIn() {
   }, []);
 
   useEffect(() => {
-    if (!quick) return;
+    if (!quick?.secret) return;
     const adapter = createAdapter(quick.server);
     let cancelled = false;
     const poll = async (): Promise<void> => {
@@ -90,14 +93,22 @@ export function SignIn() {
    * null when the user should read what the screen says first.
    */
   const resolveScheme = async (server: Server): Promise<Server | null> => {
-    if (addressHasScheme(address)) return server;
+    // A typed scheme is used as it is; what answers there only picks the adapter, and an address
+    // where something other than either kind answers is tried as Jellyfin, whose sign-in then says
+    // what went wrong.
+    if (addressHasScheme(address)) {
+      return identifyServer(server).catch((error: unknown) => {
+        // Nothing answered at all: say so now rather than wait out a sign-in timeout as well.
+        if (error instanceof UnreachableError) throw error;
+        return server;
+      });
+    }
     try {
-      await createAdapter(server).ping();
-      return server;
+      return await identifyServer(server);
     } catch {
       const http = withHttp(server);
       try {
-        await createAdapter(http).ping();
+        await identifyServer(http);
       } catch {
         setError(t('signIn.errorUnreachable'));
         return null;
@@ -138,6 +149,11 @@ export function SignIn() {
     try {
       const server = await resolveScheme(typedServer);
       if (!server) return;
+      if (server.kind === 'subsonic') {
+        setQuickError(t('signIn.quickConnectSubsonic'));
+        setQuick({ server, code: '', secret: '' });
+        return;
+      }
       const adapter = createAdapter(server);
       if (!(await adapter.quickConnect.enabled())) {
         setQuickError(t('signIn.quickConnectUnavailable'));
