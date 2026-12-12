@@ -399,20 +399,27 @@ export async function startLibrary(adapter: ServerAdapter, session: Session): Pr
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => void refreshLibrary(), delay);
   };
-  const unsubscribe = adapter.subscribe(session, {
-    onLibraryChanged: () => schedule(),
-    onUserDataChanged: (changes) => {
-      // The push names the items: patch them now. The delta that follows cannot see a favourite
-      // or a play on 10.10.7 (ADR 0013), so this is how another device's heart reaches this one.
-      void applyUserDataChanges(changes).catch(swallow('push apply failed'));
-      schedule();
-    },
-  });
+  const listen = (): (() => void) =>
+    adapter.subscribe(session, {
+      onLibraryChanged: () => schedule(),
+      onUserDataChanged: (changes) => {
+        // The push names the items: patch them now. The delta that follows cannot see a favourite
+        // or a play on 10.10.7 (ADR 0013), so this is how another device's heart reaches this one.
+        void applyUserDataChanges(changes).catch(swallow('push apply failed'));
+        schedule();
+      },
+    });
+  // Offline mode (Q19) keeps the server's socket closed too; it opens again when turned off.
+  let unsubscribe: (() => void) | null = offlineStore.get().manual ? null : listen();
   const interval = setInterval(() => void refreshLibrary(), REFRESH_INTERVAL_MS);
   const onOnline = (): void => void refreshLibrary();
   window.addEventListener('online', onOnline);
   let wasOffline = isOffline();
-  const stopOffline = offlineStore.subscribe(() => {
+  const stopOffline = offlineStore.subscribe((state) => {
+    if (state.manual && unsubscribe) {
+      unsubscribe();
+      unsubscribe = null;
+    } else if (!state.manual && !unsubscribe) unsubscribe = listen();
     if (wasOffline && !isOffline()) void refreshLibrary();
     wasOffline = isOffline();
   });
@@ -438,7 +445,7 @@ export async function startLibrary(adapter: ServerAdapter, session: Session): Pr
     stop: () => {
       // A sign-out revokes the token: a sync still paging would only collect 401s (prod AJ).
       abort.abort();
-      unsubscribe();
+      unsubscribe?.();
       clearInterval(interval);
       if (timer) clearTimeout(timer);
       if (retryTimer) clearTimeout(retryTimer);

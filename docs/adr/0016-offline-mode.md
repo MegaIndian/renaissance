@@ -21,8 +21,8 @@ connection opened only the screens the service worker had happened to keep.
    app's requests go (CORS, no token, 5 s); any answer but a 502 or 504 counts. While there is none
    it asks again every 15 s, on the browser's `online` event and once a session is read.
 3. **The manual switch asks nothing of the server** but what signing in needs (public info, sign-in,
-   Quick Connect), so it never locks anyone out. Every other request fails before it leaves; the
-   library does not sync and the download queue waits. Turning it off checks the server at once.
+   Quick Connect), so it never locks anyone out. Every other request fails before it leaves, the
+   library's socket to the server is closed, the library does not sync and the download queue waits. Turning it off checks the server at once.
    Pictures are left to the browser, which shows the ones it holds.
 4. **What offline changes.** The core `Player` takes `offline()`: a song without a downloaded file is
    passed over in the direction of travel (Next and the end of a song go forward, Previous goes back),
