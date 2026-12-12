@@ -435,8 +435,10 @@ the server once, whoever holds them, and Jellyfin stays their only source of tru
 A request that turns Ready files its item in the asker's collection and in every watcher's (a
 profile that asked for the same song while it was on its way, see `POST /requests`). It is filed
 under its Jellyfin id when Jellyfin lists it by then, else under `mb:recording:<id>` or
-`mb:release-group:<id>` until a later `GET /collection` finds it in Jellyfin (a few rows at a
-time, once a minute per profile).
+`mb:release-group:<id>` (`mb:request:<request id>` without a catalogue id) until a later
+`GET /collection` finds it in Jellyfin (a few rows at a time, once a minute per profile, each
+round going on from where the last stopped). A song Discover fetched that nobody asked for is
+filed in no collection.
 
 ### `GET /collection`
 
