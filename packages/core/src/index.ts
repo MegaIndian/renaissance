@@ -13,6 +13,8 @@ export * from './search';
 export * from './sort';
 export * from './mood';
 export * from './settings';
+export * from './loudness';
+export * from './replaygain-tags';
 export * from './address';
 export * from './saved-queue';
 export * from './store';

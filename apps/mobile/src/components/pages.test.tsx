@@ -200,6 +200,30 @@ describe('pages', () => {
     expect(signOut).toHaveBeenCalled();
     expect(sessionStore.get().status).toBe('signedIn');
   });
+
+  it('settings: volume leveling picks a mode, then shows the preamp and the clipping guard (F30)', async () => {
+    fakeServer();
+    await renderWithApp(<SettingsScreen />);
+    expect(screen.queryByText('Preamp')).toBeNull();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Each song' }));
+    expect(settingsStore.get().leveling).toBe('track');
+    expect(screen.getByTestId('preamp-value')).toHaveTextContent('0 dB');
+    await fireEvent.press(screen.getByRole('button', { name: 'Raise the preamp' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Raise the preamp' }));
+    expect(settingsStore.get().levelingPreamp).toBe(2);
+    expect(screen.getByTestId('preamp-value')).toHaveTextContent('+2 dB');
+    await act(async () => settingsStore.set((s) => ({ ...s, levelingPreamp: -15 })));
+    expect(screen.getByRole('button', { name: 'Lower the preamp' })).toBeDisabled();
+    await fireEvent(screen.getByRole('switch', { name: 'Prevent clipping' }), 'valueChange', false);
+    expect(settingsStore.get().levelingPreventClipping).toBe(false);
+    await fireEvent.press(screen.getByRole('radio', { name: 'Album' }));
+    expect(settingsStore.get().leveling).toBe('album');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Off' }));
+    expect(screen.queryByText('Preamp')).toBeNull();
+    await act(async () =>
+      settingsStore.set((s) => ({ ...s, levelingPreamp: 0, levelingPreventClipping: true })),
+    );
+  });
 });
 
 describe('menu and dialogs', () => {

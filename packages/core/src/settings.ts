@@ -5,6 +5,7 @@
 import { z } from 'zod';
 
 import { supportedLanguages } from './i18n';
+import { LevelingMode, PREAMP_MAX, PREAMP_MIN } from './loudness';
 import type { PlaybackSettings } from './playback-policy';
 import { defaultPlaybackSettings } from './playback-policy';
 
@@ -30,6 +31,12 @@ export const Settings = z.object({
   /** Override the detected network class; `auto` trusts the platform. */
   network: z.enum(['auto', 'wifi', 'cellular']).default('auto'),
   albumAwareShuffle: z.boolean().default(false),
+  /** Loudness leveling (F30): off, each song on its own, or albums as a whole when played in order. */
+  leveling: LevelingMode.default('off'),
+  /** Added to every leveling gain, in whole dB. */
+  levelingPreamp: z.number().int().min(PREAMP_MIN).max(PREAMP_MAX).default(0),
+  /** Keep a song's loudest sample under full scale when its tags give the peak. */
+  levelingPreventClipping: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof Settings>;
 
