@@ -102,8 +102,8 @@ than the whole dialog or list.
   whichever has room; when neither side has 10 rem (large text on a small phone) they cover the
   bars, painted over them. They take the screen's width on a phone, and the art goes under 20 rem.
 - Words break only at spaces: `overflow-wrap: break-word` breaks a word only when it alone is wider
-  than its box. Give a text column the room for its longest word (`flex-1`, hide a picture) rather
-  than letting a neighbour squeeze it.
+  than its box. A text column has the room for its longest word: it takes `flex-1`, and a picture
+  beside it goes before the words do.
 - A label that sits beside an icon in a row goes under the icon when the row is too narrow
   (`flex-wrap`), never cut.
 - On a touch screen every control is at least 44 × 44 px (`styles.css`, `pointer: coarse`); inline

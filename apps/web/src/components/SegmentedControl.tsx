@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 
 import { focusRing } from './focus';
@@ -45,12 +45,6 @@ export function SegmentedControl<T extends string>({
   onChange: (value: T) => void;
 }) {
   const group = useRef<HTMLDivElement>(null);
-  // The option last asked for: keys can come faster than the parent renders the new value (a URL
-  // update), and the next key must count from what was asked, not from what is still drawn.
-  const asked = useRef(value);
-  useLayoutEffect(() => {
-    asked.current = value;
-  });
   const chosen = options.findIndex((option) => option.value === value);
   // With nothing chosen, the first option is the group's Tab stop.
   const stop = chosen >= 0 ? chosen : 0;
@@ -65,8 +59,9 @@ export function SegmentedControl<T extends string>({
     if (next === null || !option) return;
     event.preventDefault();
     radios[next]?.focus();
-    if (option.value === asked.current) return;
-    asked.current = option.value;
+    // Focus is on the option last chosen, drawn or not yet (keys can come faster than a URL
+    // update renders the value): a key that moves it chooses the option it lands on.
+    if (next === from) return;
     onChange(option.value);
   };
 

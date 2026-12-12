@@ -25,6 +25,7 @@ export function ErrorLog() {
   const heading = useRef<HTMLHeadingElement>(null);
 
   async function load(): Promise<void> {
+    const from = document.activeElement;
     setBusy(true);
     try {
       if (!hub.client) throw new Error('no hub');
@@ -46,7 +47,13 @@ export function ErrorLog() {
       );
     } finally {
       setBusy(false);
-      requestAnimationFrame(() => heading.current?.focus());
+      // Only if focus is still on the button or fell to the page: never away from where the person
+      // went meanwhile.
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (now === from || !now || now === document.body || now.tagName === 'MAIN')
+          heading.current?.focus();
+      });
     }
   }
 

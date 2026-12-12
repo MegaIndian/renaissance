@@ -153,6 +153,17 @@ body {
 .dialog-x {
   padding-inline: 1rem;
 }
+/*
+ * The title keeps its longest word whole: it shares the row with the close button while that word
+ * fits beside it, and otherwise the button wraps onto a row of its own above the title.
+ */
+.dialog-head {
+  flex-wrap: wrap-reverse;
+  align-items: start;
+}
+.dialog-title {
+  flex-basis: min-content;
+}
 
 /*
  * Large text on a phone (F68): a screen under 22 em wide, so the browser's text at 125 % or more on
@@ -167,6 +178,8 @@ body {
     white-space: normal;
     text-overflow: clip;
     overflow-wrap: break-word;
+    /* A row item may still shrink below its longest word; that word alone then breaks. */
+    min-width: 0;
   }
   /*
    * A dialog takes the whole width, with narrower inner margins: its margins would leave a word

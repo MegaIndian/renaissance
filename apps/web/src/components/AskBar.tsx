@@ -40,37 +40,49 @@ import { focusRing, focusWithin } from './focus';
  */
 function useListPlace(
   anchor: RefObject<HTMLElement | null>,
+  list: RefObject<HTMLElement | null>,
   open: boolean,
   below: boolean,
 ): CSSProperties | undefined {
   const [place, setPlace] = useState<CSSProperties>();
   useLayoutEffect(() => {
     if (!open) return undefined;
-    const measure = (): void => {
+    let last = '';
+    const measure = (event?: Event): void => {
       const el = anchor.current;
-      if (!el) return;
+      // The list scrolling itself moves nothing.
+      if (!el || (event?.target instanceof Node && list.current?.contains(event.target))) return;
       const box = el.getBoundingClientRect();
-      const height = window.visualViewport?.height ?? window.innerHeight;
+      // Positions are in the layout viewport; the visible part (less an on-screen keyboard or a
+      // pinch zoom) is the visual viewport, offset within it.
+      const layout = window.innerHeight;
+      const visual = window.visualViewport;
+      const seenTop = visual?.offsetTop ?? 0;
+      const seenBottom = visual ? visual.offsetTop + visual.height : layout;
       const width = document.documentElement.clientWidth;
-      let floor = height;
+      let floor = seenBottom;
       for (const dock of document.querySelectorAll('[data-dock]')) {
         const r = dock.getBoundingClientRect();
         if (r.height > 0 && r.top >= box.bottom - 1) floor = Math.min(floor, r.top);
       }
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      const roomAbove = box.top - 8;
+      const roomAbove = box.top - seenTop - 8;
       let roomBelow = floor - box.bottom - 8;
-      if (Math.max(roomBelow, roomAbove) < 10 * rem) roomBelow = height - box.bottom - 8;
+      if (Math.max(roomBelow, roomAbove) < 10 * rem) roomBelow = seenBottom - box.bottom - 8;
       const down = below ? roomBelow >= Math.min(10 * rem, roomAbove) : roomBelow > roomAbove;
       const phone = width < 640;
-      setPlace({
+      const next: CSSProperties = {
         position: 'fixed',
         left: phone ? 8 : box.left,
         width: phone ? width - 16 : box.width,
         ...(down
           ? { top: box.bottom + 4, maxHeight: `min(24rem, ${Math.max(0, roomBelow)}px)` }
-          : { bottom: height - box.top + 4, maxHeight: `min(24rem, ${Math.max(0, roomAbove)}px)` }),
-      });
+          : { bottom: layout - box.top + 4, maxHeight: `min(24rem, ${Math.max(0, roomAbove)}px)` }),
+      };
+      const key = JSON.stringify(next);
+      if (key === last) return;
+      last = key;
+      setPlace(next);
     };
     measure();
     window.addEventListener('resize', measure);
@@ -81,7 +93,7 @@ function useListPlace(
       window.removeEventListener('scroll', measure, true);
       window.visualViewport?.removeEventListener('resize', measure);
     };
-  }, [anchor, open, below]);
+  }, [anchor, list, open, below]);
   return place;
 }
 
@@ -317,7 +329,8 @@ export function AskBar({
 
   const showList = open && hits.length > 0;
   const field = useRef<HTMLDivElement>(null);
-  const place = useListPlace(field, showList, listBelow);
+  const listBox = useRef<HTMLDivElement>(null);
+  const place = useListPlace(field, listBox, showList, listBelow);
 
   return (
     <form
@@ -406,6 +419,7 @@ export function AskBar({
       )}
       {showList ? (
         <div
+          ref={listBox}
           id={listId}
           role="listbox"
           aria-label={value.trim() ? t('ask.results') : t('ask.recent')}

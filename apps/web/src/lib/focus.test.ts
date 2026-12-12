@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { controlsIn, focusScreen, focusableIn, rovingTarget, trapTab } from './focus';
+import {
+  controlsIn,
+  focusScreen,
+  focusableIn,
+  rovingTarget,
+  setRovingStop,
+  trapTab,
+} from './focus';
 
 function mount(html: string): HTMLElement {
   const host = document.createElement('div');
@@ -137,5 +144,26 @@ describe('rovingTarget', () => {
     expect(rovingTarget('ArrowDown', 7, 10, 4)).toBeNull();
     expect(rovingTarget('ArrowUp', 5, 10, 4)).toBe(1);
     expect(rovingTarget('PageDown', 0, 100, 4, 2)).toBe(8);
+  });
+});
+
+describe('setRovingStop', () => {
+  it('takes a control out of the Tab order and gives back the tabindex it had of its own', () => {
+    const row = document.createElement('div');
+    row.innerHTML = '<button>Play</button><div role="button" tabindex="0">Heart</div>';
+    const [play, heart] = controlsIn(row) as [HTMLElement, HTMLElement];
+    setRovingStop(play, false);
+    setRovingStop(heart, false);
+    setRovingStop(heart, false);
+    expect(play.tabIndex).toBe(-1);
+    expect(heart.getAttribute('tabindex')).toBe('-1');
+    // Still the row's controls, so the arrows can land on them and they can come back.
+    expect(controlsIn(row)).toEqual([play, heart]);
+    expect(focusableIn(row)).toEqual([]);
+    setRovingStop(play, true);
+    setRovingStop(heart, true);
+    expect(play.hasAttribute('tabindex')).toBe(false);
+    expect(heart.getAttribute('tabindex')).toBe('0');
+    expect(focusableIn(row)).toEqual([play, heart]);
   });
 });

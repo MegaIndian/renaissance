@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { FocusEvent, KeyboardEvent } from 'react';
 
-import { controlsIn, rovingTarget } from '../lib/focus';
+import { controlsIn, rovingTarget, setRovingStop } from '../lib/focus';
 import { isTypingTarget } from '../lib/shortcuts';
 
 const ITEM = '[data-row-item]';
@@ -24,13 +24,19 @@ export function useRovingRows<E extends HTMLElement = HTMLDivElement>() {
     const all = rows();
     const stop = Math.min(active.current, all.length - 1);
     for (const [i, row] of all.entries()) {
-      for (const control of controlsIn(row)) {
-        if (i === stop) control.removeAttribute('tabindex');
-        else control.setAttribute('tabindex', '-1');
-      }
+      for (const control of controlsIn(row)) setRovingStop(control, i === stop);
     }
   };
   useLayoutEffect(applyStops);
+  // A row can render a new control by itself (an added song gains its Play button): it joins the
+  // rule too. Only children are watched, so the stops' own attribute changes do not call back.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const observer = new MutationObserver(() => applyStops());
+    observer.observe(el, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  });
 
   const onKeyDown = (event: KeyboardEvent<E>): void => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;

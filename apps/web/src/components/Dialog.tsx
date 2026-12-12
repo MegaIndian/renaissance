@@ -101,25 +101,23 @@ export function Dialog({
         tabIndex={-1}
         className="dialog-card flex min-h-0 w-full flex-col rounded-md border border-border bg-card shadow-low outline-none"
       >
-        {/* The close button floats: the title runs beside it, and a word too wide for the room
-            beside it starts below it, whole, rather than breaking. */}
-        <div className="dialog-x flow-root shrink-0 pt-4 pb-3">
+        {/* The title shares the row with the close button while its longest word fits beside
+            it; otherwise the button takes a row of its own above it (styles.css). */}
+        <div className="dialog-x dialog-head flex shrink-0 gap-2 pt-4 pb-3">
+          <h2 id={`${id}-title`} className="dialog-title min-w-0 flex-1 text-title font-semibold">
+            {title}
+          </h2>
           <button
             type="button"
             aria-label={t('actions.close')}
             onClick={() => close.current()}
-            className={`float-right ml-2 grid size-8 place-items-center rounded-pill text-muted-foreground hover:text-foreground ${focusRing}`}
+            className={`ml-auto grid size-8 shrink-0 place-items-center rounded-pill text-muted-foreground hover:text-foreground ${focusRing}`}
           >
             <Icon name="close" className="size-4" />
           </button>
-          <h2 id={`${id}-title`} className="text-title font-semibold [overflow-wrap:normal]">
-            {title}
-          </h2>
         </div>
         <div
           ref={body}
-          role="group"
-          aria-labelledby={`${id}-title`}
           className={`dialog-x flex min-h-0 flex-col gap-3 overflow-y-auto pb-4 outline-none ${focusRing}`}
         >
           {description ? (

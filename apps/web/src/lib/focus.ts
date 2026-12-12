@@ -12,6 +12,8 @@ const FOCUSABLE = [
   'summary',
   '[tabindex]:not([tabindex="-1"])',
   '[contenteditable="true"]',
+  // A control a list took out of the Tab order (setRovingStop) is still one of its row's controls.
+  '[data-roving-off]',
 ].join(', ');
 
 /**
@@ -22,6 +24,24 @@ export function controlsIn(root: ParentNode): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
     (el) => !el.closest('[hidden], [inert], [aria-hidden="true"]'),
   );
+}
+
+/**
+ * Put a list row's control in the Tab order (`stop`) or take it out, keeping a tabindex the control
+ * had of its own (a `div role="button" tabIndex={0}`) so it comes back as it was.
+ */
+export function setRovingStop(control: HTMLElement, stop: boolean): void {
+  const off = control.hasAttribute('data-roving-off');
+  if (stop) {
+    if (!off) return;
+    const own = control.getAttribute('data-roving-off');
+    if (own) control.setAttribute('tabindex', own);
+    else control.removeAttribute('tabindex');
+    control.removeAttribute('data-roving-off');
+    return;
+  }
+  if (!off) control.setAttribute('data-roving-off', control.getAttribute('tabindex') ?? '');
+  control.setAttribute('tabindex', '-1');
 }
 
 /** The controls Tab reaches inside `root`, in order. */

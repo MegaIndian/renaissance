@@ -2,7 +2,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
-import { controlsIn, rovingTarget } from '../lib/focus';
+import { controlsIn, rovingTarget, setRovingStop } from '../lib/focus';
 import { isTypingTarget } from '../lib/shortcuts';
 import { useScrollContainer } from './ScrollContainer';
 
@@ -99,10 +99,7 @@ export function VirtualList<T>({
     const stop = indices.includes(active.current) ? active.current : indices[0];
     for (const [i, cell] of cells.entries()) {
       const isStop = indices[i] === stop;
-      for (const control of controlsIn(cell)) {
-        if (isStop) control.removeAttribute('tabindex');
-        else control.setAttribute('tabindex', '-1');
-      }
+      for (const control of controlsIn(cell)) setRovingStop(control, isStop);
     }
   };
   useLayoutEffect(applyStops);
