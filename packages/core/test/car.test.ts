@@ -143,7 +143,7 @@ describe('rows', () => {
   it('marks the song playing now and keeps its place in the list', () => {
     const row = trackRow(track('t', { title: 'Song', artistName: 'Kevin' }), 4, label, 't');
     expect(row).toEqual({
-      id: 'track:4',
+      id: 'track:4:t',
       text: 'Song',
       detail: 'Kevin',
       symbol: 'music.note',
@@ -159,12 +159,22 @@ describe('parseCarRowId', () => {
     expect(parseCarRowId('shuffleAll')).toEqual({ kind: 'shuffleAll' });
     expect(parseCarRowId('album:abc:def')).toEqual({ kind: 'album', id: 'abc:def' });
     expect(parseCarRowId('mix:a1')).toEqual({ kind: 'mix', id: 'a1' });
-    expect(parseCarRowId('track:3')).toEqual({ kind: 'track', index: 3 });
+    expect(parseCarRowId('track:3:t:x')).toEqual({ kind: 'track', index: 3, id: 't:x' });
     expect(parseCarRowId('page:20')).toEqual({ kind: 'page', offset: 20 });
   });
 
   it('rejects ids no row makes', () => {
-    for (const id of ['', 'album:', 'track:x', 'track:-1', 'page:1.5', 'artists:1', 'song:1']) {
+    for (const id of [
+      '',
+      'album:',
+      'track:3',
+      'track:x:t',
+      'track:-1:t',
+      'track:1:',
+      'page:1.5',
+      'artists:1',
+      'song:1',
+    ]) {
       expect(parseCarRowId(id)).toBeNull();
     }
   });

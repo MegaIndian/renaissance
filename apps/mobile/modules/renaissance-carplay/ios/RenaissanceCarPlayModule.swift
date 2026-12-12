@@ -7,8 +7,8 @@ public class RenaissanceCarPlayModule: Module {
 
     Events("onConnect", "onDisconnect", "onSelect", "onPop", "onUpNext")
 
-    OnStartObserving {
-      DispatchQueue.main.async { [weak self] in
+    OnStartObserving { [weak self] in
+      DispatchQueue.main.async {
         RenaissanceCarPlayHub.shared.emit = { name, body in self?.sendEvent(name, body) }
       }
     }

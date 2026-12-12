@@ -168,10 +168,10 @@ describe('CarPlay', () => {
     await car.select('albums', 'album:al1');
     const album = car.latest('album:al1');
     expect(album?.title).toBe('Royalty Free');
-    expect(album?.rows[0]).toMatchObject({ id: 'track:0', text: 'Song 0', detail: 'Kevin' });
+    expect(album?.rows[0]).toMatchObject({ id: 'track:0:t0', text: 'Song 0', detail: 'Kevin' });
     expect(album?.rows[0]?.imageUrl).toContain('img0');
 
-    await car.select('album:al1', 'track:1');
+    await car.select('album:al1', 'track:1:t1');
     const snapshot = getPlayer().snapshot;
     expect(snapshot.queue.items.map((t) => t.id)).toEqual(['t0', 't1', 't2']);
     expect(snapshot.queue.index).toBe(1);
@@ -212,10 +212,10 @@ describe('CarPlay', () => {
       text: 'Previous',
       detail: '1 to 10 of 25',
     });
-    expect(second?.rows[1]?.id).toBe('track:10');
+    expect(second?.rows[1]?.id).toBe('track:10:t10');
 
     // A song on the second page plays the whole album from that song.
-    await car.select('album:al1', 'track:12');
+    await car.select('album:al1', 'track:12:t12');
     expect(getPlayer().snapshot.queue.items).toHaveLength(25);
     expect(getPlayer().snapshot.queue.index).toBe(12);
   });
@@ -258,8 +258,8 @@ describe('CarPlay', () => {
     expect(recentlyPlayed).toHaveBeenCalledTimes(2);
   });
 
-  it('Up next lists the queue from the song playing, and a tap jumps there', async () => {
-    const tracks = songs(3);
+  it('Up next lists the queue after the song playing, and a tap jumps there', async () => {
+    const tracks = songs(4);
     signIn({ library: () => ({ recentlyPlayed: () => Promise.resolve([]) }) } as never);
     setLibrary(tracks);
     const car = fakeCar();
@@ -267,9 +267,75 @@ describe('CarPlay', () => {
     car.connect();
     getPlayer().playTracks(tracks, 1);
     car.fire('onUpNext');
-    expect(car.latest('upNext')?.rows.map((r) => r.id)).toEqual(['track:0', 'track:1', 'track:2']);
-    await car.select('upNext', 'track:2');
-    expect(getPlayer().snapshot.queue.index).toBe(2);
+    expect(car.latest('upNext')?.rows.map((r) => r.id)).toEqual(['track:0:t2', 'track:1:t3']);
+    await car.select('upNext', 'track:1:t3');
+    expect(getPlayer().snapshot.queue.index).toBe(3);
+  });
+
+  it('Up next follows a queue edit on the phone, and a stale row still plays its own song', async () => {
+    const tracks = songs(4);
+    signIn({ library: () => ({ recentlyPlayed: () => Promise.resolve([]) }) } as never);
+    setLibrary(tracks);
+    const car = fakeCar();
+    startCarPlay(car.native);
+    car.connect();
+    getPlayer().playTracks(tracks, 0);
+    car.fire('onUpNext');
+    expect(car.latest('upNext')?.rows.map((r) => r.id)).toEqual([
+      'track:0:t1',
+      'track:1:t2',
+      'track:2:t3',
+    ]);
+    // On the phone, t3 moves up to play next; the car redraws without a song change.
+    getPlayer().move(3, 1);
+    expect(car.latest('upNext')?.rows.map((r) => r.id)).toEqual([
+      'track:0:t3',
+      'track:1:t1',
+      'track:2:t2',
+    ]);
+    // A tap on the row drawn before the edit plays t3, not whatever sits at its old place.
+    await car.select('upNext', 'track:2:t3');
+    expect(getPlayer().snapshot.queue.items[getPlayer().snapshot.queue.index]?.id).toBe('t3');
+  });
+
+  it('another account on the phone takes the car back to its tabs', async () => {
+    const tracks = songs(2);
+    signIn({
+      library: () => ({
+        recentlyPlayed: () => Promise.resolve([]),
+        albumTracks: () => Promise.resolve(tracks),
+      }),
+    } as never);
+    setLibrary(tracks);
+    const car = fakeCar();
+    const popToRoot = jest.spyOn(car.native, 'popToRoot');
+    startCarPlay(car.native);
+    car.connect();
+    await car.select('tab:library', 'albums');
+    await car.select('albums', 'album:al1');
+    signOutForTests();
+    expect(popToRoot).toHaveBeenCalledTimes(1);
+    expect(car.latest('tab:library')?.emptyTitle).toBe('Sign in on your phone');
+    await car.select('album:al1', 'track:0:t0');
+    expect(getPlayer().snapshot.queue.items).toHaveLength(0);
+  });
+
+  it('drops a recently played answer that comes back after a newer request', async () => {
+    const tracks = songs(3);
+    const answers: ((value: Track[]) => void)[] = [];
+    const recentlyPlayed = jest.fn(() => new Promise<Track[]>((resolve) => answers.push(resolve)));
+    signIn({ library: () => ({ recentlyPlayed }) } as never);
+    setLibrary(tracks);
+    const car = fakeCar();
+    startCarPlay(car.native);
+    car.connect();
+    getPlayer().playTracks(tracks, 0);
+    expect(answers).toHaveLength(2);
+    answers[1]?.([tracks[2] as Track]);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    answers[0]?.([tracks[0] as Track, tracks[1] as Track]);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(car.latest('tab:recent')?.rows.map((r) => r.text)).toEqual(['Song 2']);
   });
 
   it('a list the driver backed out of no longer answers taps', async () => {

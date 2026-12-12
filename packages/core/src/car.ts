@@ -1,7 +1,7 @@
 /**
  * What a car screen lists (F52): the library as rows for CarPlay's list templates, in pages that fit
  * the car's item limit. Framework-free, so Android Auto can take the same rows later. A row's id says
- * what a tap does (`album:<id>`, `track:<index>`, `page:<offset>`), and `parseCarRowId` reads it back.
+ * what a tap does (`album:<id>`, `track:<index>:<id>`, `page:<offset>`), and `parseCarRowId` reads it back.
  */
 import { creditsArtist, findArtist } from './artists';
 import type { Album, Artist, Playlist, Track } from './models';
@@ -26,7 +26,7 @@ export type CarLabel = (key: string, options?: Record<string, unknown>) => strin
 export type CarRowAction =
   | { kind: 'artists' | 'albums' | 'playlists' | 'shuffleAll' }
   | { kind: 'artist' | 'album' | 'playlist' | 'mix'; id: string }
-  | { kind: 'track'; index: number }
+  | { kind: 'track'; index: number; id: string }
   | { kind: 'page'; offset: number };
 
 export function parseCarRowId(id: string): CarRowAction | null {
@@ -44,11 +44,17 @@ export function parseCarRowId(id: string): CarRowAction | null {
     case 'playlist':
     case 'mix':
       return rest ? { kind, id: rest } : null;
-    case 'track':
+    case 'track': {
+      const sep = rest.indexOf(':');
+      const index = sep < 0 ? NaN : Number(rest.slice(0, sep));
+      const trackId = sep < 0 ? '' : rest.slice(sep + 1);
+      if (!Number.isInteger(index) || index < 0 || !trackId) return null;
+      return { kind, index, id: trackId };
+    }
     case 'page': {
       const n = Number(rest);
       if (!rest || !Number.isInteger(n) || n < 0) return null;
-      return kind === 'track' ? { kind, index: n } : { kind, offset: n };
+      return { kind, offset: n };
     }
     default:
       return null;
@@ -204,7 +210,10 @@ export function playlistRow(playlist: Playlist, label: CarLabel): CarRow {
   };
 }
 
-/** A song row; `index` is its place in the list it plays from, so a tap plays that list from it. */
+/**
+ * A song row. The id carries the song's place in the list it plays from and its id, so a tap on a
+ * list that changed since it was drawn still plays the song the driver saw.
+ */
 export function trackRow(
   track: Track,
   index: number,
@@ -212,7 +221,7 @@ export function trackRow(
   playingId?: string | null,
 ): CarRow {
   return {
-    id: `track:${index}`,
+    id: `track:${index}:${track.id}`,
     text: track.title || label('library.untitled'),
     detail: track.artistName || label('library.unknownArtist'),
     ...(track.imageId ? { imageId: track.imageId } : { symbol: 'music.note' }),

@@ -6,7 +6,7 @@
  * it does nothing.
  */
 import { current, findArtist, sortItems } from '@renaissance/core';
-import type { Track } from '@renaissance/core';
+import type { Artist, Track } from '@renaissance/core';
 import {
   albumRow,
   albumTracks,
@@ -97,6 +97,10 @@ export class CarPlayController {
   private lastPlaying: string | null = null;
   /** Server and user the lists were built for; another sign-in rebuilds them. */
   private user: string | null = null;
+  /** Counts recently played requests, so an answer for an earlier user or song is dropped. */
+  private recentRequest = 0;
+  /** Mix seeds for the snapshot they were worked out from (they sort every song). */
+  private mixCache: { snapshot: unknown; artists: Artist[] } | null = null;
   private subscriptions: (() => void)[] = [];
   /** What follows the stores while a car is connected. */
   private connectionSubscriptions: (() => void)[] = [];
@@ -142,22 +146,39 @@ export class CarPlayController {
     void this.native.configureNowPlaying(label('carplay.upNext'));
     void this.native.setTabs(this.tabs.map((list) => this.render(list)));
     const refresh = () => this.refresh();
+    let lastSnapshot = libraryStore.get().snapshot;
+    let lastQueue = getPlayer().snapshot.queue;
     const unsubscribe = [
-      libraryStore.subscribe(refresh),
+      // Sync progress emits too; the lists only change with the snapshot.
+      libraryStore.subscribe((state) => {
+        if (state.snapshot === lastSnapshot) return;
+        lastSnapshot = state.snapshot;
+        refresh();
+      }),
       sessionStore.subscribe((state) => {
         const user = state.session ? `${state.session.server.id}:${state.session.userId}` : null;
         if (user === this.user) return;
         this.user = user;
         this.recent = [];
+        // Lists opened for the last account must not play under this one.
+        this.pushed.clear();
+        void this.native.popToRoot();
         void this.loadRecent();
         refresh();
       }),
-      getPlayer().subscribe(() => {
+      getPlayer().subscribe((snapshot) => {
         const now = playingId();
-        if (now === this.lastPlaying) return;
-        this.lastPlaying = now;
-        void this.loadRecent();
-        refresh();
+        if (now !== this.lastPlaying) {
+          this.lastPlaying = now;
+          lastQueue = snapshot.queue;
+          void this.loadRecent();
+          refresh();
+          return;
+        }
+        if (snapshot.queue === lastQueue) return;
+        lastQueue = snapshot.queue;
+        const upNext = this.pushed.get('upNext');
+        if (upNext) void this.native.updateList(this.render(upNext));
       }),
     ];
     const onLanguage = () => {
@@ -186,9 +207,10 @@ export class CarPlayController {
   }
 
   private render<T>(list: CarList<T>): NativeCarList {
-    const page = carPage(list.items(), list.offset, this.maxRows);
+    const items = list.items();
+    const page = carPage(items, list.offset, this.maxRows);
     list.offset = page.offset;
-    const empty = list.items().length === 0 ? list.empty?.() : undefined;
+    const empty = items.length === 0 ? list.empty?.() : undefined;
     return {
       id: list.id,
       title: list.title(),
@@ -238,7 +260,10 @@ export class CarPlayController {
       items: () => {
         if (!this.signedIn()) return [];
         const snap = snapshot();
-        return mixRows(mixArtists(snap, MIX_LIMIT), label, snap.tracks.length > 0);
+        if (this.mixCache?.snapshot !== snap) {
+          this.mixCache = { snapshot: snap, artists: mixArtists(snap, MIX_LIMIT) };
+        }
+        return mixRows(this.mixCache.artists, label, snap.tracks.length > 0);
       },
       row: (row) => row,
       empty: this.emptyOr(label('carplay.empty')),
@@ -255,8 +280,11 @@ export class CarPlayController {
 
   private async loadRecent(): Promise<void> {
     if (!this.signedIn()) return;
+    const request = ++this.recentRequest;
     try {
-      this.recent = await library().recentlyPlayed(RECENT_LIMIT);
+      const recent = await library().recentlyPlayed(RECENT_LIMIT);
+      if (request !== this.recentRequest) return;
+      this.recent = recent;
       this.refresh();
     } catch (error) {
       debug('carplay recently played failed', error);
@@ -282,9 +310,16 @@ export class CarPlayController {
         list.offset = action.offset;
         return this.native.updateList(this.render(list));
       case 'track': {
-        const items = list.items();
-        if (!list.play || action.index >= items.length) return;
-        list.play(items, action.index);
+        if (!list.play) return;
+        // Song lists hold tracks. The list may have changed since it was drawn: play the song the
+        // row showed, found by id when it moved.
+        const items = list.items() as readonly Track[];
+        const index =
+          items[action.index]?.id === action.id
+            ? action.index
+            : items.findIndex((t) => t.id === action.id);
+        if (index < 0) return;
+        list.play(items, index);
         return this.native.showNowPlaying();
       }
       case 'artists':
@@ -394,17 +429,18 @@ export class CarPlayController {
     };
   }
 
-  /** CarPlay's Up next button: the queue from the song after this one; a tap jumps there. */
+  /** CarPlay's Up next button: the queue after the song playing now; a tap jumps there. */
   private showUpNext(): void {
     const player = getPlayer();
+    const after = () => player.snapshot.queue.index + 1;
     const list: CarList<Track> = {
       id: 'upNext',
       title: () => label('carplay.upNext'),
-      items: () => player.snapshot.queue.items,
+      items: () => player.snapshot.queue.items.slice(after()),
       row: (track, i) => trackRow(track, i, label, playingId()),
-      play: (_items, index) => player.jumpTo(index),
+      play: (_items, index) => player.jumpTo(after() + index),
       empty: () => ({ title: label('carplay.empty') }),
-      offset: Math.max(0, player.snapshot.queue.index),
+      offset: 0,
     };
     void this.push(list);
   }

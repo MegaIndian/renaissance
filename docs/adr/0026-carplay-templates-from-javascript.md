@@ -34,7 +34,7 @@ whose `ExpoAppSceneDelegate` already puts the phone on the scene life cycle.
   that window instead of starting a second React tree.
 - Tabs: Library (Artists, Albums, Playlists), Recently played (the server's list, or the cache's when
   that is longer, as on Home) and Mixes (Shuffle all, then a server instant mix per artist heard
-  lately, played most, or marked favourite). Now Playing's Up next button lists the queue.
+  lately, played most, or marked favourite). Now Playing's Up next button lists the queue after the song playing. A song row's id carries the song's id, so a tap on a list that changed since it was drawn plays the song the driver saw.
 
 ## Consequences
 

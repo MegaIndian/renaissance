@@ -60,7 +60,8 @@ public final class RenaissanceCarPlayHub: NSObject, CPInterfaceControllerDelegat
   private var tabBar: CPTabBarTemplate?
   private var lists: [String: CPListTemplate] = [:]
   /// Tap completions held until JavaScript has acted, so CarPlay shows a spinner meanwhile.
-  private var pending: [String: () -> Void] = [:]
+  private var pending: [String: (token: Int, done: () -> Void)] = [:]
+  private var nextToken = 0
   private let images = NSCache<NSURL, UIImage>()
   private var nowPlayingObserved = false
 
@@ -102,7 +103,10 @@ public final class RenaissanceCarPlayHub: NSObject, CPInterfaceControllerDelegat
   /// The root tab bar. The same tab ids again update the tabs in place, keeping the tab shown.
   func setTabs(_ specs: [CarListSpec]) {
     guard let controller else { return }
-    if let tabBar, tabBar.templates.compactMap(listId) == specs.map(\.id) {
+    // The same tabs with the same titles update in place; a new title (another language) rebuilds.
+    if let tabBar, tabBar.templates.compactMap(listId) == specs.map(\.id),
+      tabBar.templates.map(\.tabTitle) == specs.map({ Optional($0.title) })
+    {
       for spec in specs { update(spec) }
       return
     }
@@ -122,7 +126,7 @@ public final class RenaissanceCarPlayHub: NSObject, CPInterfaceControllerDelegat
 
   func push(_ spec: CarListSpec) {
     guard let controller else { return }
-    if lists[spec.id] != nil {
+    if let shown = lists[spec.id], controller.templates.contains(where: { $0 === shown }) {
       update(spec)
       return
     }
@@ -133,7 +137,7 @@ public final class RenaissanceCarPlayHub: NSObject, CPInterfaceControllerDelegat
   /// CarPlay allows an audio app five templates deep; a push past that goes from the root instead.
   private func makeRoom(in controller: CPInterfaceController) {
     if controller.templates.count >= Self.maxDepth {
-      controller.popToRootTemplate(animated: false, completion: nil)
+      controller.popToRootTemplate(animated: false) { [weak self] _, _ in self?.prune() }
     }
   }
 
@@ -147,7 +151,7 @@ public final class RenaissanceCarPlayHub: NSObject, CPInterfaceControllerDelegat
   }
 
   func popToRoot() {
-    controller?.popToRootTemplate(animated: true, completion: nil)
+    controller?.popToRootTemplate(animated: false) { [weak self] _, _ in self?.prune() }
   }
 
   func showNowPlaying() {
@@ -155,7 +159,7 @@ public final class RenaissanceCarPlayHub: NSObject, CPInterfaceControllerDelegat
     let nowPlaying = CPNowPlayingTemplate.shared
     if controller.topTemplate === nowPlaying { return }
     if controller.templates.contains(where: { $0 === nowPlaying }) {
-      controller.pop(to: nowPlaying, animated: true, completion: nil)
+      controller.pop(to: nowPlaying, animated: true) { [weak self] _, _ in self?.prune() }
     } else {
       makeRoom(in: controller)
       controller.pushTemplate(nowPlaying, animated: true, completion: nil)
@@ -170,7 +174,17 @@ public final class RenaissanceCarPlayHub: NSObject, CPInterfaceControllerDelegat
 
   /// JavaScript has acted on a tap: CarPlay stops the row's spinner.
   func finish(_ key: String) {
-    pending.removeValue(forKey: key)?()
+    pending.removeValue(forKey: key)?.done()
+  }
+
+  /// Forgets every pushed list no longer in the stack: a pop of several levels only reports the top one.
+  private func prune() {
+    guard let controller else { return }
+    for (id, template) in lists
+    where template.tabTitle == nil && !controller.templates.contains(where: { $0 === template }) {
+      lists.removeValue(forKey: id)
+      emit?("onPop", ["listId": id])
+    }
   }
 
   // MARK: Building
@@ -208,10 +222,15 @@ public final class RenaissanceCarPlayHub: NSObject, CPInterfaceControllerDelegat
     item.handler = { [weak self] _, completion in
       guard let self else { return completion() }
       let key = "\(listId)\n\(row.id)"
-      self.pending.removeValue(forKey: key)?()
-      self.pending[key] = completion
-      // A tap JavaScript never answers still stops spinning.
-      DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.finish(key) }
+      self.pending.removeValue(forKey: key)?.done()
+      self.nextToken += 1
+      let token = self.nextToken
+      self.pending[key] = (token, completion)
+      // A tap JavaScript never answers still stops spinning; a later tap on the row keeps its own.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+        guard let self, self.pending[key]?.token == token else { return }
+        self.finish(key)
+      }
       self.emit?("onSelect", ["listId": listId, "rowId": row.id])
     }
     if cached == nil, let url = row.imageUrl { load(url, into: item) }
@@ -235,18 +254,15 @@ public final class RenaissanceCarPlayHub: NSObject, CPInterfaceControllerDelegat
   private func finishAll() {
     let all = pending.values
     pending.removeAll()
-    all.forEach { $0() }
+    all.forEach { $0.done() }
   }
 
   // MARK: CPInterfaceControllerDelegate
 
   public func templateDidDisappear(_ aTemplate: CPTemplate, animated: Bool) {
-    guard let id = listId(aTemplate), let controller else { return }
     // A pushed list that left the stack (Back) is gone; a tab switching away is not.
-    if aTemplate.tabTitle == nil, !controller.templates.contains(where: { $0 === aTemplate }) {
-      lists.removeValue(forKey: id)
-      emit?("onPop", ["listId": id])
-    }
+    guard listId(aTemplate) != nil else { return }
+    prune()
   }
 
   // MARK: CPNowPlayingTemplateObserver

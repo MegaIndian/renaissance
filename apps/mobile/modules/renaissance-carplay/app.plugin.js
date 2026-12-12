@@ -33,6 +33,11 @@ const OVERRIDE = `  ${MARK}: a cold start from the car already started React Nat
   ) {
     if let windowScene = scene as? UIWindowScene, let held = CarPlayReactWindow.adopt(in: windowScene) {
       window = held
+      // What super would hand on: the link or activity that brought the phone's scene up.
+      if !connectionOptions.urlContexts.isEmpty {
+        self.scene(scene, openURLContexts: connectionOptions.urlContexts)
+      }
+      connectionOptions.userActivities.forEach { self.scene(scene, continue: $0) }
       return
     }
     super.scene(scene, willConnectTo: session, options: connectionOptions)
