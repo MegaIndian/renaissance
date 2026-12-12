@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Major Version</key><integer>1</integer>
+	<key>Minor Version</key><integer>1</integer>
+	<key>Application Version</key><string>1.5.0.1</string>
+	<key>Music Folder</key><string>file:///Users/fixture/Music/Media/</string>
+	<key>Tracks</key>
+	<dict>
+		<key>1001</key>
+		<dict>
+			<key>Track ID</key><integer>1001</integer>
+			<key>Name</key><string>Sneaky Snitch</string>
+			<key>Artist</key><string>Kevin MacLeod</string>
+			<key>Album</key><string>Royalty Free</string>
+			<key>Kind</key><string>AAC audio file</string>
+			<key>Total Time</key><integer>137103</integer>
+		</dict>
+		<key>1002</key>
+		<dict>
+			<key>Track ID</key><integer>1002</integer>
+			<key>Name</key><string>Fluffing a Duck</string>
+			<key>Artist</key><string>Kevin MacLeod</string>
+			<key>Album</key><string>Royalty Free</string>
+			<key>Kind</key><string>AAC audio file</string>
+			<key>Total Time</key><integer>67400</integer>
+		</dict>
+		<key>1003</key>
+		<dict>
+			<key>Track ID</key><integer>1003</integer>
+			<key>Name</key><string>Carefree</string>
+			<key>Artist</key><string>Kevin MacLeod</string>
+			<key>Album</key><string>Royalty Free</string>
+			<key>Kind</key><string>AAC audio file</string>
+			<key>Total Time</key><integer>205200</integer>
+		</dict>
+		<key>1004</key>
+		<dict>
+			<key>Track ID</key><integer>1004</integer>
+			<key>Name</key><string>Rhythm &amp; Rain</string>
+			<key>Artist</key><string>The Imaginary Band</string>
+			<key>Album</key><string>Night Market</string>
+			<key>Kind</key><string>AAC audio file</string>
+			<key>Total Time</key><integer>222000</integer>
+		</dict>
+	</dict>
+	<key>Playlists</key>
+	<array>
+		<dict>
+			<key>Name</key><string>Road Trip</string>
+			<key>Playlist Items</key>
+			<array>
+				<dict><key>Track ID</key><integer>1002</integer></dict>
+				<dict><key>Track ID</key><integer>1004</integer></dict>
+				<dict><key>Track ID</key><integer>1003</integer></dict>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

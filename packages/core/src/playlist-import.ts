@@ -88,9 +88,10 @@ export const MATCH_RULES = {
 
 /**
  * RFC 4180 CSV: quoted fields, `""` for a quote inside one, commas and line breaks inside quotes,
- * CRLF, LF or CR line ends, a byte-order mark. Blank lines are dropped.
+ * CRLF, LF or CR line ends, a byte-order mark. Blank lines are dropped. `delimiter` reads a tab- or
+ * semicolon-separated file the same way.
  */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, delimiter = ','): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -117,7 +118,7 @@ export function parseCsv(text: string): string[][] {
     } else if (c === '"' && atStart) {
       quoted = true;
       atStart = false;
-    } else if (c === ',') {
+    } else if (c === delimiter) {
       row.push(field);
       field = '';
       atStart = true;
