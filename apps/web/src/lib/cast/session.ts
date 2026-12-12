@@ -52,6 +52,12 @@ const ADOPT_MS = 10_000;
 
 /** Resolves a rejoin that is waiting for the TV's session. */
 let joined: (() => void) | null = null;
+/**
+ * Who asked for a session: a press of the button (`press`, the song here goes to the TV) or a
+ * reload (`rejoin`, the TV's song comes here). A session the SDK joins by itself when neither is
+ * waiting (a late auto-join) is left alone.
+ */
+let asking: 'press' | 'rejoin' | null = null;
 
 /** Title, artist, album and the artwork for the TV's screen. */
 function describe(h: CastHost, track: Track) {
@@ -113,11 +119,11 @@ function follow(h: CastHost, control: CastControl): void {
   const tryNow = (): void => {
     if (done || active?.control !== control) return;
     const now = control.current?.();
-    if (!now) return;
+    // Between songs, or a song this queue does not hold: the TV's next report may be one it does.
+    if (!now || !h.player.adopt(now)) return;
     done = true;
     stop();
     clearTimeout(timer);
-    h.player.adopt(now);
   };
   const stop = control.on(tryNow);
   const timer = setTimeout(() => {
@@ -153,9 +159,10 @@ function setUp(sdk: CastSdk): CastContextLike {
   ctx.addEventListener(CastContextEventType.SESSION_STATE_CHANGED, ({ sessionState }) => {
     if (!host) return;
     if (sessionState === SessionState.SESSION_STARTED) {
-      connect(host, sdk, ctx);
+      if (asking) connect(host, sdk, ctx, asking === 'rejoin');
     } else if (sessionState === SessionState.SESSION_RESUMED) {
-      connect(host, sdk, ctx, true);
+      if (asking === 'press') connect(host, sdk, ctx);
+      else if (asking === 'rejoin' && !playingHere(host)) connect(host, sdk, ctx, true);
     } else if (sessionState === SessionState.SESSION_ENDED && active) {
       handBack(host, false);
       host.toast(host.t('cast.ended'));
@@ -163,6 +170,12 @@ function setUp(sdk: CastSdk): CastContextLike {
   });
   context = ctx;
   return ctx;
+}
+
+/** A song playing on this device's own output: a reload's rejoin must not take it away. */
+function playingHere(h: CastHost): boolean {
+  const { status } = h.player.snapshot;
+  return h.player.onDevice && (status === 'playing' || status === 'loading');
 }
 
 /** Load the SDK if needed, open the device picker, and cast to the TV chosen. */
@@ -175,11 +188,15 @@ export async function startCasting(h: CastHost): Promise<void> {
     return;
   }
   host = h;
+  asking = 'press';
+  joined?.();
   h.state.set({ status: 'connecting', device: null });
   try {
     const sdk = await loadCastSdk();
     const ctx = setUp(sdk);
-    await ctx.requestSession();
+    // This site's session already on a TV (another tab): the SDK joins it, and the song here goes.
+    if (!active && ctx.getCurrentSession()) connect(h, sdk, ctx);
+    if (!active) await ctx.requestSession();
     // The session event normally connects first; an SDK that resolves before it still casts.
     if (!active && ctx.getCurrentSession()) connect(h, sdk, ctx);
   } catch (error) {
@@ -189,6 +206,7 @@ export async function startCasting(h: CastHost): Promise<void> {
       h.toast(h.t('cast.failed'), { tone: 'danger' });
     }
   } finally {
+    if (asking === 'press') asking = null;
     if (!active) h.state.set(OFF);
   }
 }
@@ -199,14 +217,18 @@ export async function startCasting(h: CastHost): Promise<void> {
  * session within a few seconds (the TV was turned off) and casting is forgotten.
  */
 export async function rejoinCasting(h: CastHost): Promise<void> {
-  if (h.state.get().status !== 'off') return;
+  if (h.state.get().status !== 'off' || asking) return;
   host = h;
-  h.state.set({ status: 'connecting', device: null });
+  asking = 'rejoin';
+  // The button stays free meanwhile: a press picks a TV instead, and this rejoin stops waiting.
   try {
     const sdk = await loadCastSdk();
+    if (asking !== 'rejoin') return;
+    // A song started here meanwhile wins: casting is forgotten.
+    if (playingHere(h)) return;
     const ctx = setUp(sdk);
     if (!active && ctx.getCurrentSession()) connect(h, sdk, ctx, true);
-    if (!active) {
+    if (!active && asking === 'rejoin') {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, REJOIN_MS);
         joined = () => {
@@ -219,10 +241,23 @@ export async function rejoinCasting(h: CastHost): Promise<void> {
     h.debug('cast rejoin failed', error);
   } finally {
     joined = null;
-    if (!active) {
-      h.remember(false);
-      h.state.set(OFF);
+    if (asking === 'rejoin') {
+      asking = null;
+      if (!active) h.remember(false);
     }
+  }
+}
+
+/** Signed out: the TV stops, nothing comes back here, and the next load does not rejoin. */
+export function endCasting(): void {
+  const h = host;
+  if (!h) return;
+  handBack(h, false);
+  h.remember(false);
+  try {
+    context?.endCurrentSession(true);
+  } catch (error) {
+    h.debug('cast end failed', error);
   }
 }
 
@@ -247,4 +282,5 @@ export function resetCastForTests(): void {
   active = null;
   context = null;
   joined = null;
+  asking = null;
 }

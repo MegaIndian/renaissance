@@ -48,15 +48,37 @@ let rejoinTried = false;
 /**
  * A page reloaded while it was casting rejoins the TV once its queue is back (`ready`), instead of
  * showing the TV as a choice while it plays on: the cast code loads and follows what the TV plays.
+ * A song already playing here by then (nothing was restored, a song was tapped) wins: casting is
+ * forgotten. Signing out (here or in another tab) ends casting, so the next user never drives the
+ * TV the last one left playing.
  */
 export function useCastRejoin(ready: boolean): void {
   useEffect(() => {
     if (!ready || rejoinTried || !castSupported() || !castWasOn()) return;
     rejoinTried = true;
+    const { status } = getPlayer().snapshot;
+    if (status === 'playing' || status === 'loading') {
+      rememberCasting(false);
+      return;
+    }
     void withStrings(() => import('../lib/cast/session'), ['cast'])()
       .then((m) => m.rejoinCasting(host()))
       .catch((error: unknown) => reportError('cast', 'the cast code would not load', {}, error));
   }, [ready]);
+  useEffect(
+    () =>
+      sessionStore.subscribe(({ status }) => {
+        if (status !== 'signedOut') return;
+        rememberCasting(false);
+        if (castStore.get().status === 'off') return;
+        void import('../lib/cast/session')
+          .then((m) => m.endCasting())
+          .catch((error: unknown) =>
+            reportError('cast', 'the cast code would not load', {}, error),
+          );
+      }),
+    [],
+  );
 }
 
 /** For tests. */

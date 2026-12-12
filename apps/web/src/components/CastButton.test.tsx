@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { castStore } from '../lib/cast/state';
 import { catalogSource, i18n } from '../lib/i18n';
 import { getPlayer } from '../lib/player';
+import { sessionStore } from '../lib/session';
 import { renderWithI18n } from '../test/render';
 import { CastButton, resetCastRejoinForTests, useCastRejoin } from './CastButton';
 
@@ -12,6 +13,7 @@ const session = vi.hoisted(() => ({
   startCasting: vi.fn(),
   stopCasting: vi.fn(),
   rejoinCasting: vi.fn(),
+  endCasting: vi.fn(),
 }));
 vi.mock('../lib/cast/session', () => session);
 
@@ -115,5 +117,20 @@ describe('CastButton', () => {
     renderHook(() => useCastRejoin(true));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(session.rejoinCasting).not.toHaveBeenCalled();
+  });
+
+  it('signing out forgets casting, and ends it when a TV plays', async () => {
+    renderHook(() => useCastRejoin(false));
+    const before = sessionStore.get();
+    try {
+      act(() => sessionStore.set({ ...before, status: 'signedOut' }));
+      expect(support.remembered).toEqual([false]);
+      expect(session.endCasting).not.toHaveBeenCalled();
+      castStore.set({ status: 'on', device: 'Den' });
+      act(() => sessionStore.set({ ...before, status: 'signedOut' }));
+      await vi.waitFor(() => expect(session.endCasting).toHaveBeenCalledOnce());
+    } finally {
+      sessionStore.set(before);
+    }
   });
 });

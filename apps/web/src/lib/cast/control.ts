@@ -41,8 +41,11 @@ export function isLoopback(url: string): boolean {
       host === 'localhost' ||
       host.endsWith('.localhost') ||
       host === '::1' ||
+      host === '::' ||
       host === '0.0.0.0' ||
-      /^127\./.test(host)
+      /^127\./.test(host) ||
+      // IPv4-mapped loopback, as the URL parser writes it: ::ffff:127.0.0.1 is ::ffff:7f00:1.
+      /^::ffff:(7f[0-9a-f]{2}:|127\.)/.test(host)
     );
   } catch {
     return false;
@@ -57,7 +60,9 @@ function reachable(url: string): string {
   } catch {
     throw new Error('cast-unreachable');
   }
-  if (isLoopback(parsed.href)) throw new Error('cast-unreachable');
+  if (!/^https?:$/.test(parsed.protocol) || isLoopback(parsed.href)) {
+    throw new Error('cast-unreachable');
+  }
   return parsed.toString();
 }
 
@@ -73,10 +78,14 @@ export interface CastControl extends RemoteControl {
   dispose(): void;
 }
 
+/** How long a volume this app sent may still come back from the receiver as an echo. */
+const ECHO_MS = 2_000;
+
 export function createCastControl(
   sdk: CastSdk,
   context: CastContextLike,
   base: string = typeof location === 'undefined' ? 'http://localhost/' : location.href,
+  now: () => number = Date.now,
 ): CastControl {
   const remote: RemotePlayerLike = new sdk.framework.RemotePlayer();
   const controller: RemotePlayerControllerLike = new sdk.framework.RemotePlayerController(remote);
@@ -89,18 +98,22 @@ export function createCastControl(
    */
   let media: { idleReason?: string | null } | null = null;
   /**
-   * The volume this app last sent, and whether it is being sent now: the receiver reports it back
-   * (sometimes before `setVolumeLevel` returns), and that echo is not a change from the TV.
+   * The volumes this app sent in the last moments, and whether one is being sent now: the receiver
+   * reports each back (sometimes before `setVolumeLevel` returns, sometimes after newer ones were
+   * sent during a slider drag), and those echoes are not changes from the TV.
    */
-  let sentVolume: number | null = null;
+  let sentVolumes: { level: number; at: number }[] = [];
   let sendingVolume = false;
+  const isEcho = (level: number): boolean => {
+    const recent = now() - ECHO_MS;
+    sentVolumes = sentVolumes.filter((sent) => sent.at >= recent);
+    return sentVolumes.some((sent) => Math.abs(sent.level - level) < 0.005);
+  };
 
   const onChange = (event: { field: string; value: unknown }): void => {
     media = context.getCurrentSession()?.getMediaSession() ?? media;
     if (event.field === 'volumeLevel' && typeof event.value === 'number') {
-      if (sendingVolume) return;
-      if (sentVolume !== null && Math.abs(event.value - sentVolume) < 0.005) return;
-      sentVolume = null;
+      if (sendingVolume || isEcho(event.value)) return;
       for (const listener of volumeListeners) listener(event.value);
       return;
     }
@@ -158,7 +171,7 @@ export function createCastControl(
     },
     setVolume(volume: number) {
       if (sendingVolume) return;
-      sentVolume = volume;
+      sentVolumes.push({ level: volume, at: now() });
       remote.volumeLevel = volume;
       sendingVolume = true;
       try {

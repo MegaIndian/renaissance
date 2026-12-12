@@ -31,7 +31,10 @@ that and leave two queues to reconcile when casting stops.
    (`.../cast/sdk/libs/sender/1.0/cast_framework.js`) and Chrome's versioned sender under
    `.../eureka/clank/`. Nothing else on gstatic, no `unsafe-*`, no frames: the sender adds none.
    Connections are already `connect-src *`. `e2e/cast.spec.ts` loads the built page with stand-in
-   scripts and checks the page's own policy lets those three load and blocks the rest.
+   scripts and checks the page's own policy lets those three load and blocks the rest. The `clank`
+   entry stays a folder: the sender picks the file by Chrome's version. The paths hold only after
+   no redirect: CSP stops checking paths once a request has been redirected to another origin, so
+   the server must not redirect script requests from its own origin elsewhere (it does not).
 6. The stream URL handed to the TV is the Jellyfin server's own address, never a helper next to the
    page (the picture-free `/flac` proxy sits behind the player's VPN name, which a TV cannot
    resolve), and an address the TV would read as itself (`localhost`, `127.x`, `::1`) is refused
@@ -41,20 +44,23 @@ that and leave two queues to reconcile when casting stops.
 7. The TV is the truth about what plays. Each song is sent with its id; a page reloaded while
    casting loads the SDK, which rejoins this site's session by itself (origin-scoped auto-join), and
    the queue moves to the TV's song at the TV's position and play state (`Player.adopt`), without
-   sending it again or counting a play. Nothing plays on the device meanwhile. No session within ten
-   seconds (the TV was turned off) and casting is forgotten.
+   sending it again or counting a play. Nothing plays on the device meanwhile, and the cast button
+   stays free (a press picks a TV instead). A song already playing here wins, a session the SDK
+   joins after the rejoin gave up (ten seconds; the TV was turned off) is left alone, and casting is
+   then forgotten. Signing out, here or in another tab, ends the cast session and the rejoin.
 
 ## Consequences
 
 - The receiver holds the token for as long as the URL is in use, as Jellyfin's own cast support
-  does. Signing out revokes it on the server, which stops the TV too.
+  does. Signing out ends the cast session and revokes the token on the server; a stream the TV
+  already has open may still play to its end.
 - The token is readable by more than the TV: the media's address is part of the receiver's media
-  status, so any sender that joins the same Cast session (another phone or laptop on the home
-  network with the same receiver app, the Default Media Receiver) can read it, and with it act as
-  this user on Jellyfin until the token is revoked. Jellyfin (10.x and 12) has no short-lived or
+  status, which any device on the home network can read (a sender joining the same Cast session,
+  or anything speaking the Cast protocol to the TV on port 8009), and with it act as this user on
+  Jellyfin until the token is revoked. Jellyfin (10.x and 12) has no short-lived or
   stream-scoped tokens: an access token is per device and lasts until revoked, and API keys are
   server-wide. What reduces it: the token is the device's own (revoking that device in Jellyfin's
-  dashboard, or signing out, ends it and stops the TV), casting is only offered on a secure page, and
+  dashboard, or signing out, ends it), casting is only offered on a secure page, and
   the address is never logged. A per-cast token would need a second sign-in with the password for
   every cast; a stream-only token would need a Jellyfin plugin or a proxy that mints signed stream
   URLs. Both are left for later; until then the exposure is limited to the home network's Cast

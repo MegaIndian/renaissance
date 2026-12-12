@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeAudio, fakeAdapter, session, tracks } from '../../test/fakes';
 import { i18n } from '../i18n';
 import { toast, toastStore } from '../toast';
-import { createCastControl } from './control';
+import { createCastControl, isLoopback } from './control';
 import { loadCastSdk, resetCastSdkForTests } from './sdk';
 import type { CastSdk } from './sdk';
-import { rejoinCasting, resetCastForTests, startCasting, stopCasting } from './session';
+import { endCasting, rejoinCasting, resetCastForTests, startCasting, stopCasting } from './session';
 import type { CastHost } from './session';
 import type { CastState } from './state';
 import { castSupport, castSupported } from './support';
@@ -379,10 +379,47 @@ describe('createCastControl', () => {
       'http://localhost:8096/Audio/1/stream',
       'http://127.0.0.1:8096/Audio/1/stream',
       'http://[::1]:8096/Audio/1/stream',
+      'http://[::ffff:127.0.0.1]:8096/Audio/1/stream',
+      'ftp://jellyfin.lan/Audio/1/stream',
     ]) {
       await expect(control.load({ ...request, url })).rejects.toThrow('cast-unreachable');
     }
     expect(fake.loads).toEqual([]);
+  });
+
+  it('volumes reported back late during a slider drag are echoes too, for a moment', () => {
+    const fake = fakeSdk();
+    fake.context.requestSession();
+    let clock = 0;
+    const control = createCastControl(fake.sdk, fake.context, 'http://localhost/', () => clock);
+    const volumes: number[] = [];
+    control.onVolume((v) => volumes.push(v));
+    for (const level of [0.51, 0.55, 0.6]) control.setVolume(level);
+    fake.change('volumeLevel', 0.51);
+    fake.change('volumeLevel', 0.55);
+    fake.change('volumeLevel', 0.6);
+    expect(volumes).toEqual([]);
+    clock = 3_000;
+    fake.change('volumeLevel', 0.51); // long after: the TV's own remote
+    expect(volumes).toEqual([0.51]);
+  });
+
+  it('knows the addresses a TV reads as itself', () => {
+    for (const url of [
+      'http://localhost:8096',
+      'http://media.localhost',
+      'http://127.0.0.1',
+      'http://127.8.0.1',
+      'http://[::1]',
+      'http://[::]',
+      'http://0.0.0.0',
+      'http://[::ffff:127.0.0.1]:8096',
+    ]) {
+      expect(isLoopback(url), url).toBe(true);
+    }
+    for (const url of ['http://192.168.1.5:8096', 'https://jellyfin.example', 'not a url']) {
+      expect(isLoopback(url), url).toBe(false);
+    }
   });
 
   it('a volume the receiver reports back at once is not taken as a change from the TV', () => {
@@ -677,7 +714,8 @@ describe('casting after a reload', () => {
       installSdk(fake);
       const { audio, player } = reloaded();
       const pending = rejoinCasting(castHost);
-      expect(castStore.get().status).toBe('connecting');
+      // The button stays free while the page waits for the TV.
+      expect(castStore.get().status).toBe('off');
       await vi.advanceTimersByTimeAsync(10_000);
       await pending;
       expect(castStore.get().status).toBe('off');
@@ -687,6 +725,101 @@ describe('casting after a reload', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps listening when the TV’s first song is not in the queue, and follows the next one that is', async () => {
+    const fake = fakeSdk();
+    installSdk(fake);
+    const { player } = reloaded();
+    fake.joinExisting();
+    fake.plays('elsewhere', 'PLAYING', 5);
+    await rejoinCasting(castHost);
+    expect(player.snapshot.queue.index).toBe(0);
+    fake.plays('t3', 'PLAYING', 2);
+    fake.change('playerState', 'PLAYING');
+    expect(player.snapshot).toMatchObject({ status: 'playing', position: 2 });
+    expect(player.snapshot.queue.index).toBe(2);
+  });
+
+  it('a song already playing here when the TV is found wins: no rejoin', async () => {
+    const fake = fakeSdk();
+    installSdk(fake);
+    const { player } = newPlayer();
+    player.playTracks(tracks.slice(0, 2), 0);
+    await flush();
+    fake.joinExisting();
+    fake.plays('t2', 'PLAYING', 50);
+    await rejoinCasting(castHost);
+    expect(castStore.get().status).toBe('off');
+    expect(player.onDevice).toBe(true);
+    expect(player.snapshot).toMatchObject({ status: 'playing' });
+    expect(player.snapshot.queue.index).toBe(0);
+    expect(remembered).toEqual([false]);
+  });
+
+  it('a session the SDK joins after the rejoin gave up is left alone', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = fakeSdk();
+      installSdk(fake);
+      const { player } = reloaded();
+      const pending = rejoinCasting(castHost);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await pending;
+      void player.play();
+      fake.joinExisting();
+      fake.fire('SESSION_RESUMED');
+      expect(castStore.get().status).toBe('off');
+      expect(player.onDevice).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pressing Cast while this site’s session is already on a TV sends the song here to it', async () => {
+    const fake = fakeSdk({ device: 'Den' });
+    installSdk(fake);
+    const { player } = newPlayer();
+    player.playTracks(tracks.slice(0, 2), 0);
+    await flush();
+    fake.joinExisting();
+    fake.plays('other', 'PLAYING', 9);
+    await startCasting(castHost);
+    await flush();
+    expect(fake.context.requestSession).not.toHaveBeenCalled();
+    expect(castStore.get()).toEqual({ status: 'on', device: 'Den' });
+    expect(fake.loads).toHaveLength(1);
+    expect(player.snapshot.queue.index).toBe(0);
+  });
+
+  it('pressing Cast during a rejoin picks a TV instead, and the rejoin stops waiting', async () => {
+    const fake = fakeSdk();
+    installSdk(fake);
+    const { player } = reloaded();
+    const pending = rejoinCasting(castHost);
+    await startCasting(castHost);
+    await pending;
+    expect(fake.context.requestSession).toHaveBeenCalledOnce();
+    expect(castStore.get().status).toBe('on');
+    expect(remembered.at(-1)).toBe(true);
+    await player.play();
+    expect(fake.loads).toHaveLength(1);
+  });
+
+  it('signing out ends casting: the TV stops, nothing plays here, no rejoin next time', async () => {
+    const fake = fakeSdk();
+    installSdk(fake);
+    const { audio, player } = newPlayer();
+    player.playTracks(tracks.slice(0, 2), 0);
+    await startCasting(castHost);
+    await flush();
+    audio.log = [];
+    endCasting();
+    expect(fake.context.endCurrentSession).toHaveBeenCalledWith(true);
+    expect(castStore.get().status).toBe('off');
+    expect(remembered.at(-1)).toBe(false);
+    expect(player.onDevice).toBe(true);
+    expect(audio.log.filter((l) => l === 'play' || l.startsWith('load'))).toEqual([]);
   });
 
   it('a volume the TV reports back while it is set does not loop', async () => {
@@ -733,6 +866,7 @@ describe('casting after a reload', () => {
 describe('stopCasting before any cast', () => {
   it('does nothing', () => {
     toastStore.set(null);
+    expect(() => endCasting()).not.toThrow();
     expect(() => stopCasting()).not.toThrow();
     expect(toastStore.get()).toBeNull();
   });
