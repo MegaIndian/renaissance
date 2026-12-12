@@ -67,13 +67,30 @@ interface Runtime {
   manifest: IndexedDbManifest;
 }
 
-/** What a tab that does not download asks the one that does. */
+/** What a tab asks the one that downloads; `tab` names the tab whose player uses `keys`/`keep`. */
 type Command =
   | { op: 'add'; request: DownloadRequest; tracks: Track[] }
   | { op: 'pause' | 'resume' | 'retry'; key: string }
-  | { op: 'remove'; key: string; keep: string[] };
+  | { op: 'remove'; key: string; tab: string; keep: string[] }
+  | { op: 'inUse'; tab: string; keys: string[] }
+  | { op: 'removeAccount'; account: string };
 
-type Message = { type: 'changed' } | { type: 'command'; command: Command };
+type Message =
+  | { type: 'changed' }
+  | { type: 'command'; id: string; command: Command }
+  | { type: 'reply'; id: string; error: string | null };
+
+/** How long a tab waits for the downloading tab to answer. */
+const REPLY_MS = 10_000;
+
+function newId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random()}`;
+}
+
+/** This tab, for the songs its player uses. */
+const TAB = newId();
 
 function accountOf(): string | undefined {
   const { session } = sessionStore.get();
@@ -90,6 +107,13 @@ let current: Runtime | null = null;
 let holder = false;
 let releaseLock: (() => void) | null = null;
 let channel: BroadcastChannel | null = null;
+/** In the downloading tab: per tab, the songs its player uses, whose files a remove leaves. */
+const keeps = new Map<string, ReadonlySet<string>>();
+const waiting = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
+
+function keptByAll(): Set<string> {
+  return new Set([...keeps.values()].flatMap((keys) => [...keys]));
+}
 
 /** The URL a download asks for; `null` while it cannot be fetched, so the song waits for `kick`. */
 function source(track: Track, quality: StreamQuality, account: string): string | null {
@@ -115,16 +139,28 @@ function setHint(on: boolean): void {
   }
 }
 
-/** The part of a snapshot that belongs to this account. */
+let doneFor: {
+  all: ReadonlyMap<string, DownloadRecord>;
+  account: string | undefined;
+  done: ReadonlyMap<string, DownloadRecord>;
+  bytes: number;
+} | null = null;
+
+/** The part of a snapshot that belongs to this account; `done` is a new map only when it changes. */
 function forAccount(snapshot: DownloadsSnapshot, account: string | undefined): DownloadsSnapshot {
-  const done = new Map([...snapshot.done].filter(([, record]) => record.account === account));
-  let bytes = 0;
-  for (const record of done.values()) bytes += record.file?.bytes ?? 0;
+  if (doneFor?.all !== snapshot.done || doneFor.account !== account) {
+    const done = new Map([...snapshot.done].filter(([, record]) => record.account === account));
+    let bytes = 0;
+    for (const record of done.values()) bytes += record.file?.bytes ?? 0;
+    doneFor = { all: snapshot.done, account, done, bytes };
+  }
+  const groups = snapshot.groups.filter((view) => view.group.account === account);
   return {
     ...snapshot,
-    groups: snapshot.groups.filter((view) => view.group.account === account),
-    done,
-    bytes,
+    groups,
+    done: doneFor.done,
+    bytes: doneFor.bytes,
+    failure: groups.length ? snapshot.failure : null,
   };
 }
 
@@ -221,10 +257,10 @@ function attach(rt: Runtime): void {
   });
 }
 
-/** Runs what another tab asked for; only the tab that downloads does. */
+/** Runs what a tab asked for; only the tab that downloads does. */
 async function run(command: Command): Promise<void> {
   const manager = current?.manager;
-  if (!manager) return;
+  if (!manager) throw new Error('The downloads are not running');
   switch (command.op) {
     case 'add':
       await manager.add(command.request, command.tracks);
@@ -239,17 +275,46 @@ async function run(command: Command): Promise<void> {
       await manager.retry(command.key);
       return;
     case 'remove':
-      await manager.remove(command.key, new Set(command.keep));
+      keeps.set(command.tab, new Set(command.keep));
+      await manager.remove(command.key, keptByAll());
+      return;
+    case 'inUse':
+      keeps.set(command.tab, new Set(command.keys));
+      await manager.prune(keptByAll());
+      return;
+    case 'removeAccount':
+      await manager.removeAccount(command.account);
   }
 }
 
-/** Here when this tab downloads (or no other tab can be told); otherwise sent to the one that does. */
+/**
+ * Here when this tab downloads (or no other tab can be told); otherwise sent to the one that does,
+ * resolving when it answers.
+ */
 async function act(command: Command): Promise<void> {
-  if (holder || !channel) {
+  const out = channel;
+  if (holder || !out) {
     await run(command);
     return;
   }
-  channel.postMessage({ type: 'command', command } satisfies Message);
+  const id = newId();
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      waiting.delete(id);
+      reject(new Error('The downloading tab did not answer'));
+    }, REPLY_MS);
+    waiting.set(id, {
+      resolve: () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      reject: (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    });
+    out.postMessage({ type: 'command', id, command } satisfies Message);
+  });
 }
 
 let reloadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -260,10 +325,23 @@ function openChannel(): void {
   channel.onmessage = (event: MessageEvent<Message>) => {
     const message = event.data;
     if (message.type === 'command') {
-      if (holder)
-        void run(message.command).catch((error: unknown) =>
-          report('A download request failed', error),
-        );
+      if (!holder) return;
+      const reply = (error: string | null) =>
+        channel?.postMessage({ type: 'reply', id: message.id, error } satisfies Message);
+      run(message.command).then(
+        () => reply(null),
+        (error: unknown) => {
+          report('A download request from another tab failed', error);
+          reply(error instanceof Error ? error.message : String(error));
+        },
+      );
+      return;
+    }
+    if (message.type === 'reply') {
+      const wait = waiting.get(message.id);
+      waiting.delete(message.id);
+      if (message.error === null) wait?.resolve();
+      else wait?.reject(new Error(message.error));
       return;
     }
     if (holder || reloadTimer) return;
@@ -324,6 +402,8 @@ async function create(): Promise<Runtime> {
   try {
     await rt.manager.init({ sweep: held });
   } catch (error) {
+    // The lock came free meanwhile and this tab took the queue over: that runtime is the one.
+    if (current !== rt && current) return current;
     // Let go of the lock, so the next attempt (or another tab) can take the queue.
     holder = false;
     current = null;
@@ -382,13 +462,13 @@ export function startDownloads(): Promise<void> {
       current.manager.kick();
     });
     window.addEventListener('online', () => current?.manager.kick());
-    // A song a remove left because it was playing goes once the player moves on.
+    // A song a remove left because a player used it goes once every tab's player moves on.
     let playing: string | undefined;
     getPlayer().subscribe((snapshot) => {
       const id = currentTrack(snapshot.queue)?.id;
       if (id === playing) return;
       playing = id;
-      if (holder) void current?.manager.prune(inUse()).catch(() => undefined);
+      if (current) act({ op: 'inUse', tab: TAB, keys: [...inUse()] }).catch(() => undefined);
     });
   }
   return ensureDownloads().then((rt) => rt?.manager.kick());
@@ -443,14 +523,18 @@ export async function removeDownload(
   key: string,
 ): Promise<{ target: DownloadTarget; tracks: Track[] } | null> {
   const rt = current;
+  if (!rt) return null;
   const view = downloadsStore.get().groups.find((g) => g.group.key === key);
-  if (!rt || !view) return null;
+  // Read before the remove drops the rows.
+  const tracks =
+    view?.group.trackIds.flatMap((id) => {
+      const record = rt.manager.recordOf(view.group.account, id);
+      return record ? [record.track] : [];
+    }) ?? [];
+  // Sent even when this tab has not seen the group yet (asked for here a moment ago).
+  await act({ op: 'remove', key, tab: TAB, keep: [...inUse()] });
+  if (!view) return null;
   const { group } = view;
-  const tracks = group.trackIds.flatMap((id) => {
-    const record = rt.manager.recordOf(group.account, id);
-    return record ? [record.track] : [];
-  });
-  await act({ op: 'remove', key, keep: [...inUse()] });
   return {
     target: {
       kind: group.kind,
@@ -463,11 +547,13 @@ export async function removeDownload(
   };
 }
 
-/** Removes every download from this browser (a sign-out the person asked for). */
-export async function wipeDownloads(): Promise<void> {
-  setHint(false);
+/**
+ * Removes this person's downloads from this browser (a sign-out the person asked for); other
+ * accounts' stay. Every tab following the sign-out asks for it, which is harmless twice.
+ */
+export async function wipeDownloads(serverId: string, userId: string): Promise<void> {
   const rt = await ensureDownloads();
-  await rt?.manager.clear();
+  if (rt) await act({ op: 'removeAccount', account: downloadAccount(serverId, userId) });
   for (const url of localUrls.values()) URL.revokeObjectURL(url);
   localUrls.clear();
   downloadedStore.set(new Set());
@@ -499,6 +585,9 @@ export async function resetDownloads(): Promise<void> {
   releaseLock = null;
   channel?.close();
   channel = null;
+  keeps.clear();
+  waiting.clear();
+  doneFor = null;
   if (notifyTimer) clearTimeout(notifyTimer);
   notifyTimer = null;
   if (reloadTimer) clearTimeout(reloadTimer);

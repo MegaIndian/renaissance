@@ -687,6 +687,37 @@ describe('download manager', () => {
     expect(manager.snapshot.done.size).toBe(0);
   });
 
+  it('remove keeps only finished files, and stops a song still downloading', async () => {
+    const env = setup();
+    env.server.add('t1');
+    env.server.add('t2', 40);
+    env.server.stallAfter = 8;
+    const manager = env.make({ checkpointBytes: 4 });
+    await manager.init();
+    const group = await manager.add(albumRequest(), [track('t1'), track('t2')]);
+    await until(() => (env.storage.files.get(downloadKey(SERVER, 't2'))?.length ?? 0) >= 4);
+    // t2 is still downloading: kept or not, it goes, and its job stops.
+    await manager.remove(group.key, new Set([downloadKey(SERVER, 't2')]));
+    env.server.release();
+    await flush();
+    expect(env.storage.files.has(downloadKey(SERVER, 't2'))).toBe(false);
+    expect(env.manifest.records.has(downloadKey(SERVER, 't2'))).toBe(false);
+    expect(env.server.active).toBe(0);
+  });
+
+  it('removeAccount removes one account and leaves the others', async () => {
+    const env = setup();
+    env.server.add('t1');
+    const manager = env.make();
+    await manager.init();
+    await manager.add(albumRequest(), [track('t1')]);
+    await manager.add({ ...albumRequest(), account: 'other' }, [track('t1')]);
+    await until(() => manager.snapshot.done.size === 2);
+    await manager.removeAccount(SERVER);
+    expect(manager.snapshot.groups.map((g) => g.group.account)).toEqual(['other']);
+    expect([...env.storage.files.keys()]).toEqual([downloadKey('other', 't1')]);
+  });
+
   it('a manager that does not run the queue reads without sweeping, and reloads', async () => {
     const env = setup();
     env.server.add('t1', 40);

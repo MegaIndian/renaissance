@@ -8,6 +8,7 @@ import { DOWNLOADS_HINT, downloadedStore, localUrls } from '../lib/downloaded';
 import {
   download,
   downloadsStore,
+  pauseDownload,
   resetDownloads,
   startDownloads,
   wipeDownloads,
@@ -221,6 +222,52 @@ describe('the Downloads screen', () => {
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(2));
   });
 
+  it('a tab without the lock sends its requests to the downloading tab and waits for it', async () => {
+    signInFake();
+    // Another tab holds the downloads lock.
+    const locks = {
+      request: (
+        _name: string,
+        options: { ifAvailable?: boolean; signal?: AbortSignal },
+        callback: (lock: null) => unknown,
+      ) =>
+        options.ifAvailable
+          ? Promise.resolve(callback(null))
+          : new Promise((_resolve, reject) =>
+              options.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+            ),
+    };
+    Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
+    const other = new BroadcastChannel('renaissance-downloads');
+    const received: { op: string }[] = [];
+    let answer: string | null = null;
+    other.onmessage = (
+      event: MessageEvent<{ type: string; id: string; command: { op: string } }>,
+    ) => {
+      if (event.data.type !== 'command') return;
+      received.push(event.data.command);
+      other.postMessage({ type: 'reply', id: event.data.id, error: answer });
+    };
+    try {
+      expect(await download({ kind: 'album', id: 'al1', name: 'Royalty Free' }, albumTracks)).toBe(
+        true,
+      );
+      expect(received[0]).toMatchObject({
+        op: 'add',
+        request: { account: ACCOUNT, kind: 'album', id: 'al1' },
+      });
+      // This tab does not download.
+      expect(server.requests).toHaveLength(0);
+      answer = 'refused';
+      await expect(pauseDownload('k')).rejects.toThrow('refused');
+      expect(received[1]).toEqual({ op: 'pause', key: 'k' });
+    } finally {
+      other.close();
+      await resetDownloads();
+      Reflect.deleteProperty(navigator, 'locks');
+    }
+  });
+
   it("another person on the same server sees none of the first person's downloads", async () => {
     signInFake();
     await download({ kind: 'album', id: 'al1', name: 'Royalty Free' }, albumTracks);
@@ -355,11 +402,11 @@ describe('the manager across reloads and sign-out', () => {
     expect(server.requests).toHaveLength(2);
   });
 
-  it('wipe removes every file, the manifest and the hint', async () => {
+  it("wipe removes the account's files, its manifest rows and the hint", async () => {
     signInFake();
     await download({ kind: 'album', id: 'al1', name: 'Royalty Free' }, albumTracks);
     await waitFor(() => expect(downloadsStore.get().done.size).toBe(2));
-    await wipeDownloads();
+    await wipeDownloads('demo', 'u1');
     expect(opfs.root.downloads().size).toBe(0);
     expect(downloadedStore.get().size).toBe(0);
     expect(localUrls.size).toBe(0);

@@ -15,6 +15,7 @@ export function startDownload(
   t: TFunction,
 ): void {
   const failed = () => toast(t('download.failedToStart'), { tone: 'danger' });
+  const undoFailed = () => toast(t('download.undoFailed'), { tone: 'danger' });
   void (async () => {
     const m = await import('./downloads');
     await m.startDownloads();
@@ -26,7 +27,7 @@ export function startDownload(
     }
     toast(t('download.started', { name: target.name }), {
       // Undo removes only a group this tap created; asking again for one that was there resumes it.
-      ...(key && !existed ? { undo: () => void m.removeDownload(key).catch(failed) } : {}),
+      ...(key && !existed ? { undo: () => void m.removeDownload(key).catch(undoFailed) } : {}),
     });
   })().catch(failed);
 }

@@ -65,7 +65,10 @@ export function startApp(queryClient: QueryClient): void {
         rememberServer(null);
         void deleteLibrary(lastSession);
         forgetQueue(lastSession.userId);
-        if (hasDownloads()) void import('./downloads').then((m) => m.wipeDownloads());
+        if (hasDownloads()) {
+          const { server, userId } = lastSession;
+          void import('./downloads').then((m) => m.wipeDownloads(server.id, userId));
+        }
       }
       lastSession = null;
     }

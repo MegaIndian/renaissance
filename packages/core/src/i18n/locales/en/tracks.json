@@ -49,6 +49,7 @@
     "retry": "Retry download",
     "done": "Downloaded",
     "started": "Downloading {{name}}",
-    "failedToStart": "The download could not start"
+    "failedToStart": "The download could not start",
+    "undoFailed": "The download could not be cancelled"
   }
 }

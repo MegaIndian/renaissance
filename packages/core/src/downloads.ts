@@ -287,6 +287,8 @@ export class DownloadManager {
   private destroyed = false;
   private lastProgress = 0;
   private doneCache: Map<string, DownloadRecord> | null = null;
+  /** Finished songs no group holds that `remove` kept for the player. */
+  private kept = new Set<string>();
 
   constructor(deps: DownloadManagerDeps) {
     this.deps = {
@@ -455,7 +457,8 @@ export class DownloadManager {
 
   /**
    * Removes the group, and the files of its songs no other group holds. Running jobs are stopped
-   * first, so nothing is written after the file is gone.
+   * first, so nothing is written after the file is gone. A finished song in `keep` (web: the one
+   * playing) stays until `prune` lets it go.
    */
   async remove(key: string, keep: ReadonlySet<string> = new Set()): Promise<void> {
     const group = this.groups.get(key);
@@ -465,21 +468,43 @@ export class DownloadManager {
     const owned = this.ownedKeys();
     for (const id of group.trackIds) {
       const recordKey = downloadKey(group.account, id);
-      if (!owned.has(recordKey) && !keep.has(recordKey)) await this.drop(recordKey);
+      if (owned.has(recordKey)) continue;
+      if (keep.has(recordKey) && this.records.get(recordKey)?.state === 'done') {
+        this.kept.add(recordKey);
+      } else {
+        await this.drop(recordKey);
+      }
     }
     this.emit();
     this.pump();
   }
 
   /**
-   * Drops the finished songs no group holds any more but `keep` (`remove` kept them for the song
-   * playing). The next `init` sweeps any that are left.
+   * Drops the songs `remove` kept, but those in `keep` and those a group holds again. The next
+   * `init` sweeps any that are left.
    */
   async prune(keep: ReadonlySet<string> = new Set()): Promise<void> {
+    if (!this.kept.size) return;
     const owned = this.ownedKeys();
-    const stray = [...this.records.keys()].filter((key) => !owned.has(key) && !keep.has(key));
-    if (!stray.length) return;
-    for (const key of stray) await this.drop(key);
+    let dropped = false;
+    for (const key of [...this.kept]) {
+      if (keep.has(key)) continue;
+      this.kept.delete(key);
+      if (owned.has(key)) continue;
+      await this.drop(key);
+      dropped = true;
+    }
+    if (dropped) this.emit();
+  }
+
+  /** Removes every group and song of one account (a sign-out the person asked for). */
+  async removeAccount(account: string): Promise<void> {
+    for (const group of [...this.groups.values()]) {
+      if (group.account === account) await this.remove(group.key);
+    }
+    for (const record of [...this.records.values()]) {
+      if (record.account === account) await this.drop(record.key);
+    }
     this.emit();
   }
 
@@ -492,6 +517,7 @@ export class DownloadManager {
     await Promise.all(runs.map((run) => this.stop(run, 'remove')));
     this.doneCache = null;
     this.blocked.clear();
+    this.kept.clear();
     this.halted = null;
     await this.deps.manifest.clear();
     for (const name of await this.deps.storage.list()) await this.deps.storage.remove(name);
