@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
-import { STANDIN_KEY, createEditStandin } from './edit-standin.mjs';
+import { STANDIN_KEY, coverUrl, createEditStandin } from './edit-standin.mjs';
 
 /** A fake demo Jellyfin: one song, and a list of every non-GET it was sent. */
 function fakeDemo() {
@@ -116,6 +116,20 @@ describe('edit stand-in', () => {
     assert.equal(res.status, 204);
     assert.equal((await fetch(`${base}/Items/album-1/Images/Primary`)).status, 404);
     assert.deepEqual(demo.writes, []);
+  });
+
+  it('fetches pictures from the cover hosts only', async () => {
+    const res = await fetch(
+      `${base}/Items/album-1/RemoteImages/Download?ImageUrl=${encodeURIComponent('http://192.168.1.2/x.jpg')}`,
+      { method: 'POST', headers: auth(STANDIN_KEY) },
+    );
+    assert.equal(res.status, 400);
+    assert.equal(coverUrl('https://evil.test/coverartarchive.org'), null);
+    assert.equal(coverUrl('https://coverartarchive.org:8443/x'), null);
+    assert.equal(
+      coverUrl('https://coverartarchive.org/release-group/x/front-500?a=1'),
+      'https://coverartarchive.org/release-group/x/front-500?a=1',
+    );
   });
 
   it('answers other writes itself and refuses the socket', async () => {

@@ -36,6 +36,32 @@ export const EDIT_KEYS = [
   'GenreItems',
 ];
 
+/** The hosts a picked cover may come from (as the hub allows): nothing else is fetched. */
+export const COVER_HOSTS = [
+  'coverartarchive.org',
+  'archive.org',
+  'cdn-images.dzcdn.net',
+  'e-cdns-images.dzcdn.net',
+  'cdns-images.dzcdn.net',
+];
+
+/** The picture's address rebuilt on a known cover host, or null for any other address. */
+export function coverUrl(text) {
+  let parsed;
+  try {
+    parsed = new URL(text);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port)
+    return null;
+  const name = parsed.hostname.toLowerCase();
+  const host = COVER_HOSTS.find((h) => name === h);
+  if (!host) return null;
+  // Built on the listed host itself; the Cover Art Archive's redirects to its mirrors are followed.
+  return new URL(`${parsed.pathname}${parsed.search}`, `https://${host}`).toString();
+}
+
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': '*',
@@ -235,8 +261,8 @@ export function createEditStandin({
       }
       if (download && method === 'POST') {
         const id = decodeURIComponent(download[1]);
-        const from = url.searchParams.get('ImageUrl');
-        if (!from) return send(res, 400, { error: 'ImageUrl' });
+        const from = coverUrl(url.searchParams.get('ImageUrl') ?? '');
+        if (!from) return send(res, 400, { error: 'ImageUrl must be a cover host' });
         let picture;
         try {
           picture = await doFetch(from);

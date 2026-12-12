@@ -3,6 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 export const STANDIN_KEY: string;
 export const DEFAULT_PORT: number;
 export const EDIT_KEYS: string[];
+export const COVER_HOSTS: string[];
+export function coverUrl(text: string): string | null;
 export function tokenOf(req: IncomingMessage): string | undefined;
 export function createEditStandin(options: {
   target: string;
