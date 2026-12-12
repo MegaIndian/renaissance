@@ -1,20 +1,22 @@
 {
   "import": {
-    "title": "Spotify પ્લેલિસ્ટ ઇમ્પોર્ટ કરો",
-    "intro": "Exportify (exportify.net) વડે પ્લેલિસ્ટ એક્સપોર્ટ કરો, પછી તેની CSV ફાઇલ અહીં મૂકો. ગીતો તમારી લાઇબ્રેરી સાથે સરખાવાય છે; કંઈ ડાઉનલોડ થતું નથી.",
-    "drop": "CSV ફાઇલ અહીં મૂકો",
+    "title": "પ્લેલિસ્ટ ઇમ્પોર્ટ કરો",
+    "intro": "Spotify (Exportify), Apple Music, YouTube Music (Google Takeout), TuneMyMusic કે Soundiiz પરથી પ્લેલિસ્ટ એક્સપોર્ટ કરો, પછી ફાઇલ અહીં મૂકો. શીર્ષક અને કલાકારની કૉલમવાળી CSV પણ ચાલશે. ગીતો તમારી લાઇબ્રેરી સાથે સરખાવાય છે; કંઈ ડાઉનલોડ થતું નથી.",
+    "drop": "ફાઇલ અહીં મૂકો",
     "dropActive": "ઇમ્પોર્ટ કરવા માટે છોડો",
     "choose": "ફાઇલ પસંદ કરો",
-    "fileLabel": "Spotify પ્લેલિસ્ટની CSV ફાઇલ",
+    "fileLabel": "પ્લેલિસ્ટની ફાઇલ",
     "waitLibrary": "તમારી લાઇબ્રેરી હજી લોડ થાય છે. તે પૂરી થાય પછી ઇમ્પોર્ટ કામ કરશે.",
     "matching": "{{total, number}} માંથી {{done, number}} ગીતો સરખાવ્યાં",
     "progress": "સરખામણીની પ્રગતિ",
     "cancel": "રદ કરો",
     "error": {
-      "notCsv": "આ ફાઇલ CSV નથી. exportify.net પરથી પ્લેલિસ્ટ એક્સપોર્ટ કરો અને CSV ફાઇલ પસંદ કરો.",
-      "empty": "આ CSV માં કોઈ ગીત નથી.",
-      "columns": "આ CSV માં Track Name કે Artist Name(s) કૉલમ નથી. exportify.net પરથી પ્લેલિસ્ટ ફરી એક્સપોર્ટ કરો.",
-      "read": "ફાઇલ વાંચી શકાઈ નહીં."
+      "notSupported": "આ ફાઇલ પ્લેલિસ્ટનું એક્સપોર્ટ નથી. CSV, Apple Music ની ટેક્સ્ટ ફાઇલ કે XML ફાઇલ પસંદ કરો.",
+      "empty": "આ ફાઇલમાં કોઈ ગીત નથી.",
+      "columns": "આ રીતે વાંચતાં ફાઇલમાં શીર્ષક કે કલાકારની કૉલમ મળી નહીં. બીજો સ્રોત પસંદ કરો, કે કૉલમનાં નામ આપવા બીજી CSV પસંદ કરો.",
+      "read": "ફાઇલ વાંચી શકાઈ નહીં.",
+      "xml": "આ XML ફાઇલ Apple Music ની લાઇબ્રેરી કે પ્લેલિસ્ટનું એક્સપોર્ટ નથી.",
+      "videoIds": "આ YouTube પ્લેલિસ્ટ ફાઇલમાં ફક્ત વીડિયો id છે. તેને એ જ Takeout ની music-library-songs.csv સાથે એકસાથે મૂકો; તેમાં ગીતોનાં નામ છે."
     },
     "skipped_one": "શીર્ષક વગરની {{count, number}} હરોળ છોડી દીધી",
     "skipped_other": "શીર્ષક વગરની {{count, number}} હરોળો છોડી દીધી",
@@ -33,7 +35,7 @@
       "confirmed": "તમે પસંદ કર્યું"
     },
     "uncertainBody": "આ ગીતો નજીક છે પણ ચોક્કસ નથી. સાચું ગીત પસંદ કરો, અથવા આમાંથી કોઈ નહીં.",
-    "spotify": "Spotify પર: {{title}} · {{artist}}",
+    "inFile": "ફાઇલમાં: {{title}} · {{artist}}",
     "alike": "{{percent}} % સરખું",
     "choices": "{{title}} હોઈ શકે એવાં ગીતો",
     "none": "આમાંથી કોઈ નહીં",
@@ -49,6 +51,37 @@
     "create_other": "{{count, number}} ગીતો સાથે પ્લેલિસ્ટ બનાવો",
     "nothingToCreate": "હજી કોઈ ગીત મળ્યું નથી, એટલે પ્લેલિસ્ટમાં મૂકવા જેવું કંઈ નથી.",
     "another": "બીજી ફાઇલ ઇમ્પોર્ટ કરો",
-    "more": "વધુ {{count, number}} બતાવો"
+    "more": "વધુ {{count, number}} બતાવો",
+    "source": {
+      "spotify": "Spotify (Exportify CSV)",
+      "appleText": "Apple Music પ્લેલિસ્ટ (ટેક્સ્ટ ફાઇલ)",
+      "appleXml": "Apple Music લાઇબ્રેરી કે પ્લેલિસ્ટ (XML)",
+      "youtubeSongs": "YouTube Music લાઇબ્રેરીનાં ગીતો (Takeout)",
+      "youtubePlaylist": "YouTube Music પ્લેલિસ્ટ (Takeout)",
+      "tuneMyMusic": "TuneMyMusic CSV",
+      "soundiiz": "Soundiiz CSV",
+      "generic": "બીજી CSV (કૉલમનાં નામ આપો)"
+    },
+    "detected": "{{file}} આના જેવી લાગે છે: {{source}}",
+    "readFileAs": "ફાઇલ આ રીતે વાંચો",
+    "playlist": "પ્લેલિસ્ટ",
+    "everySong": "ફાઇલનાં બધાં ગીતો",
+    "playlistOption": "{{name}} ({{count, number}})",
+    "columns": "કૉલમ",
+    "columnsBody": "દરેક ગીતનું શીર્ષક અને કલાકાર કઈ કૉલમમાં છે તે પસંદ કરો. આલ્બમ અને લંબાઈથી સરખામણી વધુ સાચી થાય છે.",
+    "column": {
+      "title": "શીર્ષક",
+      "artist": "કલાકાર",
+      "album": "આલ્બમ",
+      "duration": "લંબાઈ",
+      "none": "આ ફાઇલમાં નથી",
+      "unnamed": "કૉલમ {{number}}"
+    },
+    "sample": "પહેલી હરોળો",
+    "match": "ગીતો સરખાવો",
+    "readAs": "{{source}} તરીકે વાંચી",
+    "change": "બદલો",
+    "unnamed_one": "ગીતોની ફાઇલમાં નામ વગરનો {{count, number}} વીડિયો છોડી દીધો",
+    "unnamed_other": "ગીતોની ફાઇલમાં નામ વગરના {{count, number}} વીડિયો છોડી દીધા"
   }
 }

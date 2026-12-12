@@ -123,7 +123,9 @@ export const catalogs: Record<Language, Catalog> = {
     // Spotify import (F58). Gujarati that wants a native speaker's ear: "હરોળ" / "હરોળો" for a CSV
     // row (`import.skipped`), "સરખામણી" / "સરખાવ્યાં" for matching (`import.progress`,
     // `import.matching`), "ટૂંક સમયમાં" ("soon") for `import.comingNext`, "તપાસવાનાં" / "તપાસેલાં" for
-    // To check / Checked (`import.group.uncertain`, `import.checked`).
+    // To check / Checked (`import.group.uncertain`, `import.checked`). More sources (F64): "સ્રોત" for
+    // a file's source (`import.error.columns`), "કૉલમ" for a CSV column (`import.columns`), "તરીકે
+    // વાંચી" for Read as (`import.readAs`).
     import: guImport,
   },
 };

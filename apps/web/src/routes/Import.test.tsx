@@ -48,20 +48,20 @@ describe('Spotify import', () => {
     demoLengths();
     renderApp('/import');
     const user = userEvent.setup();
-    expect(await screen.findByRole('heading', { name: 'Import a Spotify playlist' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Import a playlist' })).toBeVisible();
     await drop(csv(sample));
 
     await screen.findByRole('radiogroup', { name: 'Results' });
     expect(groups()).toEqual(['Matched 3', 'To check 1', 'Missing 21']);
     expect(screen.getByText('3 of 25 songs are in your library')).toBeInTheDocument();
-    expect(document.title).toBe('Import a Spotify playlist · Renaissance');
+    expect(document.title).toBe('Import a playlist · Renaissance');
 
     // The uncertain row shows first: the radio edit, with the album cut as its candidate.
     const choices = screen.getByRole('group', {
       name: 'Songs that could be Fluffing a Duck - Radio Edit',
     });
     expect(choices).toHaveTextContent(
-      'On Spotify: Fluffing a Duck - Radio Edit · Kevin MacLeod · 0:52',
+      'In the file: Fluffing a Duck - Radio Edit · Kevin MacLeod · 0:52',
     );
     expect(choices).toHaveTextContent('93 % alike');
     expect(screen.getByText('1 song to check is left out until you pick')).toBeInTheDocument();
@@ -133,16 +133,14 @@ describe('Spotify import', () => {
     void setLanguage('en');
     signInFake();
     renderApp('/import');
-    await drop(new File(['hello'], 'notes.txt', { type: 'text/plain' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('That file is not a CSV.');
-    await drop(csv('Name,Size\nfoo,1\n'));
+    await drop(new File(['hello'], 'notes.pdf', { type: 'application/pdf' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'no Track Name or Artist Name(s) column',
+      'That file is not a playlist export.',
     );
     // The file picker takes the same path as a drop.
-    const input = screen.getByLabelText('Spotify playlist CSV file');
+    const input = screen.getByLabelText('Playlist file');
     fireEvent.change(input, { target: { files: [csv('Track Name,Artist Name(s)\n')] } });
-    expect(await screen.findByRole('alert')).toHaveTextContent('That CSV has no songs in it.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('That file has no songs in it.');
   });
 
   it('shows the progress while a file is read and matched, and stops on Cancel', async () => {
@@ -151,7 +149,7 @@ describe('Spotify import', () => {
     renderApp('/import');
     const user = userEvent.setup();
     const slow = csv(sample);
-    slow.text = () => new Promise<string>(() => undefined);
+    slow.arrayBuffer = () => new Promise<ArrayBuffer>(() => undefined);
     await drop(slow);
     const bar = await screen.findByRole('progressbar', { name: 'Matching progress' });
     expect(bar).toHaveAttribute('aria-valuenow', '0');
@@ -162,7 +160,7 @@ describe('Spotify import', () => {
   it('asks a signed-out visitor to sign in first', async () => {
     void setLanguage('en');
     renderApp('/import');
-    expect(await screen.findByRole('heading', { name: 'Import a Spotify playlist' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Import a playlist' })).toBeVisible();
     expect(screen.getByText('Your library appears here after you sign in')).toBeVisible();
     expect(screen.queryByTestId('import-drop')).not.toBeInTheDocument();
   });
@@ -184,7 +182,7 @@ describe('Spotify import', () => {
     signInFake();
     await setLanguage('gu');
     renderApp('/import');
-    expect(await screen.findByRole('heading', { name: 'Spotify પ્લેલિસ્ટ ઇમ્પોર્ટ કરો' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'પ્લેલિસ્ટ ઇમ્પોર્ટ કરો' })).toBeVisible();
   });
 
   it('is reached from Playlists and from Settings', async () => {
@@ -192,16 +190,18 @@ describe('Spotify import', () => {
     signInFake();
     const user = userEvent.setup();
     const { unmount } = renderApp('/library?section=playlists');
-    await user.click(await screen.findByRole('link', { name: 'Import from Spotify' }));
-    expect(await screen.findByRole('heading', { name: 'Import a Spotify playlist' })).toBeVisible();
+    await user.click(await screen.findByRole('link', { name: 'Import a playlist' }));
+    expect(await screen.findByRole('heading', { name: 'Import a playlist' })).toBeVisible();
     unmount();
     renderApp('/settings');
-    expect(await screen.findByRole('link', { name: 'Import from Spotify' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Import a playlist' })).toHaveAttribute(
       'href',
       '/import',
     );
     expect(
-      screen.getByText('Bring a Spotify playlist over from an Exportify CSV file.'),
+      screen.getByText(
+        'Bring a playlist over from Spotify, Apple Music, YouTube Music or a CSV file.',
+      ),
     ).toBeVisible();
   });
 });

@@ -2,8 +2,26 @@ import { JellyfinAdapter } from '@renaissance/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { session, signInFake } from '../test/fakes';
-import { ImportFileError, importFile, isCsvFile } from './playlist-import';
+import {
+  ImportFileError,
+  autoChoice,
+  isImportFile,
+  loadImport,
+  matchImport,
+} from './playlist-import';
+import type { ImportResult } from './playlist-import';
 import { sessionStore } from './session';
+
+/** Read, name and match one file as the page does when nothing needs asking. */
+async function importFile(
+  file: File,
+  options: Parameters<typeof matchImport>[2],
+): Promise<ImportResult> {
+  const loaded = await loadImport([file]);
+  const choice = autoChoice(loaded);
+  if (!choice) throw new Error('the file needs a choice');
+  return matchImport(loaded, choice, options);
+}
 
 const header = 'Track URI,Track Name,Album Name,Artist Name(s),Duration (ms),ISRC';
 
@@ -90,15 +108,76 @@ describe('importFile', () => {
   it('names a file it cannot read', async () => {
     signInFake();
     const broken = new File(['x'], 'broken.csv');
-    broken.text = () => Promise.reject(new Error('gone'));
+    broken.arrayBuffer = () => Promise.reject(new Error('gone'));
     await expect(
       importFile(broken, { signal: new AbortController().signal, onProgress: () => undefined }),
     ).rejects.toEqual(new ImportFileError('read'));
   });
 
-  it('knows a CSV by its name or its type', () => {
-    expect(isCsvFile(new File([''], 'a.CSV'))).toBe(true);
-    expect(isCsvFile(new File([''], 'export', { type: 'text/csv' }))).toBe(true);
-    expect(isCsvFile(new File([''], 'a.xlsx'))).toBe(false);
+  it('knows an export by its name or its type', () => {
+    expect(isImportFile(new File([''], 'a.CSV'))).toBe(true);
+    expect(isImportFile(new File([''], 'Road Trip.txt'))).toBe(true);
+    expect(isImportFile(new File([''], 'Library.xml'))).toBe(true);
+    expect(isImportFile(new File([''], 'export', { type: 'text/csv' }))).toBe(true);
+    expect(isImportFile(new File([''], 'a.xlsx'))).toBe(false);
+    expect(isImportFile(new File([''], 'a.json', { type: 'application/json' }))).toBe(false);
+  });
+
+  it('turns away files that are not exports', async () => {
+    await expect(loadImport([new File(['x'], 'a.xlsx')])).rejects.toEqual(
+      new ImportFileError('notSupported'),
+    );
+  });
+});
+
+describe('other sources', () => {
+  const options = { signal: new AbortController().signal, onProgress: () => undefined };
+  const fixture = (name: string, bytes: BlobPart) => new File([bytes], name);
+
+  it("reads Apple Music's UTF-16 text export and matches it", async () => {
+    signInFake();
+    const text = 'Name\tArtist\tAlbum\tTime\rCarefree\tKevin MacLeod\tRoyalty Free\t\r';
+    const utf16 = new Uint8Array([0xff, 0xfe, ...new Uint8Array(Buffer.from(text, 'utf16le'))]);
+    const loaded = await loadImport([fixture('Road Trip.txt', utf16)]);
+    expect(loaded.detected).toBe('appleText');
+    const result = await matchImport(loaded, { source: 'appleText' }, options);
+    expect(result).toMatchObject({ name: 'Road Trip', source: 'appleText', skipped: 0 });
+    expect(result.rows[0]).toMatchObject({ status: 'matched', track: { id: 't2' } });
+  });
+
+  it('pairs a YouTube playlist with its songs file, in either order', async () => {
+    signInFake();
+    const playlist = fixture(
+      'Road trip-videos.csv',
+      'Video ID,Playlist Video Creation Timestamp\nv2,x\nv9,x\n',
+    );
+    const songs = fixture(
+      'music-library-songs.csv',
+      'Video ID,Song Title,Album Title,Artist Name 1\nv2,Carefree (Official Video),,Kevin MacLeod - Topic\n',
+    );
+    const loaded = await loadImport([songs, playlist]);
+    expect(loaded.detected).toBe('youtubePlaylist');
+    const result = await matchImport(loaded, { source: 'youtubePlaylist' }, options);
+    expect(result).toMatchObject({ name: 'Road trip', unnamed: 1 });
+    expect(result.rows[0]).toMatchObject({ status: 'matched', source: { title: 'Carefree' } });
+    const alone = await loadImport([playlist]);
+    await expect(matchImport(alone, { source: 'youtubePlaylist' }, options)).rejects.toEqual(
+      new ImportFileError('videoIds'),
+    );
+  });
+
+  it('asks for columns or a playlist only when the file needs it', async () => {
+    const own = await loadImport([fixture('mine.csv', 'Tune,Who\nCarefree,Kevin MacLeod\n')]);
+    expect(autoChoice(own)).toBeNull();
+    const plain = await loadImport([fixture('mine.csv', 'Title,Artist\nCarefree,Kevin MacLeod\n')]);
+    expect(autoChoice(plain)).toEqual({ source: 'generic' });
+    const two = await loadImport([
+      fixture('tmm.csv', 'Track name,Artist name,Album,Playlist name\nA,B,,One\nC,D,,Two\n'),
+    ]);
+    expect(autoChoice(two)).toBeNull();
+    const xml = await loadImport([
+      fixture('x.xml', '<?xml version="1.0"?><plist><array/></plist>'),
+    ]);
+    expect(() => autoChoice(xml)).toThrow(new ImportFileError('xml'));
   });
 });

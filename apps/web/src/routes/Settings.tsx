@@ -231,10 +231,10 @@ export function Settings() {
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <LinkButton to="/import" tone="secondary">
-              {t('settings.importSpotify')}
+              {t('settings.importPlaylist')}
             </LinkButton>
             <p className="min-w-0 flex-1 text-caption text-muted-foreground">
-              {t('settings.importSpotifyBody')}
+              {t('settings.importPlaylistBody')}
             </p>
           </div>
         </Section>
