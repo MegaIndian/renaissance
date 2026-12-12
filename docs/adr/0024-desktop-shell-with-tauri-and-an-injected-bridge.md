@@ -47,7 +47,12 @@ desktop-only may land in the web shell's first-load bundle (218 kB budget). The 
 ## Consequences
 
 - One web build serves both. A desktop build that should reach the hub sets `VITE_HUB_URL`, since
-  the page's host is `localhost` under a custom scheme.
+  the page's host is `localhost` under a custom scheme, and the hub lists `tauri://localhost` and
+  `http://tauri.localhost` in `RENAISSANCE_HUB_CORS_ORIGINS`.
+- Linux desktops may have no tray area, so there closing the window quits; macOS and Windows hide
+  it to the tray. A media key another program has grabbed on Linux is skipped, not fatal.
+- `save_file` gives only audio extensions, sends no Referer (the URL holds the token), follows
+  redirects only within the same server, and times out a stalled transfer.
 - Unsigned local builds only. Real installs need an Apple Developer ID certificate and notarization
   (macOS) and a code-signing certificate (Windows); see `apps/desktop/README.md`.
 - CI checks the Rust crate (clippy, tests) on Linux; bundles are built by hand.

@@ -26,12 +26,18 @@ export function DesktopSettings() {
       (on) => live && setAutostart(on),
       () => live && setAutostart(false),
     );
-    bridge.downloadFolder().then(
-      (path) => live && setFolder(path),
-      () => undefined,
-    );
+    // Read again on focus: a download may have asked for the folder while Settings stayed open.
+    const readFolder = (): void => {
+      bridge.downloadFolder().then(
+        (path) => live && setFolder(path),
+        () => undefined,
+      );
+    };
+    readFolder();
+    window.addEventListener('focus', readFolder);
     return () => {
       live = false;
+      window.removeEventListener('focus', readFolder);
     };
   }, [bridge]);
 

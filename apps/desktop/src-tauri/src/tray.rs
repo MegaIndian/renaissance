@@ -63,6 +63,9 @@ const LIMIT: usize = 60;
 
 fn short(text: &str) -> String {
     let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+    // Windows reads "&" in a menu label as a keyboard shortcut mark; "&&" shows one "&".
+    #[cfg(windows)]
+    let clean = clean.replace('&', "&&");
     if clean.chars().count() <= LIMIT {
         return clean;
     }

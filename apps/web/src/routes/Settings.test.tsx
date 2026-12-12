@@ -145,6 +145,10 @@ describe('Settings', () => {
       expect(state.autostart).toBe(true);
       await user.click(within(section).getByRole('button', { name: 'Choose folder' }));
       expect(await within(section).findByText('/Users/me/Music/Renaissance')).toBeInTheDocument();
+      // A folder chosen elsewhere (the first download's dialog) shows when the window is back in focus.
+      state.folder = '/Volumes/Music';
+      window.dispatchEvent(new Event('focus'));
+      expect(await within(section).findByText('/Volumes/Music')).toBeInTheDocument();
     } finally {
       remove();
     }

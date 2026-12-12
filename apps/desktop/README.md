@@ -18,8 +18,12 @@ pnpm --filter desktop app:dev        # against the Vite dev server on 5173, with
 pnpm --filter desktop app:check      # cargo clippy -D warnings and cargo test
 ```
 
-The build is unsigned: the first open on another Mac needs right-click → Open. To reach a hub, build
-with `VITE_HUB_URL=http://<hub-host>:8787`.
+The build is unsigned: the first open on another Mac needs right-click → Open.
+
+The hub (Ask bar answers, requests): the page's own host is `localhost` under the `tauri:` scheme, so
+build with `VITE_HUB_URL=http://<hub-host>:8787`, and add the desktop origins to the hub's
+`RENAISSANCE_HUB_CORS_ORIGINS` (`tauri://localhost` for macOS and Linux, `http://tauri.localhost`
+for Windows). Without both, the Ask bar searches the library only.
 
 Debug builds have a smoke run that needs no screen:
 `RENAISSANCE_DESKTOP_SMOKE=1 src-tauri/target/debug/bundle/macos/Renaissance.app/Contents/MacOS/renaissance-desktop`

@@ -58,7 +58,7 @@ pub fn toggle_window(app: &AppHandle) {
 fn is_app_url(url: &url::Url) -> bool {
     match (url.scheme(), url.host_str()) {
         ("tauri", Some("localhost")) => true,
-        ("http" | "https", Some("tauri.localhost")) => true,
+        ("http", Some("tauri.localhost")) => true,
         ("http", Some("localhost")) if cfg!(debug_assertions) => url.port() == Some(5173),
         _ => false,
     }
@@ -89,29 +89,46 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     Ok(launcher.is_enabled().unwrap_or(enabled))
 }
 
-/// Media keys where the web view does not already take them from the system's media session
-/// (WebView2 on Windows feeds the system media controls, WKWebView on macOS feeds Now Playing).
+/// Media keys where the web view does not take them from the system itself (WebView2 feeds the
+/// Windows media controls; WKWebView has the page's media session). Linux: grabbed one by one after
+/// start, and a key another program holds already (the desktop's own media-key daemon) is skipped,
+/// never a reason to fail the start.
 #[cfg(target_os = "linux")]
-fn media_keys() -> tauri::plugin::TauriPlugin<tauri::Wry> {
-    use tauri_plugin_global_shortcut::{Code, Shortcut, ShortcutState};
-    let keys = [
-        (Code::MediaPlayPause, "toggle"),
-        (Code::MediaTrackNext, "next"),
-        (Code::MediaTrackPrevious, "previous"),
-    ];
+const MEDIA_KEYS: [(tauri_plugin_global_shortcut::Code, &str); 3] = [
+    (tauri_plugin_global_shortcut::Code::MediaPlayPause, "toggle"),
+    (tauri_plugin_global_shortcut::Code::MediaTrackNext, "next"),
+    (
+        tauri_plugin_global_shortcut::Code::MediaTrackPrevious,
+        "previous",
+    ),
+];
+
+#[cfg(target_os = "linux")]
+fn media_keys_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use tauri_plugin_global_shortcut::ShortcutState;
     tauri_plugin_global_shortcut::Builder::new()
-        .with_shortcuts(keys.iter().map(|(code, _)| Shortcut::new(None, *code)))
-        .expect("media keys are valid shortcuts")
-        .with_handler(move |app, shortcut, event| {
+        .with_handler(|app, shortcut, event| {
             if event.state() != ShortcutState::Pressed {
                 return;
             }
-            if let Some((_, command)) = keys.iter().find(|(code, _)| shortcut.key == *code) {
+            if let Some((_, command)) = MEDIA_KEYS.iter().find(|(code, _)| shortcut.key == *code) {
                 dispatch(app, command);
             }
         })
         .build()
 }
+
+#[cfg(target_os = "linux")]
+fn grab_media_keys(app: &AppHandle) {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+    for (code, _) in MEDIA_KEYS {
+        let _ = app.global_shortcut().register(Shortcut::new(None, code));
+    }
+}
+
+/// Closing the window hides it to the tray where there is one (macOS menu bar, Windows tray). Linux
+/// desktops may have no tray area (GNOME without the AppIndicator extension), so there closing quits.
+const CLOSE_HIDES: bool = !cfg!(target_os = "linux");
 
 fn main() {
     let builder = tauri::Builder::default()
@@ -132,7 +149,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init());
     #[cfg(target_os = "linux")]
-    let builder = builder.plugin(media_keys());
+    let builder = builder.plugin(media_keys_plugin());
 
     builder
         .invoke_handler(tauri::generate_handler![
@@ -180,6 +197,8 @@ fn main() {
             let tray = tray::build(&handle)?;
             app.manage(tray);
             tray::Tray::window_changed(&handle);
+            #[cfg(target_os = "linux")]
+            grab_media_keys(&handle);
             #[cfg(debug_assertions)]
             smoke::start(&handle);
             Ok(())
@@ -187,7 +206,7 @@ fn main() {
         .on_window_event(|window, event| {
             // Closing the window keeps the music going: it hides to the tray. Quit is in the tray
             // menu (and ⌘Q on macOS).
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            if let (true, WindowEvent::CloseRequested { api, .. }) = (CLOSE_HIDES, event) {
                 api.prevent_close();
                 let _ = window.hide();
                 tray::Tray::window_changed(window.app_handle());
@@ -214,6 +233,7 @@ mod tests {
         assert!(is_app_url(&url("http://tauri.localhost/library")));
         assert!(!is_app_url(&url("https://evil.example/")));
         assert!(!is_app_url(&url("https://tauri.localhost.evil.example/")));
+        assert!(!is_app_url(&url("https://tauri.localhost/")));
         assert!(!is_app_url(&url("tauri://evil/")));
         assert!(!is_app_url(&url("file:///etc/passwd")));
         assert_eq!(

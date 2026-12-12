@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -42,7 +43,13 @@ pub struct Downloads {
 }
 
 const SETTINGS_FILE: &str = "downloads.json";
-const MAX_SEGMENT: usize = 120;
+/// Bytes, not characters: file systems count bytes (255 on ext4 and APFS), and a Gujarati letter is
+/// three. 180 leaves room for " (9999)", the extension and ".part".
+const MAX_SEGMENT: usize = 180;
+/// The only extensions a saved file gets: the server cannot make it a program.
+const AUDIO: [&str; 12] = [
+    "flac", "mp3", "m4a", "aac", "alac", "ogg", "oga", "opus", "wav", "aiff", "wma", "webm",
+];
 const MAX_SUBFOLDERS: usize = 4;
 
 #[derive(Serialize, Deserialize, Default)]
@@ -95,28 +102,48 @@ pub fn clean_segment(name: &str) -> Option<String> {
             c if c.is_control() => '_',
             c => c,
         })
+        // Direction overrides and invisible marks could disguise a name ("Song\u{202e}3pm.exe").
+        // Joiners stay: Gujarati conjuncts need them.
+        .filter(|c| {
+            !matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+        })
         .collect();
     let trimmed = cleaned
         .trim()
         .trim_start_matches('.')
         .trim_end_matches(['.', ' '])
         .trim();
-    let short: String = trimmed.chars().take(MAX_SEGMENT).collect();
+    let mut short = String::new();
+    for c in trimmed.chars() {
+        if short.len() + c.len_utf8() > MAX_SEGMENT {
+            break;
+        }
+        short.push(c);
+    }
     let short = short.trim_end_matches(['.', ' ']).trim().to_string();
     if short.is_empty() || short.chars().all(|c| c == '_') {
         return None;
     }
     // Names Windows keeps for devices.
-    let stem = short.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.len() == 4
-            && stem.as_bytes()[3].is_ascii_digit());
+    let stem = short.split('.').next().unwrap_or("").trim().to_uppercase();
+    let numbered = |prefix: &str| {
+        stem.strip_prefix(prefix).is_some_and(|rest| {
+            rest.chars().count() == 1
+                && rest
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || "¹²³".contains(c))
+        })
+    };
+    let reserved = matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || numbered("COM")
+        || numbered("LPT");
     Some(if reserved { format!("_{short}") } else { short })
 }
 
 /// The extension to give the file: the server's own file name first (the original's), then the
-/// content type, then the one in the page's name. Letters and digits only, up to 5.
+/// content type, then the one in the page's name. Audio extensions only (`AUDIO`).
 pub fn extension(
     disposition: Option<&str>,
     content_type: Option<&str>,
@@ -124,8 +151,7 @@ pub fn extension(
 ) -> Option<String> {
     let valid = |ext: &str| {
         let ext = ext.trim().trim_matches('"').to_ascii_lowercase();
-        (!ext.is_empty() && ext.len() <= 5 && ext.chars().all(|c| c.is_ascii_alphanumeric()))
-            .then_some(ext)
+        AUDIO.contains(&ext.as_str()).then_some(ext)
     };
     let from_disposition = disposition.and_then(|value| {
         let name = value.split(';').map(str::trim).find_map(|part| {
@@ -153,20 +179,52 @@ pub fn extension(
     from_disposition.or(from_type).or(from_request)
 }
 
-/// `name.ext`, or `name (2).ext` and so on when that file is there already.
-pub fn free_path(dir: &Path, stem: &str, ext: Option<&str>) -> PathBuf {
-    let file = |suffix: String| match ext {
-        Some(ext) => format!("{stem}{suffix}.{ext}"),
-        None => format!("{stem}{suffix}"),
-    };
-    let first = dir.join(file(String::new()));
-    if !first.exists() {
-        return first;
+/// Claims `name.ext`, or `name (2).ext` and so on, by creating it empty (`create_new`, so two saves
+/// at once never pick the same name and nothing there is replaced), and opens `<name>.part` beside it
+/// for the transfer. Returns the target, the partial path and the open partial file.
+pub fn reserve(
+    dir: &Path,
+    stem: &str,
+    ext: Option<&str>,
+) -> std::io::Result<(PathBuf, PathBuf, std::fs::File)> {
+    use std::fs::OpenOptions;
+    use std::io::ErrorKind;
+    for n in 1..10_000 {
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!(" ({n})")
+        };
+        let name = match ext {
+            Some(ext) => format!("{stem}{suffix}.{ext}"),
+            None => format!("{stem}{suffix}"),
+        };
+        let target = dir.join(&name);
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+        {
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+        let partial = dir.join(format!("{name}.part"));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&partial)
+        {
+            Ok(file) => return Ok((target, partial, file)),
+            Err(e) => {
+                let _ = std::fs::remove_file(&target);
+                if e.kind() != ErrorKind::AlreadyExists {
+                    return Err(e);
+                }
+            }
+        }
     }
-    (2..10_000)
-        .map(|n| dir.join(file(format!(" ({n})"))))
-        .find(|path| !path.exists())
-        .unwrap_or(first)
+    Err(ErrorKind::AlreadyExists.into())
 }
 
 pub fn check_url(url: &str) -> Result<url::Url, String> {
@@ -247,8 +305,21 @@ pub async fn save_file<R: Runtime>(
         .await
         .map_err(|_| "write-failed".to_string())?;
 
+    let origin = url.origin();
     let response = reqwest::Client::builder()
         .user_agent(concat!("Renaissance-Desktop/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60))
+        // The URL carries the server's token in its query: never pass it on as a Referer, and
+        // follow a redirect only within the same server.
+        .referer(false)
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() < 5 && attempt.url().origin() == origin {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
         .build()
         .map_err(|_| "network".to_string())?
         .get(url)
@@ -270,13 +341,11 @@ pub async fn save_file<R: Runtime>(
         header(reqwest::header::CONTENT_TYPE).as_deref(),
         &request.file_name,
     );
-    let target = free_path(&dir, &stem_of(&request.file_name), ext.as_deref());
-    let mut partial_name = target.file_name().unwrap_or_default().to_os_string();
-    partial_name.push(".part");
-    let partial = target.with_file_name(partial_name);
+    let (target, partial, file) = reserve(&dir, &stem_of(&request.file_name), ext.as_deref())
+        .map_err(|_| "write-failed".to_string())?;
 
     let result = async {
-        let mut file = tokio::fs::File::create(&partial).await?;
+        let mut file = tokio::fs::File::from_std(file);
         let mut body = response.bytes_stream();
         while let Some(chunk) = body.next().await {
             let chunk = chunk.map_err(std::io::Error::other)?;
@@ -289,6 +358,7 @@ pub async fn save_file<R: Runtime>(
     .await;
     if result.is_err() {
         let _ = tokio::fs::remove_file(&partial).await;
+        let _ = tokio::fs::remove_file(&target).await;
         return Err("write-failed".into());
     }
     if let Ok(mut saved) = state.saved.lock() {
@@ -330,14 +400,19 @@ pub async fn delete_saved_file(state: State<'_, Downloads>, path: String) -> Res
     let known = state
         .saved
         .lock()
-        .map(|mut s| s.remove(&path))
+        .map(|s| s.contains(&path))
         .unwrap_or(false);
     if !known {
         return Err("unknown-file".into());
     }
+    // Forgotten only once it is gone, so a failed undo (the file open elsewhere) can be tried again.
     tokio::fs::remove_file(&path)
         .await
-        .map_err(|_| "delete-failed".to_string())
+        .map_err(|_| "delete-failed".to_string())?;
+    if let Ok(mut saved) = state.saved.lock() {
+        saved.remove(&path);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -355,9 +430,7 @@ mod tests {
         assert_eq!(clean_segment("a\\b:c").as_deref(), Some("a_b_c"));
         assert_eq!(clean_segment(".hidden").as_deref(), Some("hidden"));
         assert_eq!(clean_segment("  Song. ").as_deref(), Some("Song"));
-        assert_eq!(clean_segment("CON").as_deref(), Some("_CON"));
-        assert_eq!(clean_segment("com1.mp3").as_deref(), Some("_com1.mp3"));
-        assert_eq!(clean_segment("Comet.mp3").as_deref(), Some("Comet.mp3"));
+        assert_eq!(clean_segment("C:\\x").as_deref(), Some("C__x"));
         assert_eq!(
             clean_segment("ગીત — Artist").as_deref(),
             Some("ગીત — Artist")
@@ -369,7 +442,35 @@ mod tests {
     }
 
     #[test]
-    fn extension_prefers_the_original_name() {
+    fn windows_device_names_are_not_used() {
+        for name in ["CON", "com1.mp3", "NUL .mp3", "CONIN$", "lpt¹.flac"] {
+            assert!(clean_segment(name).unwrap().starts_with('_'), "{name}");
+        }
+        assert_eq!(clean_segment("Comet.mp3").as_deref(), Some("Comet.mp3"));
+        assert_eq!(clean_segment("CONCERT").as_deref(), Some("CONCERT"));
+    }
+
+    #[test]
+    fn hidden_direction_marks_are_dropped_and_joiners_kept() {
+        assert_eq!(
+            clean_segment("Song\u{202e}3pm.exe").as_deref(),
+            Some("Song3pm.exe")
+        );
+        assert_eq!(clean_segment("ક\u{200d}ષ").as_deref(), Some("ક\u{200d}ષ"));
+    }
+
+    #[test]
+    fn long_gujarati_names_fit_the_file_system() {
+        let name = "ગ".repeat(150); // 450 bytes
+        let cleaned = clean_segment(&name).unwrap();
+        assert!(cleaned.len() <= MAX_SEGMENT);
+        assert_eq!(cleaned.chars().count(), MAX_SEGMENT / 3);
+        // With the number, the extension and ".part" it is still under 255 bytes.
+        assert!(format!("{cleaned} (9999).flac.part").len() <= 255);
+    }
+
+    #[test]
+    fn extension_is_audio_and_prefers_the_original_name() {
         assert_eq!(
             extension(
                 Some("attachment; filename=\"01 Song.flac\""),
@@ -388,8 +489,17 @@ mod tests {
             Some("ogg")
         );
         assert_eq!(
-            extension(Some("attachment; filename=\"a.exe/../b\""), None, "x").as_deref(),
+            extension(Some("attachment; filename=\"Song.scr\""), None, "x.exe").as_deref(),
             None
+        );
+        assert_eq!(
+            extension(
+                Some("attachment; filename=\"Song.exe\""),
+                Some("audio/mpeg"),
+                "x"
+            )
+            .as_deref(),
+            Some("mp3")
         );
         assert_eq!(extension(None, None, "no extension").as_deref(), None);
     }
@@ -404,17 +514,22 @@ mod tests {
     }
 
     #[test]
-    fn a_taken_name_gets_a_number() {
-        let dir =
-            std::env::temp_dir().join(format!("renaissance-free-path-{}", std::process::id()));
+    fn a_taken_name_gets_a_number_and_two_saves_never_share_one() {
+        let dir = std::env::temp_dir().join(format!("renaissance-reserve-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let first = free_path(&dir, "Song", Some("flac"));
+        let (first, first_part, _f1) = reserve(&dir, "Song", Some("flac")).unwrap();
         assert_eq!(first, dir.join("Song.flac"));
-        std::fs::write(&first, b"x").unwrap();
-        assert_eq!(
-            free_path(&dir, "Song", Some("flac")),
-            dir.join("Song (2).flac")
-        );
+        assert_eq!(first_part, dir.join("Song.flac.part"));
+        // A second save while the first is still running gets its own name.
+        let (second, second_part, _f2) = reserve(&dir, "Song", Some("flac")).unwrap();
+        assert_eq!(second, dir.join("Song (2).flac"));
+        assert_ne!(first_part, second_part);
+        // A stray .part from an earlier run is skipped, not truncated.
+        std::fs::write(dir.join("Other.part"), b"keep").unwrap();
+        let (third, _, _f3) = reserve(&dir, "Other", None).unwrap();
+        assert_eq!(third, dir.join("Other (2)"));
+        assert_eq!(std::fs::read(dir.join("Other.part")).unwrap(), b"keep");
+        assert!(!dir.join("Other").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
