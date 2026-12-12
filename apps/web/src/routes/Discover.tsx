@@ -164,13 +164,13 @@ export function Discover() {
             ? t('discover.basedOn', { names: listOf(seeds.slice(0, 4), i18n.language) })
             : t('discover.intro')}
       </p>
-      {data && all.length ? (
+      {data && all.length && !deckOpen ? (
         <div className="flex flex-wrap items-center gap-3">
           <Button tone="primary" onClick={playDiscover}>
             <Icon name="play" className="size-4" />
             <span>{ready.length ? t('discover.playAll') : t('discover.playSamples')}</span>
           </Button>
-          {canSwipe && !deckOpen ? (
+          {canSwipe ? (
             <Button tone="secondary" onClick={() => setDeckOpen(true)}>
               {t('discover.deck.open')}
             </Button>
