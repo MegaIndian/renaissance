@@ -178,8 +178,13 @@ export function createRequestService(deps: {
       const duplicate = activeDuplicate(req);
       if (duplicate && duplicate.id !== req.id) {
         // The people this request was for (an admin may be retrying it for them) watch the one
-        // already on its way, and hear about it.
+        // already on its way, and hear about it. One Discover is fetching becomes an ask, so Ready
+        // files it for them and the clean-up leaves it alone.
         let watched = duplicate;
+        if (duplicate.origin === 'discover') {
+          watched = stores.requests.setOrigin(duplicate.id, null) ?? duplicate;
+          deps.promote?.(duplicate.id);
+        }
         for (const who of [req.requestedBy, ...(req.watchers ?? [])])
           watched = stores.requests.watch(duplicate.id, who) ?? watched;
         for (const who of [req.requestedBy, ...(req.watchers ?? [])])

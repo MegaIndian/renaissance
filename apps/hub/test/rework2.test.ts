@@ -744,7 +744,8 @@ describe('the matched song and the watchers (production V, W; functionality A, D
     });
     expect(t.stores.collection.list(sahil.id)[0]).toMatchObject({
       item: `mb:recording:${ids.recording}`,
-      addedBy: sahil.id,
+      // Whose request brought it in (F87: "added by Mom").
+      addedBy: mom.id,
     });
     expect(t.events[mom.id]!.some((e) => e.type === 'ready')).toBe(true);
     expect(t.events[sahil.id]!.some((e) => e.type === 'ready')).toBe(true);

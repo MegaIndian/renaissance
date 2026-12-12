@@ -483,11 +483,14 @@ every other profile's row stay.
 
 Who in the house brought each item onto the server (F87), for "added by Kevin" on albums and songs
 in advanced mode: `[{ "item": "<jellyfin item id>", "name": "Kevin" }]`, newest first. The name is
-that of the first profile a Ready request filed the item for (the asker; the watchers are filed
-after them). Items still filed under a catalogue id are left out, and so are the ones the caller
-brought in themselves (the apps show nothing for "you"). Any profile may ask: the library is the
-whole house's, and the answer holds names only, never a request, its status, a date or a profile
-id. What is still on its way stays on the asker's own list.
+the asker's: a Ready request files the item for the asker and every watcher with `addedBy` set to
+the asker, so it holds whichever row was filed under the Jellyfin id first and after the asker
+takes it out of their own collection. Items still filed under a catalogue id are left out, so are
+the ones the caller brought in themselves (the apps show nothing for "you"), and so is anything
+the caller's own Jellyfin account does not list (one look-up per hundred items; Jellyfin away
+answers `[]`). Any profile may ask: the library is the whole house's, and the answer holds names
+only, never a request, its status, a date or a profile id. What is still on its way stays on the
+asker's own list.
 
 ```sh
 curl -s http://localhost:8787/collection/added-by -H "Authorization: Bearer $TOKEN"

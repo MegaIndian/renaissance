@@ -947,7 +947,8 @@ export function createPipeline(deps: PipelineDeps) {
         kind: req.kind,
         title: req.title,
         artist: req.artist,
-        addedBy: profile,
+        // Whose request brought it in, on the watchers' rows too ("added by", F87).
+        addedBy: req.requestedBy,
         source: 'request',
       };
       if (req.album) item.album = req.album;

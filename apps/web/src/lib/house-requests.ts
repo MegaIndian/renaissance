@@ -79,7 +79,9 @@ export function followHouse(
         stopEvents?.();
         stopEvents = client.events(
           (event) => {
-            if (event.type !== 'request' && event.type !== 'ready') return;
+            // Discover's background songs were not asked for: the house leaves them out.
+            if ((event.type !== 'request' && event.type !== 'ready') || event.request.origin)
+              return;
             const before = houseStore.get().requests.get(event.request.id);
             putHouseRequest(event.request);
             // The `request` copy of the change comes before the `ready` one: the first says it.

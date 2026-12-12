@@ -92,6 +92,14 @@ describe('the whole house (F63)', () => {
     emit!({ type: 'ready', request: done });
     // The same Ready again (a reconnect, a second watcher's copy) says nothing new.
     emit!({ type: 'ready', request: done });
+    // A song Discover fetched for someone was not asked for: not listed, not announced.
+    const background = request({
+      id: '22222222-2222-4222-8222-222222222222',
+      status: 'ready',
+      origin: 'discover',
+    });
+    emit!({ type: 'ready', request: background });
+    expect(houseStore.get().requests.has(background.id)).toBe(false);
     expect(ready).toEqual([done.id]);
     stop();
   });

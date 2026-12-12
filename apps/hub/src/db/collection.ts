@@ -54,8 +54,9 @@ export function collectionStore(db: DatabaseSync, now: () => Date = () => new Da
   const placeholders = db.prepare(
     `SELECT * FROM collection WHERE item LIKE '${PLACEHOLDER_PREFIX}%' AND (? IS NULL OR profile = ?) AND id > ? ORDER BY id LIMIT ?`,
   );
-  // The first Ready row per item is the asker's (watchers are filed after them); only items filed
-  // under a Jellyfin id, and the name the profile has now.
+  // A Ready row's `added_by` is the asker, on the watchers' rows too, so any row filed under the
+  // Jellyfin id names them, whoever's placeholder resolved first or was removed. The oldest such
+  // row per item stands; the name is the one the profile has now.
   const arrivals = db.prepare(`
     SELECT c.item AS item, p.name AS name FROM collection c JOIN profiles p ON p.id = c.added_by
     WHERE c.source = 'request' AND c.item NOT LIKE '${PLACEHOLDER_PREFIX}%'
@@ -104,8 +105,8 @@ export function collectionStore(db: DatabaseSync, now: () => Date = () => new Da
       return row ? toItem(row) : undefined;
     },
     /**
-     * Who brought each item onto the server with a request (F87): the first profile its Ready was
-     * filed for, by name, leaving out the items `viewer` brought in.
+     * Who brought each item onto the server with a request (F87): the asker its Ready was filed
+     * for, by name, leaving out the items `viewer` brought in.
      */
     addedBy(viewer: string): AddedBy[] {
       return arrivals.all(viewer) as unknown as AddedBy[];

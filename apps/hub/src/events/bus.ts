@@ -44,6 +44,9 @@ export function createEventBus() {
       }
       if (event.type !== 'request' && event.type !== 'ready') return;
       const r = event.request;
+      // Discover's background songs were not asked for: the house list leaves them out, so does
+      // its stream (a person asking for one clears its origin first).
+      if (r.origin) return;
       const key = [event.type, r.id, r.status, r.updatedAt, r.origin, r.watchers?.join()].join('|');
       if (recentHouse.includes(key)) return;
       recentHouse.push(key);

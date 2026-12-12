@@ -117,11 +117,21 @@ export function createCollectionService(deps: {
     },
 
     /**
-     * Who else brought each item onto the server (F87): names only, for every profile, since the
-     * library itself is the whole house's; what is still on its way stays on the asker's list.
+     * Who else brought each item onto the server (F87): names only, and only for items the
+     * caller's own Jellyfin account lists (the library is the whole house's; a library hidden from
+     * this profile stays hidden). What is still on its way stays on the asker's list. Jellyfin
+     * away answers none.
      */
-    addedBy(profile: Profile): AddedBy[] {
-      return stores.collection.addedBy(profile.id);
+    async addedBy(profile: Profile, token: string): Promise<AddedBy[]> {
+      const all = stores.collection.addedBy(profile.id);
+      if (all.length === 0 || !library.configured) return [];
+      const seen = await library
+        .visible(
+          token,
+          all.map((a) => a.item),
+        )
+        .catch(() => new Set<string>());
+      return all.filter((a) => seen.has(a.item));
     },
 
     /** Takes the item out of the caller's collection; the file and everyone else's rows stay. */

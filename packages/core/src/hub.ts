@@ -230,6 +230,7 @@ export const CollectionItem = z.object({
   title: z.string().min(1),
   artist: z.string().min(1),
   album: z.string().optional(),
+  /** Who brought it in: the profile itself for an add, the asker on every Ready row (F87). */
   addedBy: z.string().min(1),
   addedAt: z.iso.datetime(),
   source: CollectionSource,

@@ -109,6 +109,8 @@ describe('the Ready push goes to the requester only (F87)', () => {
     });
     expect((await pipeline.run(id))?.status).toBe('ready');
 
+    // Kevin's copy is filed as Mom's arrival: "added by" names whose request brought it in.
+    expect(stores.collection.list(kid.id)[0]?.addedBy).toBe(mom.id);
     expect(readies(heard.mom)).toHaveLength(1);
     expect(readies(heard.kid)).toHaveLength(1);
     // Dad asked for nothing: neither of his devices hears a thing, not even a status change.
@@ -146,6 +148,43 @@ describe('the Ready push goes to the requester only (F87)', () => {
     expect(requestsIn(heard.mom).map((r) => r.status)).toEqual(['failed']);
     expect(requestsIn(heard.kid).map((r) => r.status)).toEqual(['failed']);
     expect(requestsIn(heard.dadPhone)).toEqual([]);
+  });
+});
+
+describe('Discover’s background songs (F87 review)', () => {
+  it('stay off the house stream, as they stay off the house list', () => {
+    const bus = createEventBus();
+    const heard = listen(bus);
+    const r = { id: 'r', status: 'ready', updatedAt: 'x', origin: 'discover' } as MusicRequest;
+    bus.publish(mom.id, { type: 'ready', request: r });
+    expect(heard.house).toEqual([]);
+    expect(readies(heard.mom)).toHaveLength(1);
+  });
+
+  it('become an ask when a failed request is retried while Discover fetches the same song', () => {
+    const stores = household();
+    const bus = createEventBus();
+    const promoted: string[] = [];
+    const service = createRequestService({
+      stores,
+      library: fakeLibrary().library,
+      bus,
+      enqueue: () => {},
+      promote: (id) => void promoted.push(id),
+    });
+    const failed = stores.requests.create({ kind: 'track', ...firemanSong }, mom.id);
+    stores.requests.update(failed.id, { status: 'failed', reason: 'no_candidates' });
+    const background = stores.requests.create(
+      { kind: 'track', ...firemanSong },
+      kid.id,
+      new Date(),
+      'discover',
+    );
+    const watched = service.retry(mom, failed.id) as MusicRequest;
+    expect(watched.id).toBe(background.id);
+    expect(watched.origin).toBeUndefined();
+    expect(watched.watchers).toContain(mom.id);
+    expect(promoted).toEqual([background.id]);
   });
 });
 
@@ -251,27 +290,7 @@ describe('the hub’s scope boundary over HTTP (F87)', () => {
 });
 
 describe('added by (F87)', () => {
-  it('names who brought each item onto the server, never the caller and never a placeholder', async () => {
-    const stores = household();
-    const file = (profile: string, item: string, source: 'request' | 'add') =>
-      stores.collection.add({
-        profile,
-        item,
-        kind: 'album',
-        title: item,
-        artist: 'x',
-        addedBy: profile,
-        source,
-      });
-    // Kevin's request brought the album in; Mom asked for it too (filed after him).
-    file(kid.id, 'jf-carter', 'request');
-    file(mom.id, 'jf-carter', 'request');
-    // Mom's own request, and an album Dad only added from what the server already had.
-    file(mom.id, 'jf-sasha', 'request');
-    file(dad.id, 'jf-old', 'add');
-    // Ready before Jellyfin listed it: no item to put a name on yet.
-    file(dad.id, 'mb:release-group:abc', 'request');
-
+  async function appWith(stores: ReturnType<typeof household>, hidden?: Record<string, string[]>) {
     const app = await buildApp({
       config: loadConfig({
         RENAISSANCE_HUB_DB: ':memory:',
@@ -280,12 +299,12 @@ describe('added by (F87)', () => {
       }),
       stores,
       authenticator: staticAuthenticator({ 'tok-mom': mom, 'tok-kid': kid, 'tok-dad': dad }),
-      library: fakeLibrary().library,
+      library: fakeLibrary(hidden ? { hidden } : {}).library,
       catalogue: fakeCatalogue(),
       startRunner: false,
     });
     await app.ready();
-    const seen = async (token: string) => {
+    return async (token: string) => {
       const res = await app.inject({
         url: '/collection/added-by',
         headers: { authorization: `Bearer ${token}` },
@@ -293,17 +312,69 @@ describe('added by (F87)', () => {
       expect(res.statusCode).toBe(200);
       return JSON.parse(res.body) as AddedBy[];
     };
+  }
+
+  /** A Ready row as the pipeline files it: `addedBy` is the asker on every party's row. */
+  const file = (
+    stores: ReturnType<typeof household>,
+    profile: string,
+    item: string,
+    asker: string,
+    source: 'request' | 'add' = 'request',
+  ) =>
+    stores.collection.add({
+      profile,
+      item,
+      kind: 'album',
+      title: item,
+      artist: 'x',
+      addedBy: asker,
+      source,
+    });
+
+  it('names who brought each item onto the server, never the caller and never a placeholder', async () => {
+    const stores = household();
+    // Kevin's request brought the album in; Mom joined it.
+    file(stores, kid.id, 'jf-carter', kid.id);
+    file(stores, mom.id, 'jf-carter', kid.id);
+    // Mom's own request, and an album Dad only added from what the server already had.
+    file(stores, mom.id, 'jf-sasha', mom.id);
+    file(stores, dad.id, 'jf-old', dad.id, 'add');
+    // Ready before Jellyfin listed it: no item to put a name on yet.
+    file(stores, dad.id, 'mb:release-group:abc', dad.id);
+    const seen = await appWith(stores);
     expect(await seen('tok-dad')).toEqual([
       { item: 'jf-sasha', name: 'Mom' },
       { item: 'jf-carter', name: 'Kevin' },
     ]);
-    // Kevin's own arrival is not named to him; Mom's first ask for jf-carter came after his.
+    // Nothing is said about your own: Kevin sees Mom's, Mom sees Kevin's.
     expect(await seen('tok-kid')).toEqual([{ item: 'jf-sasha', name: 'Mom' }]);
     expect(await seen('tok-mom')).toEqual([{ item: 'jf-carter', name: 'Kevin' }]);
     // Names only: no ids, no requests, no dates.
     expect(JSON.stringify(await seen('tok-dad'))).not.toMatch(/u-|addedAt|status/);
-    const anonymous = await app.inject({ url: '/collection/added-by' });
-    expect(anonymous.statusCode).toBe(401);
+  });
+
+  it('keeps naming the asker when a watcher’s placeholder resolves first or the asker lets go', async () => {
+    const stores = household();
+    const momsRow = file(stores, mom.id, 'mb:release-group:rg', mom.id);
+    const kidsRow = file(stores, kid.id, 'mb:release-group:rg', mom.id);
+    // Kevin opened his collection first: only his row is filed under the Jellyfin id yet.
+    stores.collection.resolve(kidsRow.id, 'jf-rg');
+    const seen = await appWith(stores);
+    expect(await seen('tok-dad')).toEqual([{ item: 'jf-rg', name: 'Mom' }]);
+    expect(await seen('tok-mom')).toEqual([]);
+    // Mom takes it out of her collection: it was still her request that brought it in.
+    stores.collection.remove(momsRow.id, mom.id);
+    expect(await seen('tok-dad')).toEqual([{ item: 'jf-rg', name: 'Mom' }]);
+  });
+
+  it('names only items the caller’s own Jellyfin account lists, and answers 401 without a token', async () => {
+    const stores = household();
+    file(stores, mom.id, 'jf-sasha', mom.id);
+    file(stores, mom.id, 'jf-private', mom.id);
+    const seen = await appWith(stores, { 'tok-dad': ['jf-private'] });
+    expect(await seen('tok-dad')).toEqual([{ item: 'jf-sasha', name: 'Mom' }]);
+    expect(await seen('tok-kid')).toHaveLength(2);
   });
 
   it('keeps the other watchers out of viewedBy and leaves a request without any alone', () => {

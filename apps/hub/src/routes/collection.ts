@@ -36,7 +36,7 @@ export async function collectionRoutes(
 
   // Who brought each item onto the server (F87): "added by" on albums and songs in advanced mode.
   app.get('/collection/added-by', { preHandler: guard }, async (request) =>
-    deps.collection.addedBy(request.profile!),
+    deps.collection.addedBy(request.profile!, request.callerToken!),
   );
 
   app.post('/collection', { preHandler: guard }, async (request, reply) => {
