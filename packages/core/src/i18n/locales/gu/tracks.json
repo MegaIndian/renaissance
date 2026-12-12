@@ -38,5 +38,25 @@
   },
   "error": {
     "unreachable": "સર્વર સુધી પહોંચી શકાયું નહીં. તે પાછું આવે ત્યારે ફરી અજમાવો."
+  },
+  "selection": {
+    "select": "પસંદ કરો",
+    "selectSongs": "ગીતો પસંદ કરો",
+    "selectTrack": "{{title}} પસંદ કરો",
+    "count": "{{count, number}} પસંદ કર્યાં",
+    "bar": "પસંદ કરેલાં ગીતો",
+    "selectAll": "બધાં પસંદ કરો",
+    "clear": "પસંદગી હટાવો",
+    "favourite": "મનગમતાંમાં ઉમેરો",
+    "unfavourite": "મનગમતાંમાંથી કાઢો",
+    "favourited": "{{count, number}} ગીતો મનગમતાંમાં ઉમેર્યાં",
+    "favourited_one": "{{count, number}} ગીત મનગમતાંમાં ઉમેર્યું",
+    "unfavourited": "{{count, number}} ગીતો મનગમતાંમાંથી કાઢ્યાં",
+    "unfavourited_one": "{{count, number}} ગીત મનગમતાંમાંથી કાઢ્યું",
+    "favouritePartial": "{{count, number}} ગીતો બદલાયાં; {{failed, number}} બદલી ન શકાયાં",
+    "removedFromPlaylist": "{{name}} માંથી {{count, number}} ગીતો કાઢ્યાં",
+    "removedFromPlaylist_one": "{{name}} માંથી {{count, number}} ગીત કાઢ્યું",
+    "removedFromQueue": "કતારમાંથી {{count, number}} ગીતો કાઢ્યાં",
+    "removedFromQueue_one": "કતારમાંથી {{count, number}} ગીત કાઢ્યું"
   }
 }
