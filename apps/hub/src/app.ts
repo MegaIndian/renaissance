@@ -46,6 +46,9 @@ import { askRoutes } from './routes/ask.js';
 import { catalogueRoutes } from './routes/catalogue.js';
 import { eventRoutes } from './routes/events.js';
 import { healthRoutes } from './routes/health.js';
+import { lyricsRoutes } from './routes/lyrics.js';
+import { lrclibClient, lyricsService } from './lyrics/service.js';
+import type { LrclibClient } from './lyrics/service.js';
 import { requestRoutes } from './routes/requests.js';
 import { version } from './version.js';
 
@@ -83,6 +86,8 @@ export interface BuildOptions {
   /** The tie-break; default: the model when `config.modelPick`, else none. */
   picker?: AmbiguityPicker;
   fetch?: Fetch;
+  /** LrcLib (F41); default: a client for `config.lrclibUrl`, none when that is off. */
+  lrclib?: LrclibClient;
   /** Milliseconds between SSE keepalives; tests shorten it. */
   pingMs?: number;
   /** Milliseconds between Lidarr album polls. */
@@ -314,6 +319,16 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     log,
   });
   await tagRoutes(app, { authenticator, tags });
+  // Lyrics from LrcLib (F41) for songs the server has none for, one cache for the house.
+  const lrclib =
+    options.lrclib ??
+    (config.lrclibUrl
+      ? lrclibClient({ url: config.lrclibUrl, version, fetch: doFetch })
+      : undefined);
+  await lyricsRoutes(app, {
+    authenticator,
+    lyrics: lrclib ? lyricsService({ lrclib, library, cache: stores.cache, log }) : undefined,
+  });
   await eventRoutes(app, {
     authenticator,
     bus,

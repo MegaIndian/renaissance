@@ -84,6 +84,13 @@ const schema = z.object({
   NAVIDROME_PASSWORD: secret,
   /** Sent to MusicBrainz as the User-Agent contact, as its etiquette asks. */
   RENAISSANCE_CONTACT: optionalText,
+  /** LrcLib for lyrics the server has none for (F41); `off` turns the lookup off for the house. */
+  RENAISSANCE_LRCLIB_URL: z
+    .string()
+    .trim()
+    .default('https://lrclib.net')
+    .transform((v) => (v === '' || v.toLowerCase() === 'off' ? undefined : v.replace(/\/+$/, '')))
+    .pipe(z.url().optional()),
 });
 
 export interface HubConfig {
@@ -105,6 +112,8 @@ export interface HubConfig {
   lidarrDownloadsDir: string;
   lidarrFailedImportsDir: string | undefined;
   contact: string | undefined;
+  /** LrcLib's base URL, or undefined when the lookup is off. */
+  lrclibUrl: string | undefined;
   jellyfin: { url: string | undefined; apiKey: string | undefined };
   anthropic: { apiKey: string | undefined; intentModel: string; enrichmentModel: string };
   lidarr: { url: string | undefined; apiKey: string | undefined; rootFolder: string | undefined };
@@ -145,6 +154,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     lidarrDownloadsDir: e.RENAISSANCE_LIDARR_DOWNLOADS_DIR,
     lidarrFailedImportsDir: e.RENAISSANCE_LIDARR_FAILED_IMPORTS_DIR,
     contact: e.RENAISSANCE_CONTACT,
+    lrclibUrl: e.RENAISSANCE_LRCLIB_URL,
     jellyfin: { url: e.JELLYFIN_URL, apiKey: e.JELLYFIN_API_KEY },
     anthropic: {
       apiKey: e.ANTHROPIC_API_KEY,
@@ -171,6 +181,7 @@ export function describe(config: HubConfig): Record<string, string | number | bo
     dryRun: config.dryRun,
     albumDeadlineDays: config.albumDeadlineMs / (24 * 60 * 60_000),
     jellyfin: config.jellyfin.url !== undefined && config.jellyfin.apiKey !== undefined,
+    lrclib: config.lrclibUrl !== undefined,
     anthropic: config.anthropic.apiKey !== undefined,
     intentModel: config.anthropic.intentModel,
     enrichmentModel: config.anthropic.enrichmentModel,
