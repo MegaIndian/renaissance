@@ -10,7 +10,10 @@ import { hubStore } from '../lib/hub';
 import { swallow } from '../lib/log';
 import { useSettings } from '../lib/mode';
 import {
+  FIRST,
   HIDDEN,
+  OnlineLyricsError,
+  chosenIndex,
   fetchOnlineLyrics,
   setLyricsChoice,
   useLyricsChoice,
@@ -76,7 +79,11 @@ export function OnlineLyrics({
     return (
       <EmptyState
         title={t('lyrics.none')}
-        description={t('lyrics.onlineFailed')}
+        description={t(
+          query.error instanceof OnlineLyricsError && query.error.service === 'jellyfin'
+            ? 'lyrics.failed'
+            : 'lyrics.onlineFailed',
+        )}
         action={<Button onClick={() => void query.refetch()}>{t('actions.retry')}</Button>}
       />
     );
@@ -88,12 +95,12 @@ export function OnlineLyrics({
       <EmptyState
         title={t('lyrics.hidden')}
         action={
-          <Button onClick={() => setLyricsChoice(track.id, 0)}>{t('lyrics.showAgain')}</Button>
+          <Button onClick={() => setLyricsChoice(track.id, FIRST)}>{t('lyrics.showAgain')}</Button>
         }
       />
     );
   }
-  const index = Math.min(choice, matches.length - 1);
+  const index = chosenIndex(matches, choice);
   const match = matches[index] as LyricsMatch;
   return (
     <Found
@@ -102,6 +109,8 @@ export function OnlineLyrics({
       match={match}
       index={index}
       total={matches.length}
+      choice={choice}
+      nextId={matches[index + 1]?.id}
       canSave={canSave}
       labelledBy={labelledBy}
     />
@@ -113,6 +122,8 @@ function Found({
   match,
   index,
   total,
+  choice,
+  nextId,
   canSave,
   labelledBy,
 }: {
@@ -120,6 +131,10 @@ function Found({
   match: LyricsMatch;
   index: number;
   total: number;
+  /** What is stored for the song now, restored by an undo. */
+  choice: number;
+  /** The next match's LrcLib id, when there is one. */
+  nextId: number | undefined;
   canSave: boolean;
   labelledBy: string;
 }) {
@@ -133,7 +148,7 @@ function Found({
 
   const choose = (next: number, message: string) => {
     setLyricsChoice(track.id, next);
-    toast(message, { undo: () => setLyricsChoice(track.id, index) });
+    toast(message, { undo: () => setLyricsChoice(track.id, choice) });
   };
 
   const serverLyrics = () =>
@@ -200,9 +215,9 @@ function Found({
           ) : null}
         </div>
         <div id={choices} hidden={!asking} className="flex flex-wrap gap-2">
-          {index < total - 1 ? (
+          {nextId !== undefined ? (
             <Button
-              onClick={() => choose(index + 1, t('lyrics.showingMatch', { n: index + 2, total }))}
+              onClick={() => choose(nextId, t('lyrics.showingMatch', { n: index + 2, total }))}
             >
               {t('lyrics.tryAnother')}
             </Button>

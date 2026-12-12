@@ -81,9 +81,13 @@ export function lyricsService(deps: {
   log: Logger;
 }): LyricsService {
   /** One LrcLib lookup per song at a time, however many in the house open its lyrics together. */
-  const inFlight = new Map<string, Promise<LyricsMatch[]>>();
+  const inFlight = new Map<string, Promise<{ matches: LyricsMatch[]; complete: boolean }>>();
 
-  async function lookUp(song: LrclibSong): Promise<LyricsMatch[]> {
+  /**
+   * `complete`: every call made answered. A lookup with one call failed keeps what the other found
+   * for this answer but is not cached, so a passing LrcLib hiccup is not remembered for days.
+   */
+  async function lookUp(song: LrclibSong): Promise<{ matches: LyricsMatch[]; complete: boolean }> {
     const getParams = lrclibGetParams(song);
     const searchParams = lrclibSearchParams(song);
     // Both at once: the search's records are the next matches "Wrong lyrics?" offers.
@@ -91,12 +95,14 @@ export function lyricsService(deps: {
       getParams ? deps.lrclib.get(getParams) : Promise.resolve(null),
       searchParams ? deps.lrclib.search(searchParams) : Promise.resolve([]),
     ]);
-    if (exact.status === 'rejected' && found.status === 'rejected') throw exact.reason;
-    return rankLrclib(
+    const failed = [exact, found].find((r) => r.status === 'rejected');
+    const matches = rankLrclib(
       song,
       exact.status === 'fulfilled' ? exact.value : null,
       found.status === 'fulfilled' ? found.value : [],
     );
+    if (failed && !matches.length) throw failed.reason;
+    return { matches, complete: !failed };
   }
 
   return {
@@ -109,15 +115,17 @@ export function lyricsService(deps: {
       let pending = inFlight.get(trackId);
       if (!pending) {
         pending = lookUp(song)
-          .then((matches) => {
-            deps.cache.set(key, matches, matches.length ? LYRICS_HIT_TTL_MS : LYRICS_MISS_TTL_MS);
-            return matches;
+          .then((answer) => {
+            const { matches, complete } = answer;
+            if (complete)
+              deps.cache.set(key, matches, matches.length ? LYRICS_HIT_TTL_MS : LYRICS_MISS_TTL_MS);
+            return answer;
           })
           .finally(() => inFlight.delete(trackId));
         inFlight.set(trackId, pending);
       }
       try {
-        return await pending;
+        return (await pending).matches;
       } catch (error) {
         deps.log.warn(
           {

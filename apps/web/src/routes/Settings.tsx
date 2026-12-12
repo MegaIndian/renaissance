@@ -184,9 +184,9 @@ export function Settings() {
             />
           </span>
           <span className="flex flex-col">
-            <span className="font-medium">{t('lyrics.onlineSetting')}</span>
+            <span className="font-medium">{t('settings.onlineLyrics')}</span>
             <span className="text-caption text-muted-foreground">
-              {t('lyrics.onlineSettingHelp')}
+              {t('settings.onlineLyricsHelp')}
             </span>
           </span>
         </label>

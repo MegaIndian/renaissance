@@ -59,14 +59,17 @@ export const OnlineLyricsAnswer = z.object({
 });
 export type OnlineLyricsAnswer = z.infer<typeof OnlineLyricsAnswer>;
 
-/** `/api/get`'s query, or null when the song lacks what LrcLib needs for an exact lookup. */
+/**
+ * `/api/get`'s query, or null when the song lacks what LrcLib's exact lookup matches on (title,
+ * artist, album and length); the search still runs for such a song.
+ */
 export function lrclibGetParams(song: LrclibSong): Record<string, string> | null {
-  if (!song.title.trim() || !song.artist.trim() || !song.duration || song.duration <= 0)
-    return null;
+  if (!song.title.trim() || !song.artist.trim() || !song.album?.trim()) return null;
+  if (!song.duration || song.duration <= 0) return null;
   return {
     track_name: song.title,
     artist_name: song.artist,
-    album_name: song.album ?? '',
+    album_name: song.album,
     duration: String(Math.round(song.duration)),
   };
 }
@@ -94,7 +97,7 @@ export function titleKey(title: string): string {
 /** The artists in a credit, one key each: `A, B & C feat. D` is four. */
 function artistKeys(artist: string): string[] {
   return artist
-    .split(/\s*(?:,|&|;|\/|\bfeat\.?|\bft\.?|\bfeaturing\b|\bx\b|\band\b)\s*/i)
+    .split(/\s*(?:,|&|;|\/|\bfeat\b\.?|\bft\b\.?|\bfeaturing\b|\bx\b|\band\b)\s*/i)
     .map(normalize)
     .filter(Boolean);
 }
@@ -118,15 +121,21 @@ export function durationMatches(song: LrclibSong, record: LrclibRecord): boolean
   return Math.abs(song.duration - record.duration) <= LRCLIB_DURATION_TOLERANCE_S;
 }
 
+/**
+ * The record's synced LRC when it has sung lines, else its plain text when that has any; null for
+ * an instrumental record or one whose text is only tags or empty timings, which the view could
+ * not show.
+ */
 function toMatch(record: LrclibRecord): LyricsMatch | null {
   if (record.instrumental) return null;
   const synced = record.syncedLyrics?.trim() ?? '';
   const plain = record.plainLyrics?.trim() ?? '';
-  const text = synced || plain;
-  if (!text) return null;
+  const useSynced = !!synced && lyricsFromText('', synced)?.synced === true;
+  const text = useSynced ? synced : plain;
+  if (!text || !lyricsFromText('', text)) return null;
   return {
     id: record.id,
-    synced: !!synced,
+    synced: useSynced,
     text,
     title: record.trackName ?? '',
     artist: record.artistName ?? '',

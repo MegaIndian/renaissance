@@ -506,7 +506,7 @@ describe('jellyfinLibrary', () => {
     const { fetch, calls } = fakeFetch({
       '/Items?': (url) => ({
         Items:
-          url.searchParams.get('Ids') === 'jf1'
+          url.searchParams.get('Ids')?.toLowerCase() === 'jf1'
             ? [
                 {
                   ...fireman,
@@ -528,6 +528,7 @@ describe('jellyfinLibrary', () => {
     });
     expect(calls[0]!.headers['authorization']).toContain('Token="caller"');
     expect(await lib.song('caller', 'jf9')).toBeUndefined();
+    expect(await lib.song('caller', 'JF1')).toMatchObject({ title: 'Fireman' });
     expect(
       await jellyfinLibrary({ url: undefined, apiKey: undefined }).song('c', 'x'),
     ).toBeUndefined();

@@ -174,16 +174,30 @@ describe('GET /lyrics/:trackId', () => {
     expect(res2.json()).toEqual({ error: 'upstream_error', service: 'jellyfin' });
   });
 
-  it('keeps the matches of one lookup when the other fails', async () => {
+  it('answers what one lookup found when the other fails, without caching it', async () => {
     const half: LrclibClient = {
       get: async () => {
         throw new HttpError('lrclib', 500);
       },
       search: async () => [record(4)],
     };
-    const { app } = await build({ lrclib: half });
+    const { app, stores } = await build({ lrclib: half });
     const res = await app.inject({ url: '/lyrics/t1', headers: auth() });
     expect(res.json().matches.map((m: { id: number }) => m.id)).toEqual([4]);
+    expect(stores.cache.get('lrclib:t1')).toBeUndefined();
+  });
+
+  it('is a failure, not a cached miss, when one lookup fails and the other finds nothing', async () => {
+    const half: LrclibClient = {
+      get: async () => null,
+      search: async () => {
+        throw new HttpError('lrclib', 429);
+      },
+    };
+    const { app, stores } = await build({ lrclib: half });
+    const res = await app.inject({ url: '/lyrics/t1', headers: auth() });
+    expect(res.statusCode).toBe(502);
+    expect(stores.cache.get('lrclib:t1')).toBeUndefined();
   });
 
   it('is off for the house with RENAISSANCE_LRCLIB_URL=off', async () => {

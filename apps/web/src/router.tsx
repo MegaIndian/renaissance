@@ -87,7 +87,7 @@ export const routes: RouteObject[] = [
       {
         path: 'settings',
         lazy: lazyRoute(
-          withStrings(() => import('./routes/Settings'), ['settings', 'lyrics']),
+          withStrings(() => import('./routes/Settings'), ['settings']),
           (m) => m.Settings,
         ),
       },

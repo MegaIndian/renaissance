@@ -44,7 +44,11 @@ describe('LrcLib queries', () => {
       album_name: 'Royalty Free',
       duration: '201',
     });
-    expect(lrclibGetParams({ ...song, album: undefined })?.['album_name']).toBe('');
+  });
+
+  it('skips the exact lookup without an album, which LrcLib matches on', () => {
+    expect(lrclibGetParams({ ...song, album: undefined })).toBeNull();
+    expect(lrclibGetParams({ ...song, album: ' ' })).toBeNull();
   });
 
   it('skips the exact lookup without a length or an artist', () => {
@@ -84,6 +88,15 @@ describe('sameSong', () => {
     expect(sameSong(duet, record(1))).toBe(true);
     expect(sameSong(song, record(1, { artistName: 'Kevin MacLeod feat. Friend' }))).toBe(true);
     expect(sameSong(song, record(1, { artistName: 'Kevin MacLeod Orchestra' }))).toBe(true);
+  });
+
+  it('does not split a name that only starts like feat or ft', () => {
+    const band = { ...song, artist: 'Feathers' };
+    expect(sameSong(band, record(1, { artistName: 'Feathers' }))).toBe(true);
+    expect(sameSong(band, record(1, { artistName: 'hers' }))).toBe(false);
+    expect(sameSong({ ...song, artist: 'Ftoomsh' }, record(1, { artistName: 'oomsh' }))).toBe(
+      false,
+    );
   });
 
   it('takes any artist when the song has none', () => {
@@ -144,6 +157,15 @@ describe('rankLrclib', () => {
     const [synced, plain] = rankLrclib(song, null, [record(1), record(2, { syncedLyrics: null })]);
     expect(synced).toMatchObject({ id: 1, synced: true, text: '[00:01.00]la la\n[00:03.50]la' });
     expect(plain).toMatchObject({ id: 2, synced: false, text: 'la la\nla' });
+  });
+
+  it('falls back to plain text when the synced text has no sung lines, and drops a record with neither', () => {
+    const tagsOnly = '[ar:Kevin MacLeod]\n[ti:Carefree]';
+    const [plain] = rankLrclib(song, null, [record(1, { syncedLyrics: tagsOnly })]);
+    expect(plain).toMatchObject({ id: 1, synced: false, text: 'la la\nla' });
+    expect(
+      rankLrclib(song, null, [record(2, { syncedLyrics: '[00:01.00]', plainLyrics: '[ti:x]' })]),
+    ).toEqual([]);
   });
 
   it(`offers at most ${LRCLIB_MAX_MATCHES}`, () => {

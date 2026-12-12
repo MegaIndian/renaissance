@@ -189,7 +189,9 @@ export function jellyfinLibrary(options: {
     ): Promise<{ title: string; artist: string; album?: string; duration?: number } | undefined> {
       if (!options.url) return undefined;
       const [item] = await items(token, { Ids: itemId, IncludeItemTypes: 'Audio', Limit: '1' });
-      if (!item || item.Id !== itemId) return undefined;
+      // Jellyfin answers ids as 32 hex digits; the caller may have sent the dashed form.
+      const bare = (id: string) => id.replaceAll('-', '').toLowerCase();
+      if (!item || bare(item.Id) !== bare(itemId)) return undefined;
       const artist = item.Artists?.length ? item.Artists.join(', ') : (item.AlbumArtist ?? '');
       return {
         title: item.Name,

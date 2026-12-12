@@ -187,6 +187,41 @@ describe('Lyrics from LrcLib (F41)', () => {
     expect(asked.length).toBeGreaterThan(0);
   });
 
+  it('says the lyrics could not be loaded when the hub cannot reach Jellyfin', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: 'jellyfin_unreachable' }), { status: 503 }),
+      ),
+    );
+    setHubForTests({ url: 'http://hub.test' } as HubClient);
+    const { main } = await open();
+    expect(
+      await main.findByText('The lyrics could not be loaded', {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(main.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('reads LrcLib turned off for the house as no lyrics', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ error: 'lrclib_off' }), { status: 503 })),
+    );
+    setHubForTests({ url: 'http://hub.test' } as HubClient);
+    const { main } = await open();
+    expect(await main.findByText('No lyrics for this song')).toBeInTheDocument();
+    expect(main.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('keeps the chosen record when the hub offers the matches in another order', async () => {
+    hubAnswers({ matches: [second, first], canSave: false });
+    localStorage.setItem('renaissance.lyrics.choice', JSON.stringify({ t2: first.id }));
+    const { main } = await open();
+    expect(await main.findByText('Morning on the window')).toBeInTheDocument();
+    expect(main.getByText('From LrcLib · Showing match 2 of 2')).toBeInTheDocument();
+  });
+
   it('reads a song the hub cannot find as no lyrics', async () => {
     hubAnswers(404);
     const { main } = await open();

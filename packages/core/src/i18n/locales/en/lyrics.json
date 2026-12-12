@@ -24,8 +24,6 @@
     "saveFailed": "The server did not save the lyrics",
     "saveForbidden": "The server lets only admins save lyrics",
     "removed": "Removed from the server",
-    "removeFailed": "The lyrics could not be removed from the server",
-    "onlineSetting": "Look up lyrics online",
-    "onlineSettingHelp": "When the server has no lyrics for a song, the hub asks LrcLib for them. Off, nothing about what you play is sent. Never while offline."
+    "removeFailed": "The lyrics could not be removed from the server"
   }
 }
