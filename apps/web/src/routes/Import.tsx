@@ -229,8 +229,8 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
   const [sent, setSent] = useState<MissingStates>(new Map());
   const requests = useStoreValue(requestsStore);
   const hub = useStoreValue(hubStore);
-  /** Requests need a hub; without one, Create opens the playlist as before. */
-  const hasHub = hub.client !== null;
+  /** Requests need a hub that answers; without one, Create opens the playlist as before. */
+  const hasHub = hub.client !== null && hub.status === 'ready';
   const simple = useMode() === 'simple';
   const rows = useMemo(() => withChoices(result.rows, choices), [result.rows, choices]);
   const missing = useMemo(() => missingTracks(rows), [rows]);
@@ -269,9 +269,14 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
       }
       return next;
     });
-  /** The playlist's Undo deleted it: the page forgets it, and Create is offered again. */
-  const forget = (playlist: Playlist): void =>
+  /**
+   * The playlist's Undo deleted it: the page forgets it and every row's state, so Create is offered
+   * again and the next Request points every song (joined, already here, or new) at the new one.
+   */
+  const forget = (playlist: Playlist): void => {
     setMade((current) => (current?.id === playlist.id ? null : current));
+    setSent(new Map());
+  };
   const create = (): void => {
     setCreating(true);
     void createImportedPlaylist(name, rows, t, { onUndo: forget }).then((playlist) => {
@@ -302,10 +307,10 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
       setMade(fresh);
       madeHere = {
         name: fresh.name,
-        undo: () => {
-          forget(fresh);
-          void deletePlaylist(fresh, t, { quiet: true });
-        },
+        undo: () =>
+          void deletePlaylist(fresh, t, { quiet: true }).then((deleted) => {
+            if (deleted) forget(fresh);
+          }),
       };
     }
     const source = { kind: 'import' as const, name: playlist.name, playlistId: playlist.id };
@@ -408,7 +413,7 @@ function Review({ result, onAnother }: { result: ImportResult; onAnother: () => 
               <Button
                 tone="secondary"
                 className={simple ? 'w-full sm:w-auto' : ''}
-                disabled={sending || !name.trim() || hub.status !== 'ready'}
+                disabled={sending || !name.trim()}
                 onClick={() => setAsking(true)}
               >
                 {t('import.request.button', { count: toSend.length })}

@@ -35,10 +35,10 @@ export async function createPlaylist(
     addItems('playlist', [playlist]);
     if (!options.quiet)
       toast(t('playlist.created', { name: playlist.name }), {
-        undo: () => {
-          options.onUndo?.(playlist);
-          void deletePlaylist(playlist, t, { quiet: true });
-        },
+        undo: () =>
+          void deletePlaylist(playlist, t, { quiet: true }).then((deleted) => {
+            if (deleted) options.onUndo?.(playlist);
+          }),
       });
     return playlist;
   } catch {

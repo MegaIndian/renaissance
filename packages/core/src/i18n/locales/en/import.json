@@ -71,7 +71,8 @@
       "toastPartial_one": "Requested {{count, number}} of {{total, number}} songs; the hub stopped answering",
       "toastPartial_other": "Requested {{count, number}} of {{total, number}} songs; the hub stopped answering",
       "noArtist": "Can't be requested: the file names no artist",
-      "noHub": "These songs are not in your library. Requests need a hub, and none is connected."
+      "noHub": "These songs are not in your library. Requests need a hub, and none is connected.",
+      "toastBoth": "{{made}} · {{sent}}"
     },
     "openPlaylist": "Open playlist",
     "made": "{{name}} is made. The missing songs can be requested here and go into it as they arrive."

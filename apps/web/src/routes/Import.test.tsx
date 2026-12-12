@@ -5,7 +5,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { requestsStore, setHubForTests } from '../lib/hub';
+import { hubStore, requestsStore, setHubForTests } from '../lib/hub';
 import { setLanguage } from '../lib/i18n';
 import { settingsStore } from '../lib/settings';
 import { request as hubRequest } from '../test/hub';
@@ -346,6 +346,8 @@ describe('Request missing (F62)', () => {
     expect(
       within(missingRow('Mr. Brightside')).getByText("Fetching isn't set up on the server yet"),
     ).toBeInTheDocument();
+    // A failed one can be asked for again, with the one left out.
+    expect(screen.getByRole('button', { name: 'Request 2 missing' })).toBeEnabled();
   });
 
   it('undoes the requests the tap made, not the ones it joined', async () => {
@@ -369,9 +371,9 @@ describe('Request missing (F62)', () => {
     await waitFor(() => expect(calls.playlists).toContain('delete p-road trip'));
     expect(screen.queryByRole('link', { name: 'Open playlist' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Create playlist/ })).toBeInTheDocument();
-    // The cancelled songs can be asked for again; Halo is still on its way for someone else.
-    expect(within(missingRow('Take On Me')).getByText('Cancelled')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Request 20 missing' })).toBeEnabled();
+    // Every song can be asked for again, into the playlist the next tap makes, Halo included.
+    expect(within(missingRow('Take On Me')).queryByText('Requested')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Request 21 missing' })).toBeEnabled();
   });
 
   it('forgets the playlist when its own Undo deletes it', async () => {
@@ -393,23 +395,30 @@ describe('Request missing (F62)', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('road trip is made first');
   });
 
-  it('opens the playlist on Create and offers no requests without a hub', async () => {
-    void setLanguage('en');
-    signInFake();
-    demoLengths();
-    renderApp('/import');
-    const user = userEvent.setup();
-    await drop(csv(sample));
-    await user.click(await screen.findByRole('radio', { name: 'Missing 21' }));
-    expect(
-      screen.getByText(
-        'These songs are not in your library. Requests need a hub, and none is connected.',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Request \d+ missing/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Create playlist with 3 songs' }));
-    expect(await screen.findByRole('heading', { name: 'road trip' })).toBeInTheDocument();
-  });
+  it.each(['off', 'unreachable'] as const)(
+    'opens the playlist on Create and offers no requests when the hub is %s',
+    async (status) => {
+      void setLanguage('en');
+      signInFake();
+      demoLengths();
+      if (status === 'unreachable') {
+        batchHub();
+        hubStore.set((h) => ({ ...h, status }));
+      }
+      renderApp('/import');
+      const user = userEvent.setup();
+      await drop(csv(sample));
+      await user.click(await screen.findByRole('radio', { name: 'Missing 21' }));
+      expect(
+        screen.getByText(
+          'These songs are not in your library. Requests need a hub, and none is connected.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Request \d+ missing/ })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Create playlist with 3 songs' }));
+      expect(await screen.findByRole('heading', { name: 'road trip' })).toBeInTheDocument();
+    },
+  );
 
   it('gives every missing row a line: a repeat follows the first, one with no artist says why', async () => {
     void setLanguage('en');

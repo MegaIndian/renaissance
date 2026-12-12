@@ -91,16 +91,18 @@ export async function requestMissing(
     });
     onChange(new Map(states));
   }
-  const message = [
-    madeHere ? t('import.request.toastMade', { name: madeHere.name }) : '',
+  const said =
     sent === 0
       ? t('import.request.toastFailed')
       : failed
         ? t('import.request.toastPartial', { count: sent, total: rows.length })
-        : t('import.request.toast', { count: sent }),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+        : t('import.request.toast', { count: sent });
+  const message = madeHere
+    ? t('import.request.toastBoth', {
+        made: t('import.request.toastMade', { name: madeHere.name }),
+        sent: said,
+      })
+    : said;
   const undo =
     made.length > 0 || madeHere
       ? () => {
