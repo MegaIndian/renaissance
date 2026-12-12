@@ -1,10 +1,10 @@
 import { greetingKey, sortItems } from '@renaissance/core';
 import type { Track } from '@renaissance/core';
-import { useMemo } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { playNow } from '../lib/actions';
-import { useStrings } from '../lib/i18n';
+import { useStrings, withStrings } from '../lib/i18n';
 import { useMode } from '../lib/mode';
 import { useLibrary, useRecentlyPlayed, useSession } from '../lib/queries';
 import { Button, LinkButton } from '../components/Button';
@@ -15,6 +15,24 @@ import { Row, RowItem } from '../components/Row';
 import { SyncStatus } from '../components/SyncStatus';
 
 const HOME = { kind: 'home' } as const;
+
+/**
+ * Daily mixes (F42): their own chunk with their strings, so the shell carries only this. An optional
+ * row: if its chunk or strings cannot load (offline), Home shows what it had, and the next Home asks
+ * again.
+ */
+function lazyDailyMixesRow() {
+  return lazy(() =>
+    withStrings(() => import('../components/DailyMixesRow'), ['dailyMixes', 'library'])().then(
+      (m) => ({ default: m.DailyMixesRow }),
+      () => {
+        DailyMixesRow = lazyDailyMixesRow();
+        return { default: () => null };
+      },
+    ),
+  );
+}
+let DailyMixesRow = lazyDailyMixesRow();
 
 /**
  * Home (F7, F84). Simple mode, the default: greeting and three rows (My songs, Recently played, Made
@@ -149,6 +167,10 @@ export function Home({ now = new Date() }: { now?: Date }) {
       >
         {trackRow(recent)}
       </Row>
+      {/* Its own row, not "Made for you": present in simple mode only when there are mixes. */}
+      <Suspense fallback={null}>
+        <DailyMixesRow mode={mode} />
+      </Suspense>
       {mode === 'advanced' ? (
         <>
           <Row
