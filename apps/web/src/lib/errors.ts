@@ -2,9 +2,10 @@
  * The error log, player side. Anything that fails where the person would only see "nothing
  * happened" (a sample or song that will not play, a failed call, a crash) is reported here: it goes
  * to the browser console, and in batches to the hub (`POST /log`), which keeps it with the hub's own
- * problems. Settings, Error log reads them back. Never sends a token: URLs lose their query.
+ * problems. Settings, Error log reads them back. Never keeps or sends a token: URLs lose their query,
+ * and the message and detail go through core's `redactLogRow` before they are kept or sent.
  */
-import { createStore } from '@renaissance/core';
+import { createStore, redactLogRow } from '@renaissance/core';
 import type { ClientErrorEntry, ClientErrorReport } from '@renaissance/core';
 
 type Sender = (report: ClientErrorReport) => Promise<unknown>;
@@ -44,12 +45,12 @@ export function reportError(
   detail: Record<string, unknown> = {},
   error?: unknown,
 ): void {
-  const entry: ClientErrorEntry = {
+  const entry: ClientErrorEntry = redactLogRow({
     at: new Date().toISOString(),
     kind: kind.slice(0, 40),
     message: message.slice(0, 500) || kind,
     detail: { ...detail, ...describe(error) },
-  };
+  });
   // The same problem tapped ten times in a row is one row a second, not ten.
   const key = `${entry.kind}|${entry.message}|${JSON.stringify(entry.detail)}`;
   const now = Date.now();

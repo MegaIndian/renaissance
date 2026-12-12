@@ -110,6 +110,69 @@ describe('/log (the error log)', () => {
   });
 });
 
+describe('/log never stores or answers with a token', () => {
+  const TOKEN = '0123456789abcdef0123456789abcdef';
+
+  it('takes tokens out of what the player reports before it is stored and read back', async () => {
+    const { app: hub, stores } = await app(async () => undefined);
+    const auth = { authorization: 'Bearer tok-sahil' };
+    const posted = await hub.inject({
+      method: 'POST',
+      url: '/log',
+      headers: auth,
+      payload: {
+        entries: [
+          {
+            at: new Date().toISOString(),
+            kind: 'playback',
+            message: `GET /Audio/1/universal?api_key=${TOKEN} failed`,
+            detail: {
+              src: `https://jf.home/Audio/1/universal?ApiKey=${TOKEN}`,
+              headers: { 'X-Emby-Token': TOKEN },
+            },
+          },
+        ],
+      },
+    });
+    expect(posted.statusCode).toBe(204);
+    const stored = stores.db.prepare('SELECT message, detail FROM error_log').all();
+    expect(JSON.stringify(stored)).not.toContain(TOKEN);
+    const read = await hub.inject({ method: 'GET', url: '/log', headers: auth });
+    expect(read.body).not.toContain(TOKEN);
+    expect(read.json()[0]).toMatchObject({
+      message: 'GET /Audio/1/universal?api_key=[redacted] failed',
+      detail: {
+        src: 'https://jf.home/Audio/1/universal?ApiKey=[redacted]',
+        headers: { 'X-Emby-Token': '[redacted]' },
+      },
+    });
+  });
+
+  it('answers without the token for a row stored before tokens were taken out', async () => {
+    const { app: hub, stores } = await app(async () => undefined);
+    stores.db
+      .prepare(
+        'INSERT INTO error_log (at, source, level, kind, message, who, detail) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        '2026-12-01T10:00:00.000Z',
+        'web',
+        'error',
+        'playback',
+        `stream ?api_key=${TOKEN}`,
+        'Sahil',
+        JSON.stringify({ authorization: `MediaBrowser Token="${TOKEN}"` }),
+      );
+    const read = await hub.inject({
+      method: 'GET',
+      url: '/log',
+      headers: { authorization: 'Bearer tok-sahil' },
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.body).not.toContain(TOKEN);
+  });
+});
+
 describe('GET /preview/:id when Deezer fails', () => {
   it('a failed call is not remembered as "no preview"', async () => {
     let asked = 0;

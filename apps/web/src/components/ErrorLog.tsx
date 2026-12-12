@@ -1,4 +1,4 @@
-import { HubClientError } from '@renaissance/core';
+import { HubClientError, redactLogRow } from '@renaissance/core';
 import type { ErrorLogRow } from '@renaissance/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,7 @@ import { Button } from './Button';
 /**
  * Settings, Error log: what the player and the hub logged, newest first, read from the hub; this
  * browser's own when the hub cannot be reached. Copy puts it on the clipboard to paste anywhere.
+ * Every row goes through core's `redactLogRow` first, so a token is never shown or copied.
  */
 export function ErrorLog() {
   const { t, i18n } = useTranslation();
@@ -25,21 +26,23 @@ export function ErrorLog() {
     setBusy(true);
     try {
       if (!hub.client) throw new Error('no hub');
-      setRows(await hub.client.errorLog(200));
+      setRows((await hub.client.errorLog(200)).map(redactLogRow));
       setFailed(false);
     } catch (error) {
       // Only admins read the whole house's log; anyone else sees this browser's own.
       setFailed(error instanceof HubClientError && error.status === 403 ? 'admins' : 'away');
       setRows(
-        local.map((e, i) => ({
-          id: -i,
-          at: e.at,
-          source: 'web' as const,
-          level: 'error' as const,
-          kind: e.kind,
-          message: e.message,
-          ...(e.detail ? { detail: e.detail } : {}),
-        })),
+        local.map((e, i) =>
+          redactLogRow({
+            id: -i,
+            at: e.at,
+            source: 'web' as const,
+            level: 'error' as const,
+            kind: e.kind,
+            message: e.message,
+            ...(e.detail ? { detail: e.detail } : {}),
+          }),
+        ),
       );
     } finally {
       setBusy(false);
