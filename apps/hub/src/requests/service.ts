@@ -246,7 +246,7 @@ export function createRequestService(deps: {
       for (const who of [next.requestedBy, ...(next.watchers ?? [])])
         bus.publish(who, { type: 'request', request: next });
       deps.enqueue(next.id);
-      return next;
+      return forViewer(next, profile.id);
     },
 
     /**
@@ -277,7 +277,7 @@ export function createRequestService(deps: {
       }
       for (const who of [next.requestedBy, ...(next.watchers ?? [])])
         bus.publish(who, { type: 'request', request: next });
-      return next;
+      return forViewer(next, profile.id);
     },
   };
 }

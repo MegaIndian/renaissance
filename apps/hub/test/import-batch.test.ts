@@ -283,6 +283,20 @@ describe('POST /requests/batch', () => {
     await app.close();
   });
 
+  it('gives up on a song already here that Jellyfin has not taken in a week', async () => {
+    const jf = mockJellyfin();
+    const { app, stores } = await build(jf);
+    jf.state.down = true;
+    stores.requests.queueAdd(
+      { profile: sahil.id, playlistId: 'p1', itemId: 'jf-halo' },
+      new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
+    );
+    stores.requests.queueAdd({ profile: sahil.id, playlistId: 'p1', itemId: 'jf-fireman' });
+    await app.hub.playlists.sweep();
+    expect(stores.requests.pendingAdds().map((a) => a.itemId)).toEqual(['jf-fireman']);
+    await app.close();
+  });
+
   it('refuses an album in a batch', async () => {
     const { app } = await build();
     const res = await batch(app, [{ kind: 'album', title: 'Lemonade', artist: 'Beyoncé' }]);
@@ -305,6 +319,17 @@ describe('POST /requests/batch', () => {
       await app.inject({ url: `/requests/${request.id}`, headers: auth('tok-mom') })
     ).json() as MusicRequest;
     expect(moms.imports).toEqual([{ name: 'Private mix', profile: mom.id }]);
+    // Retrying answers with the row too, still only the caller's own import.
+    app.hub.stores.requests.update(request.id, { status: 'failed' });
+    const retried = await app.inject({
+      method: 'POST',
+      url: `/requests/${request.id}/retry`,
+      headers: auth('tok-mom'),
+    });
+    expect(retried.statusCode).toBe(202);
+    expect((retried.json() as MusicRequest).imports).toEqual([
+      { name: 'Private mix', profile: mom.id },
+    ]);
     await app.close();
   });
 

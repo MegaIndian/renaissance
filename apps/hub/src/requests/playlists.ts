@@ -18,12 +18,17 @@ import type { Logger } from '../log.js';
 /** How often failed playlist writes are tried again. */
 export const PLAYLIST_SWEEP_MS = 60 * 60 * 1000;
 
+/** A song already on the server that Jellyfin has not taken in this long is given up on. */
+export const PENDING_ADD_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+
 export function importPlaylists(deps: {
   stores: Stores;
   library: JellyfinLibrary;
   log: Pick<Logger, 'warn'>;
+  now?: () => number;
 }) {
   const { stores, library, log } = deps;
+  const now = deps.now ?? Date.now;
   let chain: Promise<void> = Promise.resolve();
 
   /** Runs `job` after every write before it; never rejects. */
@@ -108,13 +113,20 @@ export function importPlaylists(deps: {
         playlistId: link.playlistId,
         itemId,
       });
-      return serial(() => putPending({ id, ...link, itemId }));
+      return serial(() =>
+        putPending({ id, ...link, itemId, addedAt: new Date(now()).toISOString() }),
+      );
     },
 
     /** Playlist writes that failed earlier (Jellyfin away): try each again. */
     sweep(): Promise<void> {
       return serial(async () => {
-        for (const add of stores.requests.pendingAdds()) await putPending(add);
+        for (const add of stores.requests.pendingAdds()) {
+          if (now() - Date.parse(add.addedAt) > PENDING_ADD_MAX_MS) {
+            log.warn({ playlist: add.playlistId }, 'gave up adding a song to its import playlist');
+            stores.requests.addDone(add.id);
+          } else await putPending(add);
+        }
         const byRequest = new Map<string, PlaylistLink[]>();
         for (const link of stores.requests.waitingReadyPlaylists())
           byRequest.set(link.requestId, [...(byRequest.get(link.requestId) ?? []), link]);

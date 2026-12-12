@@ -143,6 +143,7 @@ export interface PendingAdd {
   profile: string;
   playlistId: string;
   itemId: string;
+  addedAt: string;
 }
 
 /** A parked file's state after it was handed to Lidarr. */
@@ -221,7 +222,7 @@ export function requestStore(db: DatabaseSync) {
     'INSERT INTO playlist_adds (profile, playlist_id, item_id, added_at) VALUES (?, ?, ?, ?) RETURNING id',
   );
   const pendingAdds = db.prepare(
-    'SELECT id, profile, playlist_id, item_id FROM playlist_adds ORDER BY id',
+    'SELECT id, profile, playlist_id, item_id, added_at FROM playlist_adds ORDER BY id',
   );
   const addDone = db.prepare('DELETE FROM playlist_adds WHERE id = ?');
 
@@ -391,7 +392,7 @@ export function requestStore(db: DatabaseSync) {
       appended.run(now.toISOString(), linkId);
     },
     /** A song already on the server, to go into an import playlist; kept until Jellyfin took it. */
-    queueAdd(add: Omit<PendingAdd, 'id'>, now = new Date()): number {
+    queueAdd(add: Omit<PendingAdd, 'id' | 'addedAt'>, now = new Date()): number {
       const row = addPending.get(add.profile, add.playlistId, add.itemId, now.toISOString()) as {
         id: number;
       };
@@ -404,12 +405,14 @@ export function requestStore(db: DatabaseSync) {
           profile: string;
           playlist_id: string;
           item_id: string;
+          added_at: string;
         }[]
       ).map((r) => ({
         id: r.id,
         profile: r.profile,
         playlistId: r.playlist_id,
         itemId: r.item_id,
+        addedAt: r.added_at,
       }));
     },
     /** The song is in the playlist, or the playlist is gone: never tried again. */
