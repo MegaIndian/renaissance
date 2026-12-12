@@ -1,8 +1,9 @@
 /**
  * The phone half of playback (ADR 0003, F21): core's `AudioPort` over react-native-track-player.
  * RNTP keeps its own queue; here it holds at most two items, the current stream and the preloaded
- * next one, so RNTP buffers the next song and moves onto it by itself when this one ends (as
- * gapless as RNTP's player allows). That move is reported to core as `ended`, and core's `takeOver`
+ * next one, and RNTP moves onto the next by itself when this one ends. RNTP's iOS player does not
+ * request a queued stream before that moment, so the next song is downloaded into the cache while
+ * this one plays (`prefetch.ts`) and RNTP is handed the local file: the switch reads from disk. That move is reported to core as `ended`, and core's `takeOver`
  * then adopts the stream already playing. Every RNTP call is chained, so a fast Next, Next, Pause
  * runs in the order it was pressed. Playback continues in the background (UIBackgroundModes audio).
  */
@@ -11,6 +12,8 @@ import TrackPlayer, { Event, State } from 'react-native-track-player';
 import type { AddTrack } from 'react-native-track-player';
 
 import { debug } from './log';
+import { clearPrefetched, filePrefetcher } from './prefetch';
+import type { Fetching, Prefetcher } from './prefetch';
 
 export interface StreamInfo {
   title?: string;
@@ -24,6 +27,7 @@ let setup: Promise<void> | null = null;
 
 /** Set the native player up once per process; a second call (a reload in development) is fine. */
 export function setupPlayer(): Promise<void> {
+  if (!setup) clearPrefetched();
   setup ??= TrackPlayer.setupPlayer({ autoHandleInterruptions: true })
     .catch((error: unknown) => {
       // "The player has already been initialized" after a JS reload: carry on with it.
@@ -45,10 +49,14 @@ export class RntpAudioPort implements AudioPort {
   private lastPosition = 0;
   private lastDuration = 0;
   private subscriptions: { remove(): void }[];
+  /** Streams fetched ahead into the cache: stream URL to local file. */
+  private local = new Map<string, string>();
+  private fetching: { url: string; task: Fetching } | null = null;
 
   constructor(
     private readonly describe: (url: string) => StreamInfo | undefined = () => undefined,
     private readonly ready: () => Promise<void> = setupPlayer,
+    private readonly prefetcher: Prefetcher = filePrefetcher,
   ) {
     this.subscriptions = [
       TrackPlayer.addEventListener(Event.PlaybackProgressUpdated, (e) => {
@@ -66,8 +74,8 @@ export class RntpAudioPort implements AudioPort {
         }
       }),
       TrackPlayer.addEventListener(Event.PlaybackActiveTrackChanged, (e) => {
-        if (this.moving || !e.track || e.track.url !== this.preloadedUrl) return;
-        if (e.lastTrack?.url !== this.currentUrl) return;
+        if (this.moving || !e.track || streamOf(e.track) !== this.preloadedUrl) return;
+        if (!e.lastTrack || streamOf(e.lastTrack) !== this.currentUrl) return;
         this.advancedTo = this.preloadedUrl;
         this.emit({ type: 'ended' });
       }),
@@ -119,7 +127,65 @@ export class RntpAudioPort implements AudioPort {
 
   private item(url: string): AddTrack {
     const info = this.describe(url) ?? {};
-    return { id: url, url, ...info };
+    return { id: url, url: this.local.get(url) ?? url, ...info };
+  }
+
+  /** Fetch the preloaded stream ahead; once on disk, swap RNTP's queued item for the file. */
+  private fetchAhead(url: string): void {
+    if (this.fetching?.url === url || this.local.has(url)) return;
+    this.fetching?.task.cancel();
+    this.fetching = null;
+    let task: Fetching;
+    try {
+      task = this.prefetcher.fetch(url);
+    } catch (error) {
+      // No room in the cache, say: the next song streams as before.
+      debug('fetching ahead failed; the next song streams', error);
+      return;
+    }
+    this.fetching = { url, task };
+    task.done.then(
+      (file) => {
+        if (this.fetching?.task === task) this.fetching = null;
+        // Moved on meanwhile, or RNTP is about to: the streamed item stays.
+        if (this.preloadedUrl !== url || !this.currentUrl || this.nearEnd()) {
+          this.prefetcher.discard(file);
+          return;
+        }
+        this.local.set(url, file);
+        void this.move(async () => {
+          if (this.preloadedUrl !== url) return;
+          await TrackPlayer.removeUpcomingTracks();
+          await TrackPlayer.add(this.item(url));
+        });
+      },
+      (error: unknown) => {
+        if (this.fetching?.task === task) this.fetching = null;
+        debug('fetching ahead failed; the next song streams', error);
+      },
+    );
+  }
+
+  /**
+   * Drop fetched files and downloads for streams that are neither playing nor next. The files are
+   * deleted on the call chain, after the RNTP calls queued before them have moved off those files.
+   */
+  private prune(): void {
+    if (this.fetching && this.fetching.url !== this.preloadedUrl) {
+      this.fetching.task.cancel();
+      this.fetching = null;
+    }
+    const stale: string[] = [];
+    for (const [url, file] of this.local) {
+      if (url === this.currentUrl || url === this.preloadedUrl) continue;
+      this.local.delete(url);
+      stale.push(file);
+    }
+    if (stale.length) {
+      void this.run(async () => {
+        for (const file of stale) this.prefetcher.discard(file);
+      });
+    }
   }
 
   load(url: string, position = 0): void {
@@ -133,6 +199,7 @@ export class RntpAudioPort implements AudioPort {
       await TrackPlayer.add(this.item(url));
       if (position > 0) await TrackPlayer.seekTo(position);
     });
+    this.prune();
   }
 
   play(): Promise<void> {
@@ -155,11 +222,15 @@ export class RntpAudioPort implements AudioPort {
   preload(url: string | null): void {
     if (url === this.preloadedUrl) return;
     this.preloadedUrl = url;
+    if (this.currentUrl) {
+      void this.move(async () => {
+        await TrackPlayer.removeUpcomingTracks();
+        if (url) await TrackPlayer.add(this.item(url));
+      });
+    }
+    this.prune();
     if (!this.currentUrl) return;
-    void this.move(async () => {
-      await TrackPlayer.removeUpcomingTracks();
-      if (url) await TrackPlayer.add(this.item(url));
-    });
+    if (url) this.fetchAhead(url);
   }
 
   takeOver(url: string): boolean {
@@ -176,6 +247,7 @@ export class RntpAudioPort implements AudioPort {
       const index = await TrackPlayer.getActiveTrackIndex();
       if (index) await TrackPlayer.remove([...Array(index).keys()]);
     });
+    this.prune();
     return true;
   }
 
@@ -198,5 +270,11 @@ export class RntpAudioPort implements AudioPort {
     this.currentUrl = null;
     this.preloadedUrl = null;
     void this.run(() => TrackPlayer.reset());
+    this.prune();
   }
+}
+
+/** The stream URL an RNTP item stands for: its id, since a fetched-ahead item plays a file. */
+function streamOf(track: { id?: unknown; url: unknown }): unknown {
+  return typeof track.id === 'string' ? track.id : track.url;
 }

@@ -29,12 +29,15 @@ the sign-in address rules and the persisted queue format.
    writes in transactions and in chunks under SQLite's bound-parameter limit. Sign-out deletes the
    database file. When SQLite cannot open, core's `MemoryLibraryStore` holds the library for the run.
 4. **Playback is core's `Player` over an RNTP `AudioPort`.** RNTP's own queue holds at most two
-   items: the current stream and the preloaded next one, so RNTP buffers the next song and moves
-   onto it by itself (as gapless as its player is). That move is reported to core as `ended`, and
+   items: the current stream and the preloaded next one, and RNTP moves onto the next by itself.
+   RNTP's iOS player (SwiftAudioEx) swaps one AVPlayer's item at the end, so a queued stream is not
+   requested before then; the next song is therefore downloaded into the cache while this one plays
+   (expo-file-system, already linked by `expo`) and RNTP's queued item is swapped for the local file,
+   so the switch reads from disk. A failed or late download leaves the streamed item. That move is reported to core as `ended`, and
    core's `takeOver` adopts the stream already playing; a Next press with the next song buffered
    skips onto it. The universal endpoint is asked only for containers AVPlayer and ExoPlayer play
    (`containers` on the adapter), so Opus, Vorbis and WebM arrive as mp3. Background audio is on
-   (`UIBackgroundModes: audio`); remote and lock-screen controls come with their own change.
+   (`UIBackgroundModes: audio`); remote and lock-screen controls come with their own change (#80).
 5. **Styles read `@renaissance/design` tokens through `useTheme`**, as the phase 0 shell did, not
    NativeWind. NativeWind 4 needs Tailwind 3 beside the web's Tailwind 4 in one hoisted workspace and
    NativeWind 5 is a release candidate; the tokens are the same values either way.

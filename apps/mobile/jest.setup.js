@@ -36,4 +36,24 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000
 
 jest.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'en' }] }));
 
+// No downloads in unit tests: fetching ahead never finishes, so the next song streams.
+jest.mock('expo-file-system', () => {
+  class Directory {
+    exists = false;
+    create() {}
+    delete() {}
+  }
+  class File {
+    exists = false;
+    delete() {}
+  }
+  class DownloadTask {
+    downloadAsync() {
+      return new Promise(() => {});
+    }
+    cancel() {}
+  }
+  return { Directory, File, DownloadTask, Paths: { cache: '/cache' } };
+});
+
 jest.mock('react-native-track-player', () => jest.requireActual('./src/test/track-player-mock'));

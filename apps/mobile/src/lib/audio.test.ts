@@ -2,6 +2,8 @@ import type { AudioEvent } from '@renaissance/core';
 import TrackPlayer from 'react-native-track-player';
 
 import { RntpAudioPort, setupPlayer } from './audio';
+import { extensionFor, id3Length } from './prefetch';
+import type { Prefetcher } from './prefetch';
 
 // The in-memory RNTP from jest.setup.js.
 const rntp = jest.requireMock('react-native-track-player') as {
@@ -190,5 +192,152 @@ describe('RntpAudioPort', () => {
     audio.pause();
     await audio.play();
     expect(rntp.state.calls.at(-1)).toEqual(['play']);
+  });
+
+  describe('fetching the next song ahead', () => {
+    /** A prefetcher whose downloads the test finishes by hand. */
+    function fake() {
+      const pending = new Map<
+        string,
+        { resolve: (uri: string) => void; reject: (e: Error) => void }
+      >();
+      const cancelled: string[] = [];
+      const discarded: string[] = [];
+      const prefetcher: Prefetcher = {
+        fetch: (url) => ({
+          done: new Promise<string>((resolve, reject) => pending.set(url, { resolve, reject })),
+          cancel: () => cancelled.push(url),
+        }),
+        discard: (uri) => discarded.push(uri),
+      };
+      const events: AudioEvent[] = [];
+      const audio = new RntpAudioPort(
+        () => ({ duration: 100 }),
+        () => Promise.resolve(),
+        prefetcher,
+      );
+      audio.on((e) => events.push(e));
+      return { audio, events, pending, cancelled, discarded };
+    }
+
+    it('starts the download as soon as the next song is known and swaps the queued item for the file', async () => {
+      const { audio, pending } = fake();
+      audio.load('u1');
+      audio.preload('u2');
+      await flush();
+      // Requested at the start of the current song, not at its end.
+      expect([...pending.keys()]).toEqual(['u2']);
+      pending.get('u2')!.resolve('file:///cache/u2.flac');
+      await flush();
+      expect(rntp.state.queue).toEqual([
+        expect.objectContaining({ id: 'u1', url: 'u1' }),
+        expect.objectContaining({ id: 'u2', url: 'file:///cache/u2.flac' }),
+      ]);
+    });
+
+    it('moving onto the fetched file is still the end of the song, matched by its stream id', async () => {
+      const { audio, events, pending } = fake();
+      audio.load('u1');
+      audio.preload('u2');
+      pending.get('u2')!.resolve('file:///cache/u2.flac');
+      await flush();
+      rntp.state.active = 1;
+      rntp.emit(rntp.Event.PlaybackActiveTrackChanged, {
+        lastTrack: { id: 'u1', url: 'u1' },
+        track: { id: 'u2', url: 'file:///cache/u2.flac' },
+      });
+      expect(events).toEqual([{ type: 'ended' }]);
+      expect(audio.takeOver('u2')).toBe(true);
+    });
+
+    it('a next song that changes cancels its download, and a late file is thrown away', async () => {
+      const { audio, pending, cancelled, discarded } = fake();
+      audio.load('u1');
+      audio.preload('u2');
+      audio.preload('u3');
+      expect(cancelled).toEqual(['u2']);
+      pending.get('u2')!.resolve('file:///cache/u2.flac');
+      await flush();
+      expect(discarded).toEqual(['file:///cache/u2.flac']);
+      expect(rntp.state.queue.map((t) => t.url)).toEqual(['u1', 'u3']);
+    });
+
+    it('a file fetched too close to the end is not swapped in', async () => {
+      const { audio, pending, discarded } = fake();
+      audio.load('u1');
+      audio.preload('u2');
+      await flush();
+      rntp.emit(rntp.Event.PlaybackProgressUpdated, { position: 99, duration: 100 });
+      pending.get('u2')!.resolve('file:///cache/u2.flac');
+      await flush();
+      expect(discarded).toEqual(['file:///cache/u2.flac']);
+      expect(rntp.state.queue.map((t) => t.url)).toEqual(['u1', 'u2']);
+    });
+
+    it('a failed download leaves the streamed item queued', async () => {
+      const { audio, pending } = fake();
+      audio.load('u1');
+      audio.preload('u2');
+      pending.get('u2')!.reject(new Error('offline'));
+      await flush();
+      expect(rntp.state.queue.map((t) => t.url)).toEqual(['u1', 'u2']);
+    });
+
+    it('the file of a song that is neither playing nor next is deleted', async () => {
+      const { audio, pending, discarded } = fake();
+      audio.load('u1');
+      audio.preload('u2');
+      pending.get('u2')!.resolve('file:///cache/u2.flac');
+      await flush();
+      expect(audio.takeOver('u2')).toBe(true);
+      audio.preload('u3');
+      expect(discarded).toEqual([]);
+      audio.load('u9');
+      // Deleted only once RNTP has been reset off that file.
+      expect(discarded).toEqual([]);
+      await flush();
+      expect(discarded).toEqual(['file:///cache/u2.flac']);
+      expect(rntp.state.calls.at(-1)).toEqual(['add', 'u9']);
+    });
+
+    it('a prefetcher that throws at once (no room in the cache) leaves the next song streaming', async () => {
+      const audio = new RntpAudioPort(
+        () => undefined,
+        () => Promise.resolve(),
+        {
+          fetch: () => {
+            throw new Error('disk full');
+          },
+          discard: () => undefined,
+        },
+      );
+      audio.load('u1');
+      expect(() => audio.preload('u2')).not.toThrow();
+      await flush();
+      expect(rntp.state.queue.map((t) => t.url)).toEqual(['u1', 'u2']);
+    });
+  });
+
+  it('names the container a fetched file starts with', () => {
+    const bytes = (text: string, ...extra: number[]) =>
+      Uint8Array.from([...text].map((c) => c.charCodeAt(0)).concat(extra));
+    expect(extensionFor(bytes('fLaC'))).toBe('flac');
+    expect(extensionFor(bytes('OggS'))).toBe('ogg');
+    expect(extensionFor(bytes('RIFF\0\0\0\0WAVE'))).toBe('wav');
+    expect(extensionFor(bytes('\0\0\0\x20ftypM4A '))).toBe('m4a');
+    expect(extensionFor(Uint8Array.from([0xff, 0xfb, 0x90]))).toBe('mp3');
+    // ADTS AAC: the same sync bits, layer 00.
+    expect(extensionFor(Uint8Array.from([0xff, 0xf1, 0x50]))).toBe('aac');
+    expect(extensionFor(Uint8Array.from([0xff, 0xf9, 0x50]))).toBe('aac');
+    expect(extensionFor(bytes('<html>'))).toBeNull();
+    expect(extensionFor(bytes('ID3'))).toBeNull();
+  });
+
+  it('measures an ID3 tag so the container after it is the one named', () => {
+    // Size 0x00 0x00 0x02 0x01 synchsafe = 257, plus the 10-byte header.
+    expect(id3Length(Uint8Array.from([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 2, 1]))).toBe(267);
+    // With a footer flag.
+    expect(id3Length(Uint8Array.from([0x49, 0x44, 0x33, 4, 0, 0x10, 0, 0, 0, 5]))).toBe(25);
+    expect(id3Length(Uint8Array.from([0x66, 0x4c, 0x61, 0x43, 0, 0, 0, 0, 0, 0]))).toBe(0);
   });
 });
