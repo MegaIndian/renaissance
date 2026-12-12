@@ -27,11 +27,23 @@ that and leave two queues to reconcile when casting stops.
    The cast code gets the page's player, store and helpers handed in rather than importing them, so
    the shell's chunks are unchanged.
 5. The page's Content-Security-Policy allows exactly the three scripts Google's sender loads, by
-   full path: `https://www.gstatic.com/cv/js/sender/v1/cast_sender.js`, the framework it adds
+   full path: `www.gstatic.com/cv/js/sender/v1/cast_sender.js`, the framework it adds
    (`.../cast/sdk/libs/sender/1.0/cast_framework.js`) and Chrome's versioned sender under
-   `.../eureka/clank/`. Nothing else on gstatic, no `unsafe-*`, no frames: the sender adds none.
-   Connections are already `connect-src *`. `e2e/cast.spec.ts` loads the built page with stand-in
-   scripts and checks the page's own policy lets those three load and blocks the rest. The `clank`
+   `.../eureka/clank/`. The sources carry no scheme on purpose: the sender adds the other two by
+   protocol-relative address (`//www.gstatic.com/...`), so on a plain-http page they are requested
+   over http, and a scheme-less source matches the page's own scheme and its https upgrade (CSP3
+   "scheme-part match"): http or https on an http page, https only on an https page. The http page
+   that can cast is `http://localhost` or `http://127.0.0.1` (secure contexts; an http LAN address is
+   not one, so the cast button says why and the sender never loads there). On those, the framework
+   and the `clank` sender come from gstatic unencrypted once Cast is pressed: accepted, since the
+   sender loads only on that press or a rejoin, and an https page is unaffected. Nothing else on
+   gstatic, no `unsafe-*`, no frames: the sender adds none. Its last fallback, the old Cast
+   extension's `chrome-extension://` sender, is tried only when no `clank` sender loads; it is not
+   in the policy, and only an installed extension with those ids could answer it. Connections are
+   already `connect-src *`.
+   `e2e/cast.spec.ts` loads the built page on `http://localhost` and `http://127.0.0.1` with a
+   stand-in sender that adds its scripts by protocol-relative address as the real one does, and
+   checks the page's own policy lets those load and blocks the rest. The `clank`
    entry stays a folder: the sender picks the file by Chrome's version. The paths hold only after
    no redirect: CSP stops checking paths once a request has been redirected to another origin, so
    the server must not redirect script requests from its own origin elsewhere (it does not).

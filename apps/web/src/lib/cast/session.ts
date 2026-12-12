@@ -80,10 +80,11 @@ function connect(h: CastHost, sdk: CastSdk, ctx: CastContextLike, rejoin = false
   const port = new RemoteAudioPort(control, { describe: (track) => describe(h, track) });
   const { status, volume } = h.player.snapshot;
   active = { control, port, localVolume: volume };
-  // The slider shows the TV's volume while casting, whichever remote changed it; setting it sends
-  // it to the TV, whose report of it must not set it again.
+  // The slider shows the TV's volume while casting, whichever remote changed it, from the moment
+  // the TV says it; setting it sends it to the TV, whose report of it must not set it again. Until
+  // the TV has said it, nothing is sent (`CastControl.setVolume`).
   let following = false;
-  control.onVolume((level) => {
+  const showTvVolume = (level: number): void => {
     if (following || Math.abs(level - h.player.snapshot.volume) <= 0.005) return;
     following = true;
     try {
@@ -91,7 +92,9 @@ function connect(h: CastHost, sdk: CastSdk, ctx: CastContextLike, rejoin = false
     } finally {
       following = false;
     }
-  });
+  };
+  control.onVolume(showTvVolume);
+  const resume = !rejoin && (status === 'playing' || status === 'loading');
   h.player.setOutput(
     {
       audio: port,
@@ -100,14 +103,30 @@ function connect(h: CastHost, sdk: CastSdk, ctx: CastContextLike, rejoin = false
       network: () => 'wifi',
       settings: () => castPlaybackSettings(h.settings()),
     },
-    !rejoin && (status === 'playing' || status === 'loading'),
+    resume,
   );
+  const tvVolume = control.volume();
+  if (tvVolume !== null) showTvVolume(tvVolume);
   if (rejoin) follow(h, control);
   h.remember(true);
   const device = ctx.getCurrentSession()?.getCastDevice().friendlyName || h.t('cast.aTv');
   h.state.set({ status: 'on', device });
-  h.toast(h.t(rejoin ? 'cast.rejoined' : 'cast.playingOn', { device }));
+  // What the TV does now: plays the song, holds it paused until Play, or waits for one.
+  const said = rejoin
+    ? 'cast.rejoined'
+    : resume
+      ? 'cast.playingOn'
+      : currentSong(h)
+        ? 'cast.pausedOn'
+        : 'cast.readyOn';
+  h.toast(h.t(said, { device }));
   joined?.();
+}
+
+/** Whether the queue has a song at its current place. */
+function currentSong(h: CastHost): boolean {
+  const { queue } = h.player.snapshot;
+  return queue.items[queue.index] !== undefined;
 }
 
 /**

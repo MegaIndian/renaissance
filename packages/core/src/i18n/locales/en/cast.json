@@ -5,11 +5,13 @@
     "stop": "Stop casting to {{device}}",
     "connecting": "Connecting to a TV…",
     "playingOn": "Playing on {{device}}",
+    "pausedOn": "Paused on {{device}}",
+    "readyOn": "Ready on {{device}}",
     "backHere": "Playing on this device again",
     "ended": "Casting stopped; the song is paused here",
     "failed": "Could not cast to that TV",
     "aTv": "the TV",
-    "rejoined": "Still playing on {{device}}",
+    "rejoined": "Still casting to {{device}}",
     "localhost": "The TV can't reach a server at localhost. Sign in with the server's network address to cast."
   }
 }

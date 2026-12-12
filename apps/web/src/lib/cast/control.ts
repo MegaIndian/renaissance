@@ -72,6 +72,8 @@ function trackIdOf(customData: unknown): string | null {
 }
 
 export interface CastControl extends RemoteControl {
+  /** The TV's volume, or null until the receiver has reported it. */
+  volume(): number | null;
   /** The TV's volume as it changes (from the app or its own remote). */
   onVolume(listener: (volume: number) => void): () => void;
   /** Stop listening to the receiver (casting ended). */
@@ -104,6 +106,12 @@ export function createCastControl(
    */
   let sentVolumes: { level: number; at: number }[] = [];
   let sendingVolume = false;
+  /**
+   * The TV's volume as last reported or sent, null until the receiver says it: the `RemotePlayer`
+   * starts at 1 before it connects, so its own value is not the TV's.
+   */
+  const reported = context.getCurrentSession()?.getVolume?.();
+  let level: number | null = typeof reported === 'number' ? reported : null;
   const isEcho = (level: number): boolean => {
     const recent = now() - ECHO_MS;
     sentVolumes = sentVolumes.filter((sent) => sent.at >= recent);
@@ -113,7 +121,9 @@ export function createCastControl(
   const onChange = (event: { field: string; value: unknown }): void => {
     media = context.getCurrentSession()?.getMediaSession() ?? media;
     if (event.field === 'volumeLevel' && typeof event.value === 'number') {
-      if (sendingVolume || isEcho(event.value)) return;
+      // A late echo of a level sent during a drag is not where the TV is now.
+      if (level !== null && (sendingVolume || isEcho(event.value))) return;
+      level = event.value;
       for (const listener of volumeListeners) listener(event.value);
       return;
     }
@@ -170,7 +180,9 @@ export function createCastControl(
       controller.seek();
     },
     setVolume(volume: number) {
-      if (sendingVolume) return;
+      // Until the TV has said its volume, a level sent would be the laptop's, not a change to it.
+      if (sendingVolume || level === null || Math.abs(volume - level) < 0.005) return;
+      level = volume;
       sentVolumes.push({ level: volume, at: now() });
       remote.volumeLevel = volume;
       sendingVolume = true;
@@ -191,6 +203,9 @@ export function createCastControl(
         position: typeof estimated === 'number' && estimated >= 0 ? estimated : remote.currentTime,
         playing: state === 'playing' || state === 'buffering',
       };
+    },
+    volume() {
+      return level;
     },
     on(listener) {
       listeners.add(listener);

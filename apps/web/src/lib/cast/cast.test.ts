@@ -26,6 +26,8 @@ function fakeSdk(
     holdLoads?: boolean;
     /** The receiver reports a volume change before `setVolumeLevel` returns, as a stub SDK may. */
     echoVolume?: boolean;
+    /** The TV's volume as the session first reports it; null until the receiver says it. */
+    tvVolume?: number | null;
   } = {},
 ) {
   const log: string[] = [];
@@ -56,6 +58,7 @@ function fakeSdk(
             getEstimatedTime: () => playing?.time ?? 0,
           },
     getCastDevice: () => ({ friendlyName: options.device ?? 'Living Room TV' }),
+    getVolume: () => (options.tvVolume === undefined ? 1 : options.tvVolume),
   };
   let current: typeof castSession | null = null;
   const remote = {
@@ -435,6 +438,30 @@ describe('createCastControl', () => {
     expect(volumes).toEqual([0.8]);
   });
 
+  it('sends no volume until the TV has said its own, then only changes to it', () => {
+    const fake = fakeSdk({ tvVolume: null });
+    fake.context.requestSession();
+    const control = createCastControl(fake.sdk, fake.context);
+    const volumes: number[] = [];
+    control.onVolume((v) => volumes.push(v));
+    expect(control.volume()).toBeNull();
+    control.setVolume(0.99); // the laptop's level, before the TV has said its own
+    expect(fake.log).toEqual([]);
+    fake.change('volumeLevel', 0.6);
+    expect(control.volume()).toBe(0.6);
+    expect(volumes).toEqual([0.6]);
+    control.setVolume(0.6); // already there
+    control.setVolume(0.65);
+    expect(fake.log).toEqual(['volume 0.65']);
+    expect(control.volume()).toBe(0.65);
+  });
+
+  it('takes the TV’s volume from the session when it already knows it', () => {
+    const fake = fakeSdk({ tvVolume: 0.4 });
+    fake.context.requestSession();
+    expect(createCastControl(fake.sdk, fake.context).volume()).toBe(0.4);
+  });
+
   it('says which of this app’s songs the receiver plays and where, or null', () => {
     const fake = fakeSdk();
     fake.context.requestSession();
@@ -495,12 +522,11 @@ describe('casting session', () => {
     player.seek(50);
     player.setVolume(0.2);
     expect(fake.log).toEqual(['pause', 'seek 50', 'volume 0.2']);
-    // The TV's own remote changes the volume: the slider follows, and its echo sends nothing.
+    // The TV's own remote changes the volume: the slider follows, and nothing is sent back.
     fake.change('volumeLevel', 0.45);
     expect(player.snapshot.volume).toBe(0.45);
-    expect(fake.log.at(-1)).toBe('volume 0.45');
     fake.change('volumeLevel', 0.45);
-    expect(fake.log.filter((l) => l === 'volume 0.45')).toHaveLength(1);
+    expect(fake.log.filter((l) => l.startsWith('volume'))).toEqual(['volume 0.2']);
     void player.play();
     fake.change('playerState', 'PLAYING');
     // The song ends on the TV: the next one goes there.
@@ -658,7 +684,7 @@ describe('casting after a reload', () => {
     fake.plays('t2', 'PLAYING', 77);
     await rejoinCasting(castHost);
     expect(castStore.get()).toEqual({ status: 'on', device: 'Den' });
-    expect(toastStore.get()?.message).toBe('Still playing on Den');
+    expect(toastStore.get()?.message).toBe('Still casting to Den');
     expect(player.snapshot).toMatchObject({ status: 'playing', position: 77 });
     expect(player.snapshot.queue.index).toBe(1);
     expect(fake.loads).toEqual([]);
@@ -834,6 +860,58 @@ describe('casting after a reload', () => {
     expect(fake.log.filter((l) => l.startsWith('volume'))).toEqual(['volume 0.33']);
     fake.change('volumeLevel', 0.7); // the TV's own remote
     expect(player.snapshot.volume).toBe(0.7);
+  });
+
+  it('the slider shows the TV’s volume from the start, so the first nudge moves it from there', async () => {
+    const fake = fakeSdk({ tvVolume: 0.6 });
+    installSdk(fake);
+    const { player } = newPlayer();
+    player.setVolume(0.99);
+    player.playTracks(tracks.slice(0, 2), 0);
+    await startCasting(castHost);
+    await flush();
+    expect(player.snapshot.volume).toBe(0.6);
+    expect(fake.log.filter((l) => l.startsWith('volume'))).toEqual([]);
+    player.setVolume(0.62);
+    expect(fake.log.filter((l) => l.startsWith('volume'))).toEqual(['volume 0.62']);
+    stopCasting();
+    expect(player.snapshot.volume).toBe(0.99);
+  });
+
+  it('a TV that reports its volume late: nothing is sent until it does, then the slider takes it', async () => {
+    const fake = fakeSdk({ tvVolume: null });
+    installSdk(fake);
+    const { player } = newPlayer();
+    player.setVolume(0.99);
+    player.playTracks(tracks.slice(0, 2), 0);
+    await startCasting(castHost);
+    await flush();
+    player.setVolume(0.95);
+    expect(fake.log.filter((l) => l.startsWith('volume'))).toEqual([]);
+    fake.change('volumeLevel', 0.6);
+    expect(player.snapshot.volume).toBe(0.6);
+    player.setVolume(0.62);
+    expect(fake.log.filter((l) => l.startsWith('volume'))).toEqual(['volume 0.62']);
+  });
+
+  it('casting a paused song says it waits paused on the TV', async () => {
+    const fake = fakeSdk();
+    installSdk(fake);
+    const { player } = newPlayer();
+    player.restore(replace(player.snapshot.queue, tracks.slice(0, 2), 0), 12);
+    await startCasting(castHost);
+    await flush();
+    expect(player.snapshot.status).toBe('paused');
+    expect(toastStore.get()?.message).toBe('Paused on Living Room TV');
+    expect(fake.loads).toEqual([]);
+  });
+
+  it('casting with nothing queued says the TV is ready', async () => {
+    installSdk(fakeSdk());
+    newPlayer();
+    await startCasting(castHost);
+    await flush();
+    expect(toastStore.get()?.message).toBe('Ready on Living Room TV');
   });
 
   it('a server signed in to as localhost cannot be cast from, and says why', async () => {

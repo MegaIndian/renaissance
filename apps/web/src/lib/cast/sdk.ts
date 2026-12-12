@@ -15,6 +15,8 @@ export interface CastSessionLike {
   loadMedia(request: unknown): Promise<string | undefined | void>;
   getMediaSession(): CastMediaSessionLike | null;
   getCastDevice(): { friendlyName?: string };
+  /** The receiver's volume, 0 to 1, or null before the receiver has said it. */
+  getVolume?(): number | null | undefined;
 }
 
 export interface CastContextLike {
