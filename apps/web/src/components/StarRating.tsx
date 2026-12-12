@@ -4,10 +4,8 @@ import { iconPaths } from '@renaissance/design';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { libraryStore } from '../lib/library';
 import { titleOf } from '../lib/names';
-import { setRating } from '../lib/ratings';
-import { useStoreSlice } from '../lib/useStore';
+import { setRating, useRating } from '../lib/ratings';
 import { Icon } from './Icon';
 import { focusRing } from './focus';
 
@@ -41,13 +39,14 @@ function StarGlyph({ fill, className }: { fill: 'full' | 'half' | 'empty'; class
  * Half-star rating as a radio group (F18): ten native radios, two per star, so Tab enters the group
  * once and the arrow keys step half a star without wrapping; Home is half a star, End five, Delete or Backspace
  * clears. Each radio is named "3.5 stars", and the group by `label`. The pointer picks the left or
- * right half of a star, and hovering previews. Mirrored on mobile by name.
+ * right half of a star, and hovering previews until the rating changes or a key is pressed.
  */
 export function StarRating({
   value,
   onChange,
   label,
   size = 'md',
+  autoFocus = false,
 }: {
   /** Half stars, or `undefined` when unrated. */
   value: number | undefined;
@@ -55,12 +54,16 @@ export function StarRating({
   onChange: (stars: number | null) => void;
   label: string;
   size?: 'sm' | 'md' | 'lg';
+  /** A dialog's first focus: the checked star, or half a star when unrated (`Dialog` honours it). */
+  autoFocus?: boolean;
 }) {
   const { t } = useTranslation();
   const name = useId();
   const group = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<number | undefined>(undefined);
-  const shown = hover ?? value;
+  // A preview is kept with the rating it was made over: once the rating moves (a key, an undo, a
+  // push, a tap that never sends a mouseleave), the stars show the rating again.
+  const [hover, setHover] = useState<{ over: number; at: number | undefined } | null>(null);
+  const shown = hover && hover.at === value ? hover.over : value;
   const glyph = { sm: 'size-4', md: 'size-5', lg: 'size-6' }[size];
   const pick = (stars: number | null): void => {
     onChange(stars);
@@ -77,8 +80,9 @@ export function StarRating({
         role="radiogroup"
         aria-label={label}
         className="inline-flex items-center"
-        onMouseLeave={() => setHover(undefined)}
+        onMouseLeave={() => setHover(null)}
         onKeyDown={(event) => {
+          setHover(null);
           if (event.key === 'Delete' || event.key === 'Backspace') {
             event.preventDefault();
             if (value !== undefined) pick(null);
@@ -110,13 +114,18 @@ export function StarRating({
                   className={`absolute inset-y-0 min-h-6 cursor-pointer rounded-sm has-focus-visible:outline-solid has-focus-visible:outline-2 has-focus-visible:outline-ring ${
                     stars === whole ? 'right-0 w-1/2' : 'left-0 w-1/2'
                   }`}
-                  onMouseEnter={() => setHover(stars)}
+                  onMouseEnter={() => setHover({ over: stars, at: value })}
                 >
                   <input
                     type="radio"
                     name={name}
                     value={stars}
                     checked={value === stars}
+                    data-autofocus={
+                      autoFocus && (value === undefined ? stars === 0.5 : value === stars)
+                        ? true
+                        : undefined
+                    }
                     aria-label={t('rating.stars', { count: stars })}
                     onChange={() => onChange(stars)}
                     // A click on the checked half does nothing natively; it keeps the rating.
@@ -142,17 +151,23 @@ export function StarRating({
   );
 }
 
-/** The star control bound to one song: the cache's rating, written through `setRating`. */
-export function TrackRating({ track, size }: { track: Track; size?: 'sm' | 'md' | 'lg' }) {
+/** The star control bound to one song: the rating this tab shows, written through `setRating`. */
+export function TrackRating({
+  track,
+  size,
+  autoFocus,
+}: {
+  track: Track;
+  size?: 'sm' | 'md' | 'lg';
+  autoFocus?: boolean;
+}) {
   const { t } = useTranslation();
-  const cached = useStoreSlice(libraryStore, (s) =>
-    s.snapshot.tracks.find((x) => x.id === track.id),
-  );
-  const value = cached ? cached.rating : track.rating;
+  const value = useRating(track);
   return (
     <StarRating
       value={value}
       size={size ?? 'md'}
+      autoFocus={autoFocus ?? false}
       label={t('rating.label', { title: titleOf(track, t) })}
       onChange={(stars) => setRating(track, stars, t)}
     />

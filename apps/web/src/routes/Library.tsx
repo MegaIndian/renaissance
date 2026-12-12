@@ -9,6 +9,8 @@ import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
 import { artistNameOf, titleOf } from '../lib/names';
 import { useLibrary, useSession } from '../lib/queries';
+import { sessionStore } from '../lib/session';
+import { useStoreSlice } from '../lib/useStore';
 import { Button } from '../components/Button';
 import { AlbumCard, ArtistCard, LabelCard, PlaylistCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
@@ -64,8 +66,13 @@ export function Library() {
   const requested = params.get('section');
   const section: Section =
     isSection(requested) && sections.includes(requested) ? requested : 'artists';
+  // The rating sort (F18) needs a server that keeps ratings and a cache that has read them.
+  const rates = useStoreSlice(sessionStore, (s) => !!s.adapter?.ratings) && snapshot.ratingsSynced;
+  const allowedSorts = rates
+    ? sortKeysFor[section]
+    : sortKeysFor[section].filter((key) => key !== 'rating');
   const sortParam = params.get('sort') as SortKey | null;
-  const sort: SortKey = sortParam && sortKeysFor[section].includes(sortParam) ? sortParam : 'name';
+  const sort: SortKey = sortParam && allowedSorts.includes(sortParam) ? sortParam : 'name';
   const order: SortOrder =
     params.get('order') === 'asc' || params.get('order') === 'desc'
       ? (params.get('order') as SortOrder)
@@ -209,7 +216,7 @@ export function Library() {
           onSort={(s, o) =>
             update({ sort: s, order: o, seed: s === 'random' ? String(Date.now()) : null })
           }
-          allowedSorts={sortKeysFor[section]}
+          allowedSorts={allowedSorts}
           onClear={() => update({ favorites: null, genre: null, year: null })}
           {...(section !== 'tracks' && section !== 'playlists'
             ? { view, onView: (v: View) => update({ view: v }) }

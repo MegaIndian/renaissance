@@ -204,7 +204,11 @@ let missedIds = new Set<string>();
  * before the patch, so each is replayed on the result before it is shown (a heart tapped during a
  * delta stays a heart).
  */
-let pendingPatches: { kind: CacheKind; update: (item: CacheItem) => CacheItem | null }[] = [];
+let pendingPatches: {
+  kind: CacheKind;
+  update: (item: CacheItem) => CacheItem | null;
+  persist: boolean;
+}[] = [];
 let retryDelay = RETRY_FIRST_MS;
 /** Bumped by every start and stop, so a start that lost the race while opening its store gives up. */
 let generation = 0;
@@ -251,7 +255,7 @@ export function refreshLibrary(options: { full?: boolean } = {}): Promise<void> 
         const applied = applyPatch(snapshot, patch.kind, patch.update);
         snapshot = applied.snapshot;
         // The disk copy may hold the server's row from the sync; the patch is the newer truth.
-        if (applied.changed.length) {
+        if (applied.changed.length && patch.persist) {
           void current.store
             .write(patch.kind, applied.changed)
             .catch(swallow('cache write failed'));
@@ -586,24 +590,49 @@ function applyPatch(
  * once. The other tabs are told to refresh unless the caller asks to wait (an optimistic change
  * broadcasts once the server has it, so the other tab never reads the old state back). A patch made
  * while a sync runs is kept and replayed on the sync's result, which was read before the patch.
+ * `persist: false` changes the screen only, for a change the server has not agreed to yet and that
+ * must not outlive a reload without it (a rating waiting to be written); `persistItems` saves it.
  */
 export function patchItems<K extends CacheKind>(
   kind: K,
   update: (item: CacheItem) => CacheItem | null,
-  options: { broadcast?: boolean } = {},
+  options: { broadcast?: boolean; persist?: boolean } = {},
 ): void {
   const state = libraryStore.get();
   const { snapshot, changed, removed } = applyPatch(state.snapshot, kind, update);
   if (!changed.length && !removed.length) return;
-  if (syncing) pendingPatches.push({ kind, update });
+  const persist = options.persist !== false;
+  if (syncing) pendingPatches.push({ kind, update, persist });
   setSnapshot(snapshot);
   if (active) {
-    if (changed.length) void active.store.write(kind, changed).catch(swallow('cache write failed'));
+    if (changed.length && persist) {
+      void active.store.write(kind, changed).catch(swallow('cache write failed'));
+    }
     if (removed.length) {
       void active.store.remove(kind, removed).catch(swallow('cache remove failed'));
     }
     if (options.broadcast !== false) active.broadcast();
   }
+}
+
+/** Save these items as the snapshot holds them now (after a `persist: false` patch). */
+export function persistItems(kind: CacheKind, ids: readonly string[]): void {
+  if (!active) return;
+  const want = new Set(ids);
+  const items = (libraryStore.get().snapshot[LIST_KEY[kind]] as CacheItem[]).filter((item) =>
+    want.has(item.id),
+  );
+  if (items.length) void active.store.write(kind, items).catch(swallow('cache write failed'));
+}
+
+let ratingHeld: (id: string) => boolean = () => false;
+
+/**
+ * The rating code (its own chunk) names the songs whose rating it has not written yet: a push about
+ * one of them keeps the rating on screen instead of the server's older one (F18).
+ */
+export function holdRatings(held: (id: string) => boolean): void {
+  ratingHeld = held;
 }
 
 /**
@@ -626,7 +655,7 @@ export async function applyUserDataChanges(changes: UserDataChange[]): Promise<v
         ...(change.lastPlayed !== undefined ? { lastPlayed: change.lastPlayed } : {}),
       } as CacheItem;
       // Only songs carry a rating (F18); `null` is a rating cleared on another device.
-      if (kind === 'track' && change.rating !== undefined) {
+      if (kind === 'track' && change.rating !== undefined && !ratingHeld(item.id)) {
         const record = next as Record<string, unknown>;
         if (change.rating === null) delete record['rating'];
         else record['rating'] = change.rating;

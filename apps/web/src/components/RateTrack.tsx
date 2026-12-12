@@ -25,7 +25,7 @@ function RateTrack({ track }: { track: Track }) {
   return (
     <Dialog title={t('rating.title', { title: titleOf(track, t) })} onClose={close}>
       <div className="flex flex-col items-start gap-4">
-        <TrackRating track={track} size="lg" />
+        <TrackRating track={track} size="lg" autoFocus />
         <Button tone="secondary" onClick={close}>
           {t('actions.done')}
         </Button>

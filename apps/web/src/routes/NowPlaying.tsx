@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 
 import { withStrings } from '../lib/i18n';
 import { useMode } from '../lib/mode';
-import { canRate } from '../lib/ratings';
+import { useCanRate } from '../lib/ratings';
 import { titleOf } from '../lib/names';
 import { useCurrentTrack, usePlayer } from '../lib/usePlayer';
 import { Artwork, colorIndex } from '../components/Artwork';
@@ -36,6 +36,7 @@ const MoodPanel = lazy(() =>
 export function NowPlaying() {
   const { t } = useTranslation();
   const mode = useMode();
+  const rates = useCanRate();
   const track = useCurrentTrack();
   const { status, error } = usePlayer();
   const mood = useStoreValue(moodStore);
@@ -105,9 +106,9 @@ export function NowPlaying() {
               <p className="truncate text-body text-muted-foreground">{track.artistName}</p>
             )}
             <PlaybackDetails />
-            {mode === 'advanced' && canRate() ? (
+            {mode === 'advanced' && rates ? (
               <div className="mt-1" data-testid="now-playing-rating">
-                <TrackRating track={track} />
+                <TrackRating key={track.id} track={track} />
               </div>
             ) : null}
             {status === 'error' ? (

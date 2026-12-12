@@ -46,12 +46,20 @@ So 10.10.7 has a writable numeric per-user rating, and no hub table or `Likes` w
    by it. `filterTracks({ minRating })` never matches an unrated song. Library songs offer the sort.
 5. **Screens (web, advanced mode).** One control, `StarRating`: a radio group of ten native radios
    (two per star, each named "3.5 stars"), so Tab enters once, the arrow keys step half a star, Home
-   and End go to the ends, Delete or Backspace clears, and a Clear button sits beside it. It is on Now
-   playing, beside each song on the album page, and in a dialog from the song menu's Rate (a radio
-   group inside `role="menu"` is not valid ARIA). Simple mode shows only the heart. The cache changes
-   at once; the server is written once the stars rest for 600 ms (an arrow key is a step, not a
-   write), then one toast offers Undo back to the rating before the first step; a failed write puts
-   it back and says so. The star code and the dialog are lazy chunks; the shell grows by 0.6 kB.
+   and End go to the ends (the arrows do not wrap), Delete or Backspace clears, and a Clear button
+   sits beside it. It is on Now playing, beside each song on the album page, and in a dialog from the song menu's Rate (a radio
+   group inside `role="menu"` is not valid ARIA); the dialog opens focused on the song's own rating.
+   Simple mode shows only the heart, and advanced mode shows no stars, Rate or Rating sort until
+   `ratingsSynced`, so nothing is rated over a rating the cache has not read.
+6. **Writes from the screen.** The screen changes at once; the server is written once the stars rest
+   for 600 ms (an arrow key is a step, not a write), then one toast offers Undo back to the rating
+   before the first step; a failed write puts it back and says so. Writes for one song go out one
+   after another, so the server ends on the last one. Until the server has a rating, the disk cache
+   does not (`patchItems(…, { persist: false })`, then `persistItems`), a push about that song keeps
+   it on screen, and a song the cache does not hold shows it from a small overlay. A rating waiting
+   when the page is hidden or closed is written then, best effort; if that write is lost, the next
+   load shows the server's rating rather than one it never got. The star code and the Rate dialog are
+   lazy chunks; the shell grows by 0.7 kB.
 
 ## Consequences
 
@@ -61,4 +69,5 @@ So 10.10.7 has a writable numeric per-user rating, and no hub table or `Likes` w
   This change does not depend on it.
 - Albums and artists are not rated; Jellyfin keeps a `Rating` on them too, and the same adapter call
   would serve them later.
-- Mobile mirrors `StarRating` by name when its library screens land; the glyph is `iconPaths.star`.
+- Web only for now. Mobile's song rows get `StarRating` under the same name in a later change; the
+  glyph is already shared as `iconPaths.star`, and the core half (adapter, cache, sort) is shared.

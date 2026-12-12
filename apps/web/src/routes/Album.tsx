@@ -6,7 +6,7 @@ import { addToQueue, playNext, playNow } from '../lib/actions';
 import { openDialog } from '../lib/dialogs';
 import { useMode } from '../lib/mode';
 import { titleOf } from '../lib/names';
-import { canRate } from '../lib/ratings';
+import { useCanRate } from '../lib/ratings';
 import { isNotFound, useAlbum, useAlbumTracks } from '../lib/queries';
 import { usePageTitle } from '../lib/title';
 import { usePlayer } from '../lib/usePlayer';
@@ -25,6 +25,7 @@ export function AlbumPage() {
   const { t } = useTranslation();
   const { id } = useParams();
   const mode = useMode();
+  const rates = useCanRate();
   const { album, isLoading, error } = useAlbum(id);
   usePageTitle(album ? titleOf(album, t) : undefined);
   const { tracks } = useAlbumTracks(id);
@@ -58,7 +59,7 @@ export function AlbumPage() {
     .join(' · ');
   const discs = groupByDisc(tracks);
   // Stars beside each song in advanced mode (F18); simple mode keeps the heart alone.
-  const stars = mode === 'advanced' && canRate();
+  const stars = mode === 'advanced' && rates;
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">

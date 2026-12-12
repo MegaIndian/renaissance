@@ -105,6 +105,28 @@ describe('StarRating (F18)', () => {
     expect(filled()).toEqual(['full', 'full', 'full', 'full', 'empty']);
     fireEvent.mouseLeave(screen.getByRole('radiogroup'));
     expect(filled()).toEqual(['full', 'half', 'empty', 'empty', 'empty']);
+    // A preview gives way once the rating moves, with or without a mouseleave (a tap, a key).
+    fireEvent.mouseEnter(label);
+    fireEvent.keyDown(screen.getByRole('radiogroup'), { key: 'ArrowRight' });
+    expect(filled()).toEqual(['full', 'full', 'empty', 'empty', 'empty']);
+    fireEvent.mouseEnter(label);
+    fireEvent.click(screen.getByRole('radio', { name: '0.5 stars' }));
+    expect(filled()).toEqual(['half', 'empty', 'empty', 'empty', 'empty']);
+  });
+
+  it('asks for the first focus on the checked star, or half a star when unrated', () => {
+    setLanguage('en');
+    const { unmount } = renderWithI18n(
+      <StarRating value={3} label="R" onChange={() => undefined} autoFocus />,
+    );
+    expect(document.querySelector('[data-autofocus]')).toBe(
+      screen.getByRole('radio', { name: '3 stars' }),
+    );
+    unmount();
+    renderWithI18n(<StarRating value={undefined} label="R" onChange={() => undefined} autoFocus />);
+    expect(document.querySelector('[data-autofocus]')).toBe(
+      screen.getByRole('radio', { name: '0.5 stars' }),
+    );
   });
 
   it('bound to a song, it shows the cached rating and writes through the action', async () => {

@@ -142,6 +142,8 @@ export interface FakeAdapterOptions {
   fail?: { favorites?: boolean; ratings?: boolean };
   /** Awaited before a favourite call answers, so a test can hold the server's answer back. */
   favoritesGate?: () => Promise<void>;
+  /** Awaited before a rating call answers, with the stars asked for. */
+  ratingsGate?: (stars: number | null) => Promise<void>;
 }
 
 export function fakeAdapter(options: FakeAdapterOptions = {}) {
@@ -171,10 +173,10 @@ export function fakeAdapter(options: FakeAdapterOptions = {}) {
       },
     },
     ratings: {
-      set: (_s: Session, id: string, stars: number | null) => {
-        if (fail.ratings) return Promise.reject(new Error('down'));
+      set: async (_s: Session, id: string, stars: number | null) => {
         calls.ratings.push({ id, stars });
-        return Promise.resolve();
+        await options.ratingsGate?.(stars);
+        if (fail.ratings) throw new Error('down');
       },
     },
     playlists: {
@@ -243,6 +245,7 @@ export function signInFake(options: FakeAdapterOptions = {}) {
   const snapshot = buildSnapshot(tracks, albums, artists, playlists, {
     syncedAt: '2026-11-17T21:00:00.000Z',
     albumArtistIds: ['a1'],
+    ratings: true,
   });
   libraryStore.set({
     snapshot,

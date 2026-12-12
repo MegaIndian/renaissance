@@ -4,7 +4,14 @@ import { signInFake, tracks } from '../test/fakes';
 import { i18n } from './i18n';
 import { applyUserDataChanges, libraryStore } from './library';
 import { overlayUserData } from './queries';
-import { RATING_SETTLE_MS, canRate, currentRating, flushRatings, setRating } from './ratings';
+import {
+  RATING_SETTLE_MS,
+  canRate,
+  currentRating,
+  flushRatings,
+  ratingOverlay,
+  setRating,
+} from './ratings';
 import { sessionStore } from './session';
 import { toastStore } from './toast';
 
@@ -45,6 +52,14 @@ describe('star ratings (F18)', () => {
     expect(find('t1')?.rating).toBe(4);
   });
 
+  it('a rating still waiting when the page goes away is written then', async () => {
+    const { calls } = signInFake();
+    setRating(tracks[2]!, 5, t);
+    window.dispatchEvent(new Event('pagehide'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.ratings).toEqual([{ id: 't3', stars: 5 }]);
+  });
+
   it('a burst that ends where it began writes nothing', async () => {
     const { calls } = signInFake();
     setRating(tracks[1]!, 2, t);
@@ -55,17 +70,83 @@ describe('star ratings (F18)', () => {
   });
 
   it('rolls back and says so when the server refuses', async () => {
-    signInFake({ fail: { ratings: true } });
+    const { calls } = signInFake({ fail: { ratings: true } });
     setRating(tracks[0]!, 1.5, t);
     expect(find('t1')?.rating).toBe(1.5);
     await flushRatings(t);
     expect(find('t1')?.rating).toBeUndefined();
+    expect(currentRating(tracks[0]!)).toBeUndefined();
+    expect(calls.ratings).toEqual([{ id: 't1', stars: 1.5 }]);
     expect(toastStore.get()?.tone).toBe('danger');
   });
 
-  it('knows whether the server keeps ratings, and reads the cache before the row', () => {
+  it('a song the cache does not hold shows and steps from the rating set here', async () => {
+    const { calls } = signInFake();
+    const stranger = { ...tracks[0]!, id: 'new-1' };
+    setRating(stranger, 2, t);
+    expect(currentRating(stranger)).toBe(2);
+    setRating(stranger, 2.5, t);
+    await flushRatings(t);
+    expect(calls.ratings).toEqual([{ id: 'new-1', stars: 2.5 }]);
+    // Written, and still shown: the cache has no row to show it.
+    expect(currentRating(stranger)).toBe(2.5);
+    expect(ratingOverlay.get()['new-1']).toBe(2.5);
+    ratingOverlay.set({});
+  });
+
+  it('a push about a song with a rating on its way does not put the old one back', async () => {
+    signInFake();
+    setRating(tracks[0]!, 3.5, t);
+    await applyUserDataChanges([{ itemId: 't1', rating: 3, playCount: 7 }]);
+    expect(find('t1')?.rating).toBe(3.5);
+    expect(find('t1')?.playCount).toBe(7);
+    await flushRatings(t);
+    expect(find('t1')?.rating).toBe(3.5);
+    // Nothing on its way: the push wins again.
+    await applyUserDataChanges([{ itemId: 't1', rating: 1 }]);
+    expect(find('t1')?.rating).toBe(1);
+  });
+
+  it("one song's writes go out one after another, and a failed first one leaves the Undo pointing at the server's rating", async () => {
+    let release: (() => void) | undefined;
+    const { calls } = signInFake({
+      ratingsGate: (stars) =>
+        stars === 4 ? new Promise<void>((r) => (release = r)) : Promise.resolve(),
+    });
+    setRating(tracks[0]!, 4, t);
+    const first = flushRatings(t);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.ratings).toEqual([{ id: 't1', stars: 4 }]);
+    setRating(tracks[0]!, null, t);
+    const second = flushRatings(t);
+    await vi.advanceTimersByTimeAsync(0);
+    // The clear waits for the 4 to land.
+    expect(calls.ratings).toHaveLength(1);
+    release?.();
+    await Promise.all([first, second]);
+    expect(calls.ratings).toEqual([
+      { id: 't1', stars: 4 },
+      { id: 't1', stars: null },
+    ]);
+    expect(find('t1')?.rating).toBeUndefined();
+
+    signInFake({ fail: { ratings: true } });
+    setRating(tracks[0]!, 2, t);
+    const failing = flushRatings(t);
+    setRating(tracks[0]!, 3, t);
+    await failing;
+    expect(find('t1')?.rating).toBe(3);
+    await flushRatings(t);
+    // Both refused: the song is back to unrated, the server's rating all along.
+    expect(find('t1')?.rating).toBeUndefined();
+  });
+
+  it('knows whether the server keeps ratings and the cache has read them, and reads the cache before the row', () => {
     const { adapter } = signInFake();
     expect(canRate()).toBe(true);
+    libraryStore.set((s) => ({ ...s, snapshot: { ...s.snapshot, ratingsSynced: false } }));
+    expect(canRate()).toBe(false);
+    libraryStore.set((s) => ({ ...s, snapshot: { ...s.snapshot, ratingsSynced: true } }));
     expect(currentRating({ ...tracks[0]!, rating: 2 })).toBeUndefined();
     expect(currentRating({ ...tracks[0]!, id: 'not-cached', rating: 2 })).toBe(2);
     sessionStore.set({
