@@ -34,13 +34,12 @@ export function hasGujarati(text: string): boolean {
 }
 
 /**
- * Gujarati words in Latin letters that English never uses ("monkeys vagad", "mane fireman lavo"):
- * the asker typed Gujarati, so the answer is in Gujarati. Words English shares ("no", "na") are out.
+ * Gujarati verbs and words in Latin letters that no English or European title carries ("monkeys
+ * vagad", "fireman lavo"): the asker typed Gujarati, so the answer is in Gujarati. Words other
+ * languages share ("mane", "no", "geet", "joie") are out, so a title never switches the language.
  */
 const LATIN_GUJARATI = new Set(
-  'vagad vagado vagadi chalavo chalu lavo aapo apo mane gaan gaano gaanu geet geeto gaana sambhalavo kaik nathi joie joiye'.split(
-    ' ',
-  ),
+  'vagad vagado vagadi chalavo sambhalavo lavo aapo nathi nahi joiye'.split(' '),
 );
 
 /** True when the words are Gujarati: its script, or its words in Latin letters. */

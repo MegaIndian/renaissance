@@ -736,13 +736,16 @@ export function hubLine(
   language: 'en' | 'gu',
 ): string {
   if (actions.length > 0) {
-    const notWritten = actions.find(
-      (a) => a.tool === 'request' && a.result !== undefined && !a.undoable,
-    );
-    if (notWritten)
-      return (notWritten.result as { notFetchable?: boolean }).notFetchable
+    // Some calls refused: the line may speak for them ("Playing last night's song"); the cards
+    // and the "left out" line say what happened instead.
+    if (rejected.length > 0) return '';
+    const notWritten = (a: AskAction) => a.tool === 'request' && !a.undoable;
+    if (actions.some(notWritten)) {
+      if (!actions.every(notWritten)) return '';
+      return actions.some((a) => (a.result as { notFetchable?: boolean }).notFetchable)
         ? t(language, 'answer.hub.why.cannotFetch')
         : '';
+    }
     const searches = actions.map(resultCount);
     if (searches.every((n) => n === 0)) {
       const first = actions[0]!;

@@ -65,6 +65,9 @@ export function askRuns(engine: Engine, now: () => number = Date.now) {
     for (const [key, run] of runs) if (at - run.at >= RUN_TTL_MS) runs.delete(key);
     // Oldest first (a Map keeps insertion order).
     while (runs.size >= MAX_RUNS) runs.delete(runs.keys().next().value!);
+    // A run evicted while it still runs answers its own callers; a repeat of its id after that
+    // starts anew, which takes MAX_RUNS other asks inside RUN_TTL_MS (the per-person limit's 20 a
+    // minute makes that a household of 5 asking non-stop for 5 minutes).
   }
   return {
     /** Starts the ask, or joins the one with the same id; `reused` when the id named other words. */
@@ -96,7 +99,9 @@ export function askRuns(engine: Engine, now: () => number = Date.now) {
         prune(at);
         runs.set(key, run);
         // A failed ask may be tried again with the same id: nothing of it is kept.
-        answer.catch(() => runs.delete(key));
+        answer.catch(() => {
+          if (runs.get(key) === run) runs.delete(key);
+        });
       }
       return { run, stop: () => listeners.delete(listen) };
     },

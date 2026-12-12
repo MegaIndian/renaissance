@@ -20,6 +20,7 @@ import {
   MAX_RULES,
   detectLanguage,
   ground,
+  hubLine,
   hasWords,
   sourceUrl,
   stripCommand,
@@ -815,13 +816,16 @@ describe('rework r1: what the judge found', () => {
     expect(request.language).toBe('gu');
     expect(request.actions[0]).toMatchObject({ tool: 'request', undoable: true });
     expect(request.why).toBe('Fireman લાઇબ્રેરીમાં નથી, એટલે મેં માગ્યું.');
-    const rule = (await ask('live gaana nahi joie', 'tok-sahil', 'en')).body;
+    const rule = (await ask('live gaana nahi joiye', 'tok-sahil', 'en')).body;
     expect(rule.language).toBe('gu');
     expect(stores.rules.list(sahil.id).map((r) => r.text)).toEqual(['live gaana nahi']);
     // English typed in the English app stays English; a bare title follows the app.
     expect(detectLanguage('play monkeys', 'en', mom)).toBe('en');
     expect(detectLanguage('Monkeys Spinning Monkeys', 'gu', sahil)).toBe('gu');
     expect(detectLanguage('no live versions please', undefined, sahil)).toBe('en');
+    // Words other languages share never switch it: "lion's mane", "joie de vivre", "geet".
+    expect(detectLanguage("play lion's mane", 'en', sahil)).toBe('en');
+    expect(detectLanguage('joie de vivre', 'en', sahil)).toBe('en');
   });
 
   it('H: the stream sends each step, the rows and each action before the whole answer', async () => {
@@ -874,6 +878,43 @@ describe('rework r1: what the judge found', () => {
       'action:request',
     ]);
     expect(answer.actions).toHaveLength(1);
+  });
+
+  it('E: the hub replaces the line only when it would claim what did not happen', () => {
+    const none = { instant: { tracks: [], albums: [], artists: [] }, catalogue: undefined };
+    const play: AskAction = {
+      tool: 'play',
+      input: {},
+      ranBy: 'app',
+      undoable: true,
+      summary: 'Play Monkeys',
+    };
+    const duplicate: AskAction = {
+      tool: 'request',
+      input: {},
+      ranBy: 'hub',
+      undoable: false,
+      result: { alreadyRequested: true },
+      summary: 'Fireman by Lil Wayne is already on its way',
+    };
+    // A play beside a request that wrote nothing: the line could claim the request, so the cards
+    // speak for both; with no such request the model's line stands.
+    expect(hubLine('Playing Monkeys.', [play, duplicate], [], none, 'en')).toBe('');
+    expect(hubLine('Playing Monkeys.', [play], [], none, 'en')).toBe('Playing Monkeys.');
+    expect(hubLine('Asked for it.', [duplicate], [], none, 'en')).toBe('');
+    // A call refused beside one that ran: the line may speak for the refused one.
+    expect(
+      hubLine(
+        "Playing last night's song.",
+        [play],
+        [{ tool: 'play', reason: 'ungrounded_id' }],
+        none,
+        'en',
+      ),
+    ).toBe('');
+    expect(hubLine('', [], [], none, 'en')).toBe(
+      "Nothing in your library or the catalogue matches that. Check the spelling or try the artist's name",
+    );
   });
 
   it('I: explain carries the facts the hub holds for a library song', async () => {

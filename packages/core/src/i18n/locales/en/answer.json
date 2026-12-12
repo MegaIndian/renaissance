@@ -97,7 +97,17 @@
       "model": "Answered by: {{model}}",
       "tokens": "{{count, number}} tokens, ${{cost}}",
       "sources": "Sources",
-      "rejected": "Left out: {{tool}} ({{reason}})"
+      "rejected": "Left out: {{tool}} ({{reason}})",
+      "reason": {
+        "unknown_tool": "not one of its tools",
+        "invalid_input": "malformed",
+        "ungrounded_id": "named something no search returned",
+        "ungrounded_name": "named a song no search returned",
+        "too_many": "too many actions in one answer",
+        "too_many_rules": "too many rules saved",
+        "failed": "it failed",
+        "other": "refused"
+      }
     }
   }
 }

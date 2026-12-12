@@ -60,8 +60,9 @@ function toRow(hit: Extract<Hit, { kind: 'song' | 'catalogueAlbum' }>): Catalogu
 const songKey = (title: string, artist: string) => `${normalize(title)}|${normalize(artist)}`;
 
 /**
- * The library hits for the words and for the title inside them ("play monkeys", "monkeys vagad"),
- * the title's first: a command never hides a song the library holds (judge A). Each item once.
+ * The library hits for the words and for the title inside them ("play monkeys", "monkeys vagad"):
+ * a command never hides a song the library holds (judge A). The words as typed lead, as on the
+ * hub, so a title that starts with a command word ("Get Back") keeps its place. Each item once.
  */
 export function instantGroups(index: LibraryIndex, words: string, limit: number): SearchGroup[] {
   const raw = index.groups(words, limit);
@@ -69,7 +70,7 @@ export function instantGroups(index: LibraryIndex, words: string, limit: number)
   if (!title || title === normalize(words)) return raw;
   const byTitle = index.groups(title, limit);
   const merged: SearchGroup[] = [];
-  for (const group of [...byTitle, ...raw]) {
+  for (const group of [...raw, ...byTitle]) {
     const same = merged.find((g) => g.kind === group.kind);
     if (!same) {
       merged.push({ ...group, items: group.items.slice(0, limit) } as SearchGroup);

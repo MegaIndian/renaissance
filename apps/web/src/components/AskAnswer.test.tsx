@@ -14,7 +14,9 @@ import { signInFake } from '../test/fakes';
 import { answer as catalogueAnswer, fireman, request, useFakeHub } from '../test/hub';
 import { renderWithI18n } from '../test/render';
 import { AskBar } from './AskBar';
+import type { LibraryIndex, SearchGroup } from '@renaissance/core';
 import { addRows, invented, libraryHits, undoFailureKey } from './AskAnswer';
+import { instantGroups } from './AskBar';
 
 const realMake = askClientSource.make;
 afterEach(() => {
@@ -318,6 +320,22 @@ describe('rework r1: what the judge found', () => {
     expect(libraryHits(reply().instant, [], new Set())).toEqual([]);
   });
 
+  it('A: the words as typed lead, so a title starting with a command word keeps its place', () => {
+    const t = (id: string, title: string) => ({ id, title }) as never;
+    const byWords: Record<string, SearchGroup[]> = {
+      'get back': [{ kind: 'track', items: [t('gb', 'Get Back')] }],
+      back: [
+        {
+          kind: 'track',
+          items: [t('b1', 'Back in Black'), t('b2', 'Back to Black'), t('gb', 'Get Back')],
+        },
+      ],
+    };
+    const index = { groups: (w: string) => byWords[w] ?? [] } as unknown as LibraryIndex;
+    const [tracks] = instantGroups(index, 'get back', 2);
+    expect(tracks?.items.map((x) => x.id)).toEqual(['gb', 'b1']);
+  });
+
   it('B: with the model off, the catalogue rows come with their + and add', async () => {
     setLanguage('en');
     signInFake();
@@ -340,6 +358,16 @@ describe('rework r1: what the judge found', () => {
     expect(hub.created).toEqual([
       expect.objectContaining({ title: 'Fireman', artist: 'Lil Wayne' }),
     ]);
+    // Rows from a busy catalogue are other versions: not offered.
+    expect(
+      addRows(
+        reply({
+          reason: 'no_key',
+          catalogue: catalogueAnswer('x', { songs: [fireman], busy: true }),
+        }),
+        new Set(),
+      ),
+    ).toEqual([]);
     // When the model answered, its own actions stand: the grounding rows are not offered again.
     expect(
       addRows(
@@ -461,8 +489,10 @@ describe('rework r1: what the judge found', () => {
     setLanguage('en');
     signInFake();
     useFakeHub({ search: (q) => catalogueAnswer(q) });
+    const playDuck: AskAction = { ...queueDuck, tool: 'play', summary: 'Play Fluffing a Duck' };
     const answer = reply({
-      actions: [queueDuck],
+      actions: [queueDuck, playDuck],
+      rejected: [{ tool: 'play', reason: 'too_many' }],
       why: 'Queued it.',
       usage: { inputTokens: 300, outputTokens: 90, cacheReadTokens: 0, costUsd: 0.0123 },
     });
@@ -471,7 +501,11 @@ describe('rework r1: what the judge found', () => {
     let { region } = await askFor('queue duck');
     ask.finish();
     const queue = await within(region).findByRole('button', { name: 'Queue' });
+    // One blue primary: the first thing to tap.
     expect(queue.className).toContain('bg-primary');
+    expect(within(region).getByRole('button', { name: 'Play' }).className).not.toContain(
+      'bg-primary',
+    );
     expect(within(region).queryByText('Tool: queue')).toBeNull();
     expect(within(region).queryByText('Details')).toBeNull();
     first.unmount();
@@ -487,5 +521,8 @@ describe('rework r1: what the judge found', () => {
     );
     expect(within(region).getByText('Details')).toBeInTheDocument();
     expect(within(region).getByText('390 tokens, $0.0123')).toBeInTheDocument();
+    expect(
+      within(region).getByText('Left out: play (too many actions in one answer)'),
+    ).toBeInTheDocument();
   });
 });

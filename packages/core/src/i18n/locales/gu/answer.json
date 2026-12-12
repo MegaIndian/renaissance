@@ -97,7 +97,17 @@
       "model": "જવાબ આપનાર: {{model}}",
       "tokens": "{{count, number}} ટોકન, ${{cost}}",
       "sources": "સ્રોત",
-      "rejected": "છોડી દીધું: {{tool}} ({{reason}})"
+      "rejected": "છોડી દીધું: {{tool}} ({{reason}})",
+      "reason": {
+        "unknown_tool": "તેનાં સાધનોમાંનું નથી",
+        "invalid_input": "ખોટી રીતે લખાયેલું",
+        "ungrounded_id": "કોઈ શોધે ન આપેલું નામ",
+        "ungrounded_name": "કોઈ શોધે ન આપેલું ગીત",
+        "too_many": "એક જવાબમાં ઘણાં કામ",
+        "too_many_rules": "ઘણા નિયમો સાચવેલા છે",
+        "failed": "થઈ ન શક્યું",
+        "other": "નકાર્યું"
+      }
     }
   }
 }

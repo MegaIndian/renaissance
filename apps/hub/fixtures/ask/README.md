@@ -34,7 +34,7 @@ in place of `response` replays a failed call. `usage` is billed against the budg
 | `play monkeys`                       | `play` on the first library track                  |
 | `monkeys vagad`, `monkeys વગાડો`     | `play`, answered in Gujarati                       |
 | `lil wayne nu fireman lavo`          | `request`, answered in Gujarati                    |
-| `live gaana nahi joie`               | `set_rule`, answered in Gujarati                   |
+| `live gaana nahi joiye`              | `set_rule`, answered in Gujarati                   |
 | `queue duck`                         | `queue`                                            |
 | `get me sneaky`                      | `make_playlist`                                    |
 | `get me fireman by lil wayne`        | `request` from the first catalogue song, with Undo |

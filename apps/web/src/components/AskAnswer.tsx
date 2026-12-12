@@ -161,6 +161,8 @@ export function AskAnswer({
             key={`${action.tool}-${index}`}
             action={action}
             simple={simple}
+            // One blue primary (DESIGN.md rule 1): the first thing to tap, in simple mode.
+            primary={simple && index === actions.findIndex((a) => a.ranBy === 'app')}
             assistantOff={assistantOff}
             {...(onShow ? { onShow } : {})}
           />
@@ -236,7 +238,8 @@ export function addRows(answer: AskResponse, shown: ReadonlySet<string>): Catalo
   const sources = [...looked, ...(noModel && answer.catalogue ? [answer.catalogue] : [])];
   const out: CatalogueRow[] = [];
   const seen = new Set(shown);
-  for (const c of sources) {
+  // Rows from a busy catalogue are other versions (a radio edit, a live take): not offered here.
+  for (const c of sources.filter((x) => !x.busy)) {
     for (const item of c.songs)
       if (!seen.has(item.id) && !item.libraryId) {
         seen.add(item.id);
@@ -314,6 +317,7 @@ function LibraryHitRow({ hit, onShow }: { hit: LibraryHit; onShow?: () => void }
             return;
           }
           playNow([track]);
+          onShow?.();
         }}
       >
         {body}
@@ -358,6 +362,17 @@ function AddRow({ row, index, simple }: { row: CatalogueRow; index: number; simp
   );
 }
 
+/** The refusals the details name in words; anything else is "other". */
+const REASONS = new Set([
+  'unknown_tool',
+  'invalid_input',
+  'ungrounded_id',
+  'ungrounded_name',
+  'too_many',
+  'too_many_rules',
+  'failed',
+]);
+
 /** Advanced mode: the model, what it cost, and what the hub left out and why. */
 function Details({ answer }: { answer: AskResponse }) {
   const { t } = useTranslation();
@@ -371,7 +386,12 @@ function Details({ answer }: { answer: AskResponse }) {
           }),
         ]
       : []),
-    ...answer.rejected.map((r) => t('answer.details.rejected', { tool: r.tool, reason: r.reason })),
+    ...answer.rejected.map((r) =>
+      t('answer.details.rejected', {
+        tool: r.tool,
+        reason: t(`answer.details.reason.${REASONS.has(r.reason) ? r.reason : 'other'}`),
+      }),
+    ),
   ];
   return (
     <details className="text-caption text-muted-foreground">
@@ -379,8 +399,8 @@ function Details({ answer }: { answer: AskResponse }) {
         {t('answer.details.label')}
       </summary>
       <ul className="pt-1">
-        {lines.map((line) => (
-          <li key={line}>{line}</li>
+        {lines.map((line, i) => (
+          <li key={i}>{line}</li>
         ))}
       </ul>
     </details>
@@ -438,11 +458,13 @@ function requestIdOf(action: AskAction): string | undefined {
 function ActionCard({
   action,
   simple,
+  primary,
   assistantOff,
   onShow,
 }: {
   action: AskAction;
   simple: boolean;
+  primary: boolean;
   assistantOff: boolean;
   onShow?: () => void;
 }) {
@@ -540,7 +562,7 @@ function ActionCard({
       </div>
       {app && (state.kind === 'ready' || state.kind === 'failed') ? (
         <Button
-          tone={simple ? 'primary' : 'secondary'}
+          tone={primary ? 'primary' : 'secondary'}
           className={button}
           onClick={() => void run()}
         >
