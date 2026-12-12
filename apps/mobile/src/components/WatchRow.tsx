@@ -39,7 +39,7 @@ export function WatchRow() {
     <View
       testID="watch-row"
       accessible
-      accessibilityLabel={[t('settings.watchTitle'), message, ...details].join('. ')}
+      accessibilityLabel={[`${t('settings.watchTitle')}.`, message, ...details].join(' ')}
     >
       <Text
         style={{ color: colors.foreground, fontSize: type.label.size * scale, fontWeight: '500' }}

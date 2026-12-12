@@ -37,6 +37,7 @@ final class WatchPlayer: ObservableObject {
   private var tracker = ListenTracker()
   private var tick: Any?
   private var lastTick: Date?
+  private var ticks = 0
   private var endObserver: NSObjectProtocol?
   private var interruptionObserver: NSObjectProtocol?
 
@@ -188,6 +189,10 @@ final class WatchPlayer: ObservableObject {
       return
     }
     let now = Date()
+    // Now Playing counts on from the last elapsed time it was given; refresh it now and then so the
+    // system's screen does not drift or show a stale state.
+    ticks += 1
+    if ticks % 5 == 0 { updateNowPlaying() }
     // Time heard, not the position: a seek forward does not count as listening.
     if let lastTick, tracker.heard(min(2, now.timeIntervalSince(lastTick))) { record() }
     lastTick = now

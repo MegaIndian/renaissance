@@ -155,7 +155,15 @@ struct LocalPlayingView: View {
   }
 }
 
+private let byteFormatter: ByteCountFormatter = {
+  let formatter = ByteCountFormatter()
+  formatter.countStyle = .decimal
+  // "0 KB", not "Zero KB".
+  formatter.allowsNonnumericFormatting = false
+  return formatter
+}()
+
 /** "120 MB", in the watch's language. */
 func bytes(_ count: Int64) -> String {
-  ByteCountFormatter.string(fromByteCount: count, countStyle: .decimal)
+  byteFormatter.string(fromByteCount: count)
 }
