@@ -10,7 +10,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { Row, RowItem } from '../components/Row';
 import { SignedOut } from '../components/SignedOut';
-import { TrackList } from './Library';
+import { TrackList } from '../components/TrackList';
 
 /** Favourites (F12): this user's hearts on songs, albums and artists, synced with Jellyfin. */
 export function Favorites() {
