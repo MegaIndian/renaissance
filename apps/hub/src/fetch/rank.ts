@@ -65,6 +65,9 @@ export const URL_USERNAME =
   /(https?:\/\/|www\.|\.(com|net|org|ru|io|me|cc|xyz|biz|info|tv|to|fm|club|site|online|co|us|uk|de|nl|fr)$)/i;
 export const URL_USERNAME_PENALTY = 40;
 
+/** The excluded reason a household rule gives, before the vocabulary key: `rule: no live`. */
+export const RULE_REASON = 'rule: no ';
+
 export const DURATION_TOLERANCE_S = 3;
 export const DURATION_REJECT_S = 10;
 
@@ -167,7 +170,7 @@ export function score(c: Candidate, want: Want): { scored?: Scored; excluded?: s
     const inFolder = !inName && key !== 'explicit' && key !== 'clean' && re.test(folder);
     const askedFor = [...titleTokens].some((t) => re.test(t));
     if ((!inName && !inFolder) || askedFor) continue;
-    if (want.policy.exclude.includes(key)) return { excluded: `rule: no ${key}` };
+    if (want.policy.exclude.includes(key)) return { excluded: `${RULE_REASON}${key}` };
     if (key === 'explicit') continue;
     // A censored edit is another cut than the song (functionality T), unless the household rules
     // keep explicit versions out, in which case it is the one wanted.

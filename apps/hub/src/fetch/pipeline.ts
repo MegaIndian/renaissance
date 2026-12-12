@@ -39,9 +39,9 @@ import type {
   ManualImportFile,
 } from './lidarr.js';
 import type { NavidromeClient } from './navidrome.js';
-import { baseName, parentName, rank } from './rank.js';
+import { RULE_REASON, baseName, parentName, rank } from './rank.js';
 import type { Scored } from './rank.js';
-import { parseRules } from './rules.js';
+import { parseRules, skipsFor } from './rules.js';
 import { toCandidates } from './slskd.js';
 import type { SlskdClient } from './slskd.js';
 
@@ -1006,6 +1006,8 @@ export function createPipeline(deps: PipelineDeps) {
     let ranked: Scored[] = [];
     let excludedCount = 0;
     let fileCount = 0;
+    // Files the household rules left out, by vocabulary key, over every wording read (F80).
+    const ruleCounts = new Map<string, number>();
     const tried: string[] = [];
     // Every wording is searched at once: the Soulseek server answers nothing for some artist names
     // (searches with "beyonce" time out empty, 2026-12-05), and one after another each dead wording
@@ -1056,6 +1058,11 @@ export function createPipeline(deps: PipelineDeps) {
       const summary = `"${query}": ${candidates.length} files, ${result.ranked.length} usable`;
       tried.push(summary);
       excludedCount += result.excluded.length;
+      for (const { reason } of result.excluded) {
+        if (!reason.startsWith(RULE_REASON)) continue;
+        const key = reason.slice(RULE_REASON.length);
+        ruleCounts.set(key, (ruleCounts.get(key) ?? 0) + 1);
+      }
       if (winner && winner.query === query) {
         ranked = result.ranked;
         break;
@@ -1068,6 +1075,9 @@ export function createPipeline(deps: PipelineDeps) {
     }
     // Not one file for any wording, not even for the bare title: Soulseek is not answering (slskd
     // stuck disconnected, 2026-12-05), not a song nobody has. The hub tries again shortly.
+    // "Skipped because of your rule": kept on the request before anything can fail, so a request
+    // whose only files were live takes says why it found nothing.
+    stores.requests.setRuleSkips(resolved.id, skipsFor(ruleCounts, policy));
     if (fileCount === 0)
       throw new PipelineError(
         'soulseek_quiet',

@@ -7,6 +7,7 @@ import type {
   RequestProgress,
   RequestStatus,
   RequestStep,
+  RuleSkip,
 } from '@renaissance/core';
 
 /**
@@ -47,6 +48,7 @@ interface Row {
   requested_at: string | null;
   filed_paths: string | null;
   origin: 'discover' | 'discover-kept' | null;
+  rule_skips: string | null;
   /** Watcher profile ids joined with a newline; empty when nobody else asked. */
   watchers: string;
   steps: string;
@@ -92,6 +94,7 @@ function toRequest(r: Row): MusicRequest {
   }
   if (r.requested_at !== null) out.requestedAt = r.requested_at;
   if (r.origin) out.origin = r.origin;
+  if (r.rule_skips) out.ruleSkips = JSON.parse(r.rule_skips) as RuleSkip[];
   if (r.watchers) out.watchers = r.watchers.split('\n');
   if (r.progress_done !== null && r.progress_total !== null) {
     out.progress = {
@@ -160,6 +163,7 @@ export function requestStore(db: DatabaseSync) {
   const byOrigin = db.prepare(`${SELECT} WHERE r.origin = ? ORDER BY r.seq ASC`);
   const readFiled = db.prepare('SELECT filed_paths FROM requests WHERE id = ?');
   const writeFiled = db.prepare('UPDATE requests SET filed_paths = ? WHERE id = ?');
+  const writeSkips = db.prepare('UPDATE requests SET rule_skips = ? WHERE id = ?');
 
   return {
     create(
@@ -225,6 +229,12 @@ export function requestStore(db: DatabaseSync) {
         filed && filed.size > 0 ? JSON.stringify(Object.fromEntries(filed)) : null,
         id,
       );
+    },
+    /** The files the asker's rules left out on the latest search (F80); empty clears them. */
+    setRuleSkips(id: string, skips: readonly RuleSkip[]): MusicRequest | undefined {
+      writeSkips.run(skips.length > 0 ? JSON.stringify(skips) : null, id);
+      const row = byId.get(id) as unknown as Row | undefined;
+      return row ? toRequest(row) : undefined;
     },
     /**
      * Appends a step (capped at MAX_STEPS, first and last kept) and sets the status; returns the

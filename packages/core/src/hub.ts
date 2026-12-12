@@ -124,6 +124,17 @@ export const RequestStatus = z.enum([
 export type RequestStatus = z.infer<typeof RequestStatus>;
 
 /**
+ * A household rule that changed a result (F80): the person's own words and how many candidates it
+ * left out (files for a request, songs for Discover), so the apps can say "skipped because of
+ * your rule".
+ */
+export const RuleSkip = z.object({
+  rule: z.string().min(1),
+  count: z.number().int().positive(),
+});
+export type RuleSkip = z.infer<typeof RuleSkip>;
+
+/**
  * What is happening, in a shape the apps can word (DESIGN.md rule 9): a single reports a
  * percentage with an estimate from its transfer rate, an album reports songs with files.
  */
@@ -194,6 +205,8 @@ export const MusicRequest = NewRequest.extend({
    * leaves these out.
    */
   origin: z.enum(['discover', 'discover-kept']).optional(),
+  /** Files the asker's rules left out while the hub picked one (F80). */
+  ruleSkips: z.array(RuleSkip).optional(),
 });
 export type MusicRequest = z.infer<typeof MusicRequest>;
 
@@ -355,6 +368,8 @@ export const Discover = z.object({
   seeds: z.array(z.string()),
   /** The vibe the answer was built for; absent for the profile's own mix. */
   vibe: DiscoverVibe.optional(),
+  /** Songs the profile's rules left out of this answer (F80); absent when none did. */
+  ruleSkips: z.array(RuleSkip).optional(),
   generatedAt: z.iso.datetime(),
 });
 export type Discover = z.infer<typeof Discover>;

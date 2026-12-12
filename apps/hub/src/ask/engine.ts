@@ -17,6 +17,7 @@ import type { i18n as I18n } from 'i18next';
 
 import type { CatalogueSearch, InstantResults, NewRequest, Profile } from '@renaissance/core';
 import { askTools } from '@renaissance/core/ask';
+import { RULES_MAX } from '@renaissance/core/rules';
 import type { AskAction, AskResponse } from '@renaissance/core/ask';
 import { catalogs, createI18n } from '@renaissance/core/i18n';
 
@@ -67,7 +68,7 @@ export const MAX_TOKENS = 1024;
 /** Actions one answer may run; a model asking for more gets the rest refused (`too_many`). */
 export const MAX_ACTIONS = 4;
 /** Standing rules one person may hold; `set_rule` past it is refused (`too_many_rules`). */
-export const MAX_RULES = 50;
+export const MAX_RULES = RULES_MAX;
 
 export function detectLanguage(
   text: string,

@@ -328,7 +328,46 @@ describe('pipeline: a single', () => {
     expect(await t.pipeline.run(req.id)).toMatchObject({
       status: 'failed',
       reason: 'no_candidates',
+      ruleSkips: [{ rule: 'no live versions', count: 1 }],
     });
+  });
+
+  it("says which rule skipped a file when a plain one is picked, and never reads another member's rules", async () => {
+    const t = setup({
+      slskdResults: {
+        'lil wayne fireman': [
+          response('a', [{ filename: '@@x\\Lil Wayne\\Fireman (Live).flac' }]),
+          response('b', [{ filename: '@@x\\Lil Wayne\\Fireman (Remix).flac' }]),
+          response('c', [{ filename: FLAC }]),
+        ],
+      },
+    });
+    t.stores.rules.add(sahil.id, 'no live versions');
+    t.stores.rules.add(sahil.id, 'never remixes');
+    t.stores.rules.add(mom.id, 'no acoustic');
+    const req = t.stores.requests.create(
+      { kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
+      sahil.id,
+    );
+    const done = await t.pipeline.run(req.id);
+    expect(done?.status).toBe('ready');
+    expect(done?.ruleSkips).toEqual([
+      { rule: 'no live versions', count: 1 },
+      { rule: 'never remixes', count: 1 },
+    ]);
+    // Mom's own request is ranked by Mom's rules alone: nothing of Sahil's skips her files.
+    const theirs = setup({
+      slskdResults: {
+        'lil wayne fireman': [response('a', [{ filename: '@@x\\Lil Wayne\\Fireman (Live).flac' }])],
+      },
+    });
+    theirs.stores.rules.add(sahil.id, 'no live versions');
+    const momReq = theirs.stores.requests.create(
+      { kind: 'track', title: 'Fireman', artist: 'Lil Wayne' },
+      mom.id,
+    );
+    const momDone = await theirs.pipeline.run(momReq.id);
+    expect(momDone?.ruleSkips).toBeUndefined();
   });
 
   it('tries the next file when a download errors, and fails after the last', async () => {
