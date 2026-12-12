@@ -64,6 +64,13 @@ export const routes: RouteObject[] = [
         ),
       },
       {
+        path: 'mix/:id',
+        lazy: lazyRoute(
+          withStrings(() => import('./routes/DailyMix'), ['dailyMixes', 'library', 'tracks']),
+          (m) => m.DailyMix,
+        ),
+      },
+      {
         path: 'search',
         lazy: lazyRoute(
           withStrings(() => import('./routes/Search'), ['search', 'library', 'tracks']),
