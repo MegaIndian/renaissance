@@ -1,4 +1,4 @@
-import { normalize, rememberSearch } from '@renaissance/core';
+import { normalize, rememberSearch, stripCommand } from '@renaissance/core';
 import type {
   Album,
   Artist,
@@ -58,6 +58,29 @@ function toRow(hit: Extract<Hit, { kind: 'song' | 'catalogueAlbum' }>): Catalogu
 }
 
 const songKey = (title: string, artist: string) => `${normalize(title)}|${normalize(artist)}`;
+
+/**
+ * The library hits for the words and for the title inside them ("play monkeys", "monkeys vagad"),
+ * the title's first: a command never hides a song the library holds (judge A). Each item once.
+ */
+export function instantGroups(index: LibraryIndex, words: string, limit: number): SearchGroup[] {
+  const raw = index.groups(words, limit);
+  const title = stripCommand(words);
+  if (!title || title === normalize(words)) return raw;
+  const byTitle = index.groups(title, limit);
+  const merged: SearchGroup[] = [];
+  for (const group of [...byTitle, ...raw]) {
+    const same = merged.find((g) => g.kind === group.kind);
+    if (!same) {
+      merged.push({ ...group, items: group.items.slice(0, limit) } as SearchGroup);
+      continue;
+    }
+    const seen = new Set(same.items.map((x) => x.id));
+    const more = (group.items as { id: string }[]).filter((x) => !seen.has(x.id));
+    (same.items as { id: string }[]).push(...more.slice(0, limit - same.items.length));
+  }
+  return merged;
+}
 
 /** The library item a catalogue row now stands for, once it is on the server and synced. */
 export function localFor(row: CatalogueRow, index: LibraryIndex): Track | Album | undefined {
@@ -151,7 +174,7 @@ export function AskBar({
   // Kinds ordered by their best match, so "Artist 499" lists that artist first, not the songs
   // whose titles merely contain 499.
   const groups: SearchGroup[] | null = useMemo(
-    () => (signedIn && value.trim() ? index.groups(value, 4) : null),
+    () => (signedIn && value.trim() ? instantGroups(index, value, 4) : null),
     [index, signedIn, value],
   );
 
@@ -210,6 +233,18 @@ export function AskBar({
   }, [recent, groups, catalogueHits, signedIn, value, hubOn, ask]);
 
   const firstCatalogue = hits.findIndex(isCatalogue);
+  // What the list above already shows, so the answer adds only what it does not (judge A, B).
+  const shown = useMemo(
+    () =>
+      new Set(
+        hits.flatMap((h) =>
+          'item' in h
+            ? [h.item.id, ...('libraryId' in h.item && h.item.libraryId ? [h.item.libraryId] : [])]
+            : [],
+        ),
+      ),
+    [hits],
+  );
 
   const choose = (hit: Hit): void => {
     if (isCatalogue(hit)) {
@@ -445,6 +480,7 @@ export function AskBar({
             <ask.AskAnswer
               key={asked}
               text={asked}
+              shown={shown}
               onShow={() => {
                 setOpen(false);
                 setAsked(null);
