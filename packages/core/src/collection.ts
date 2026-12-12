@@ -48,6 +48,25 @@ export function ownsAlbum(index: CollectionIndex, album: Pick<Album, 'id' | 'art
 }
 
 /**
+ * The index with every id of each artist it holds under any one of them. Jellyfin gives one artist
+ * an id as album artist and others as a song's artist; the snapshot merges them by name into one
+ * `Artist` with `ids`, so an artist filed under one id holds the songs credited under the others.
+ */
+export function withArtistIds(
+  index: CollectionIndex,
+  artists: readonly Pick<Artist, 'id' | 'ids'>[],
+): CollectionIndex {
+  let out: Set<string> | null = null;
+  for (const a of artists) {
+    const ids = a.ids ? [a.id, ...a.ids] : [a.id];
+    if (!ids.some((id) => index.has(id))) continue;
+    out ??= new Set(index);
+    for (const id of ids) out.add(id);
+  }
+  return out ?? index;
+}
+
+/**
  * The Library's "Mine" (F86): the songs this profile holds, the albums it holds or holds a song
  * from, and the artists of either, each list in the order it was given.
  */
@@ -55,16 +74,20 @@ export function mineOf<T extends Track, A extends Album, R extends Artist>(
   index: CollectionIndex,
   library: { tracks: readonly T[]; albums: readonly A[]; artists: readonly R[] },
 ): { tracks: T[]; albums: A[]; artists: R[] } {
-  const tracks = library.tracks.filter((t) => ownsTrack(index, t));
+  const held = withArtistIds(index, library.artists);
+  const tracks = library.tracks.filter((t) => ownsTrack(held, t));
   const albumIds = new Set<string>();
   const artistIds = new Set<string>();
   for (const t of tracks) {
     if (t.albumId) albumIds.add(t.albumId);
     for (const id of t.artistIds) artistIds.add(id);
   }
-  const albums = library.albums.filter((a) => albumIds.has(a.id) || ownsAlbum(index, a));
+  const albums = library.albums.filter((a) => albumIds.has(a.id) || ownsAlbum(held, a));
   for (const a of albums) for (const id of a.artistIds) artistIds.add(id);
-  const artists = library.artists.filter((a) => artistIds.has(a.id) || index.has(a.id));
+  // A merged artist is listed under one id; its songs and albums may credit any of the others.
+  const artists = library.artists.filter((a) =>
+    [a.id, ...(a.ids ?? [])].some((id) => artistIds.has(id) || held.has(id)),
+  );
   return { tracks, albums, artists };
 }
 

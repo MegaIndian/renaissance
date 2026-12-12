@@ -1,11 +1,12 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setLanguage } from '../lib/i18n';
 import { updateSettings } from '../lib/settings';
 import { LibraryIndex, buildSnapshot } from '@renaissance/core';
 
+import { resetHouseForTests } from '../lib/house-requests';
 import { collectionStore, setHubForTests } from '../lib/hub';
 import { libraryStore } from '../lib/library';
 import { signInFake } from '../test/fakes';
@@ -260,5 +261,166 @@ describe('Library: Mine (F86)', () => {
       'Add Fluffing a Duck to my collection',
       'Add Monkeys Spinning Monkeys to my collection',
     ]);
+  });
+
+  it('a song added says "In your collection" in its row', async () => {
+    setLanguage('en');
+    signInFake();
+    setHubForTests(fakeHub({ collection: [] }).client);
+    collectionStore.load([]);
+    renderApp('/library?section=tracks');
+    const user = userEvent.setup();
+    await screen.findByRole('radiogroup', { name: 'Library section' });
+    expect(screen.queryByText(/In your collection/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add Carefree to my collection' }));
+    const row = screen.getByRole('button', { name: 'Play Carefree' });
+    expect(row).toHaveTextContent('Kevin MacLeod · Royalty Free · In your collection');
+    expect(screen.getAllByText(/In your collection/)).toHaveLength(1);
+  });
+
+  it('an album card in the default grid has the "+" too, and says so once added', async () => {
+    setLanguage('en');
+    signInFake();
+    const hub = fakeHub({ collection: [] });
+    setHubForTests(hub.client);
+    collectionStore.load([]);
+    renderApp('/library?section=albums');
+    const user = userEvent.setup();
+    await screen.findByRole('radiogroup', { name: 'Library section' });
+    expect(screen.getByRole('grid')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add Royalty Free to my collection' }));
+    expect(hub.client.addToCollection).toHaveBeenCalledWith('al1');
+    expect(screen.getByRole('status')).toHaveTextContent('Added Royalty Free to your collection');
+    expect(screen.getByRole('link', { name: /Royalty Free/ })).toHaveTextContent(
+      'In your collection',
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Add Royalty Free to my collection' }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe('Mine with an artist under two ids (F86, the demo server)', () => {
+  afterEach(() => {
+    updateSettings({ mode: 'simple' });
+    setHubForTests(null);
+  });
+
+  /** Songs credit Kevin under the id the artist list does not use, as the demo server does. */
+  function splitKevin(): void {
+    const { snapshot } = libraryStore.get();
+    const next = {
+      ...snapshot,
+      tracks: snapshot.tracks.map((x) => ({ ...x, artistIds: ['a1-song'] })),
+      albums: snapshot.albums.map((a) => ({ ...a, artistIds: ['a1-song'] })),
+      artists: snapshot.artists.map((a) => (a.id === 'a1' ? { ...a, ids: ['a1', 'a1-song'] } : a)),
+    };
+    libraryStore.set({ ...libraryStore.get(), snapshot: next, index: new LibraryIndex(next) });
+  }
+
+  it('lists the artist of a song held, whichever id the song carries', async () => {
+    setLanguage('en');
+    updateSettings({ mode: 'advanced' });
+    signInFake();
+    splitKevin();
+    setHubForTests(fakeHub().client);
+    collectionStore.load([entry('t3', { title: 'Fluffing a Duck' })]);
+    renderApp('/library?section=artists&mine=1');
+    await screen.findByRole('radiogroup', { name: 'Library section' });
+    expect(screen.getByText('1 artist')).toBeInTheDocument();
+  });
+
+  it('adds an artist from the artist page, with Undo; their songs are then yours', async () => {
+    setLanguage('en');
+    signInFake();
+    splitKevin();
+    const hub = fakeHub({ collection: [] });
+    setHubForTests(hub.client);
+    collectionStore.load([]);
+    renderApp('/artist/a1');
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { level: 1, name: 'Kevin MacLeod' });
+    await user.click(screen.getByRole('button', { name: 'Add Kevin MacLeod to my collection' }));
+    expect(hub.client.addToCollection).toHaveBeenCalledWith('a1');
+    expect(screen.getByRole('status')).toHaveTextContent('Added Kevin MacLeod to your collection');
+    const header = screen.getByRole('banner', { name: '' });
+    expect(within(header).getByText('In your collection')).toBeInTheDocument();
+    // The songs credit Kevin under the other id: no "+" on them any more.
+    expect(screen.queryAllByRole('button', { name: /^Add .* to my collection$/ })).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(hub.client.removeFromCollection).toHaveBeenCalled();
+    expect(
+      await screen.findByRole('button', { name: 'Add Kevin MacLeod to my collection' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("Library: the whole house's collections (F86)", () => {
+  afterEach(() => {
+    updateSettings({ mode: 'simple' });
+    setHubForTests(null);
+    resetHouseForTests();
+  });
+
+  function houseHub(role: 'admin' | 'member') {
+    const hub = fakeHub({ collection: [] });
+    const c = hub.client as unknown as Record<string, unknown>;
+    c.me = vi.fn().mockResolvedValue({
+      id: 'u1',
+      name: 'Sahil',
+      role,
+      mode: 'advanced',
+      language: 'en',
+    });
+    c.collection = vi.fn(async (scope?: string) =>
+      scope === 'house'
+        ? [
+            entry('al1', { id: 1, kind: 'album', title: 'Royalty Free', profileName: 'Sahil' }),
+            entry('t9', {
+              id: 2,
+              profile: 'u2',
+              addedBy: 'u2',
+              title: 'Halo',
+              artist: 'Beyoncé',
+              profileName: 'Mom',
+            }),
+          ]
+        : [],
+    );
+    setHubForTests(hub.client);
+    collectionStore.load([]);
+    return hub;
+  }
+
+  it('an admin in advanced mode switches Mine to the whole house, by name', async () => {
+    setLanguage('en');
+    updateSettings({ mode: 'advanced' });
+    signInFake();
+    const hub = houseHub('admin');
+    renderApp('/library?section=albums&mine=1');
+    const user = userEvent.setup();
+    const whose = await screen.findByRole('radiogroup', { name: 'Whose collection' });
+    await user.click(within(whose).getByRole('radio', { name: 'Whole house' }));
+    const mom = await screen.findByRole('region', { name: 'Mom' });
+    expect(within(mom).getByText('Mom · 1 item')).toBeInTheDocument();
+    expect(within(mom).getByText('Halo')).toBeInTheDocument();
+    expect(within(mom).getByText('Song · Beyoncé')).toBeInTheDocument();
+    const sahil = screen.getByRole('region', { name: 'Sahil' });
+    expect(within(sahil).getByRole('link', { name: /Royalty Free/ })).toHaveAttribute(
+      'href',
+      '/album/al1',
+    );
+    expect(hub.client.collection).toHaveBeenCalledWith('house');
+  });
+
+  it('a member, or simple mode, sees no switch', async () => {
+    setLanguage('en');
+    updateSettings({ mode: 'advanced' });
+    signInFake();
+    houseHub('member');
+    renderApp('/library?section=albums&mine=1&whose=house');
+    await screen.findByRole('radiogroup', { name: 'Library section' });
+    expect(screen.queryByRole('radiogroup', { name: 'Whose collection' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Mom' })).not.toBeInTheDocument();
   });
 });

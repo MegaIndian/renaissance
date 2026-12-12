@@ -117,6 +117,14 @@ export function fakeHub(
       return out;
     }),
     removeFromCollection: vi.fn(async (id: number) => entry('removed', { id })),
+    /** `GET /me`: a member, so no screen offers the whole house unless a test says otherwise. */
+    me: vi.fn(async () => ({
+      id: 'u1',
+      name: 'Sahil',
+      role: 'member',
+      mode: 'simple',
+      language: 'en',
+    })),
     events: vi.fn((onEvent: (event: HubEvent) => void) => {
       emit = onEvent;
       return () => {

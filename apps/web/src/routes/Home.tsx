@@ -8,7 +8,8 @@ import { collectionStore } from '../lib/hub';
 import { useStrings } from '../lib/i18n';
 import { useMode } from '../lib/mode';
 import { useLibrary, useRecentlyPlayed, useSession } from '../lib/queries';
-import { useStoreValue } from '../lib/useStore';
+import { useCollectionIndex } from '../lib/useCollectionIndex';
+import { useStoreSlice } from '../lib/useStore';
 import { Button, LinkButton } from '../components/Button';
 import { AlbumCard, TrackCard } from '../components/Cards';
 import { EmptyState } from '../components/EmptyState';
@@ -44,7 +45,8 @@ export function Home({ now = new Date() }: { now?: Date }) {
   const mode = useMode();
   const { snapshot, ready } = useLibrary();
   const recent = useRecentlyPlayed(12);
-  const { items: collection, index } = useStoreValue(collectionStore);
+  const collection = useStoreSlice(collectionStore, (s) => s.items);
+  const index = useCollectionIndex();
   const [chosen, setChosen] = useState<Scope>(savedScope);
   // Mine needs the collection; until the hub answers (or without a hub) the rows are everything.
   const mine = !!index && (mode !== 'advanced' || chosen === 'mine');
@@ -171,7 +173,8 @@ export function Home({ now = new Date() }: { now?: Date }) {
         title={t('home.mySongs')}
         to="/favorites"
         toLabel={t('nav.favorites')}
-        empty={t('home.mySongsEmpty')}
+        // With a collection, My songs is what you add or ask for as well as your favourites.
+        empty={index ? t('home.mineAddedEmpty') : t('home.mySongsEmpty')}
         emptyBody={t('home.mySongsEmptyBody')}
         count={favorites.length}
         pending={!ready}

@@ -7,6 +7,7 @@ import {
   ownsAlbum,
   ownsTrack,
   plusAction,
+  withArtistIds,
 } from '../src/index';
 import type { CollectionItem } from '../src/index';
 import { album, artist, track } from './fixtures';
@@ -87,6 +88,41 @@ describe('ownership and the Library\'s "Mine"', () => {
       albums: [],
       artists: [],
     });
+  });
+});
+
+describe('artists under several ids (F86, the demo server)', () => {
+  // Jellyfin's AlbumArtists id is not the ArtistItems id a song carries; the snapshot merges both
+  // into one artist listed under the album artist's id.
+  const kevin = artist('jf-kevin-album', { ids: ['jf-kevin-album', 'jf-kevin-song'] });
+  const tracks = [
+    track('jf-carefree', { albumId: 'jf-royalty-free', artistIds: ['jf-kevin-song'] }),
+    track('jf-halo', { albumId: 'jf-sasha', artistIds: ['jf-beyonce'] }),
+  ];
+  const albums = [
+    album('jf-royalty-free', { artistIds: ['jf-kevin-song'] }),
+    album('jf-sasha', { artistIds: ['jf-beyonce'] }),
+  ];
+  const artists = [kevin, artist('jf-beyonce')];
+
+  it('lists the artist of a held song credited under its other id', () => {
+    const mine = mineOf(new Set(['jf-carefree']), { tracks, albums, artists });
+    expect(mine.artists.map((a) => a.id)).toEqual(['jf-kevin-album']);
+  });
+
+  it('holds the songs credited under any id of an artist filed under one', () => {
+    const mine = mineOf(new Set(['jf-kevin-album']), { tracks, albums, artists });
+    expect(mine.tracks.map((t) => t.id)).toEqual(['jf-carefree']);
+    expect(mine.albums.map((a) => a.id)).toEqual(['jf-royalty-free']);
+    expect(mine.artists.map((a) => a.id)).toEqual(['jf-kevin-album']);
+    const held = withArtistIds(new Set(['jf-kevin-album']), artists);
+    expect(ownsTrack(held, tracks[0]!)).toBe(true);
+    expect(ownsTrack(held, tracks[1]!)).toBe(false);
+  });
+
+  it('leaves an index with no artist in it as it was', () => {
+    const index = new Set(['jf-halo']);
+    expect(withArtistIds(index, artists)).toBe(index);
   });
 });
 

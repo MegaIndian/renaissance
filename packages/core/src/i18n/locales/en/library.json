@@ -36,7 +36,21 @@
     "genreTracks": "Songs in {{genre}}",
     "yearTracks": "Songs from {{year}}",
     "filterMine": "Mine",
-    "mineEmpty": "Nothing in your collection here yet"
+    "mineEmpty": "Nothing in your collection here yet",
+    "whose": "Whose collection",
+    "whoseMine": "Mine",
+    "whoseHouse": "Whole house",
+    "houseLoading": "Loading the whole house's collections…",
+    "houseFailed": "The whole house's collections can't be shown right now",
+    "houseEmpty": "Nobody in the house has added anything yet",
+    "houseSomeone": "Someone",
+    "houseKind": {
+      "track": "Song",
+      "album": "Album",
+      "artist": "Artist"
+    },
+    "houseCount": "{{count, number}} items",
+    "houseCount_one": "{{count, number}} item"
   },
   "playlist": {
     "empty": "No playlists yet",

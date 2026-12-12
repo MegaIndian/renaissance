@@ -443,14 +443,15 @@ filed in no collection.
 ### `GET /collection`
 
 The caller's collection, newest first. `?scope=house`: every profile's, for an admin only (the
-token's role decides; a member gets `403 {"error":"forbidden"}`).
+token's role decides; a member gets `403 {"error":"forbidden"}`). Each row carries
+`profileName`, the name the profile last signed in to the hub with, so the house list reads by name.
 
 ```sh
 curl -s http://localhost:8787/collection -H "Authorization: Bearer $TOKEN"
 curl -s "http://localhost:8787/collection?scope=house" -H "Authorization: Bearer $ADMIN_TOKEN"
 # [{"id":3,"profile":"<jellyfin user id>","item":"<jellyfin item id>","kind":"album",
 #   "title":"I Am... Sasha Fierce","artist":"Beyoncé","addedBy":"<jellyfin user id>",
-#   "addedAt":"2026-12-10T15:00:00.000Z","source":"add"}]
+#   "addedAt":"2026-12-10T15:00:00.000Z","source":"add","profileName":"Sahil"}]
 ```
 
 ### `POST /collection`

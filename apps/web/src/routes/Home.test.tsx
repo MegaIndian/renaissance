@@ -160,6 +160,23 @@ describe('Home: Mine and Everything (F86)', () => {
     expect(screen.getByRole('radio', { name: 'Mine' })).toBeChecked();
   });
 
+  it('an empty My songs says what fills it once there is a collection', () => {
+    setLanguage('en');
+    settingsStore.set({ ...settingsStore.get(), mode: 'simple' });
+    signInFake();
+    const { snapshot } = libraryStore.get();
+    libraryStore.set({
+      ...libraryStore.get(),
+      snapshot: { ...snapshot, tracks: snapshot.tracks.map((x) => ({ ...x, isFavorite: false })) },
+    });
+    setHubForTests(fakeHub().client);
+    collectionStore.load([]);
+    renderWithI18n(<Home />);
+    const mySongs = screen.getByRole('region', { name: 'My songs' });
+    expect(within(mySongs).getByText('What you add or ask for appears here')).toBeInTheDocument();
+    expect(within(mySongs).queryByText('Your favourite songs appear here')).toBeNull();
+  });
+
   it('shows no switch until the collection is known', () => {
     setLanguage('en');
     settingsStore.set({ ...settingsStore.get(), mode: 'advanced' });

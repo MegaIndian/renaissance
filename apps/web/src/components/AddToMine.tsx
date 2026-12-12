@@ -1,17 +1,23 @@
 import { plusAction } from '@renaissance/core';
+import type { PlusAction } from '@renaissance/core';
 import { useTranslation } from 'react-i18next';
 
 import { addToMine } from '../lib/collection-actions';
-import { collectionStore } from '../lib/hub';
-import { useStoreSlice } from '../lib/useStore';
+import { useCollectionIndex } from '../lib/useCollectionIndex';
 import { Button } from './Button';
 import { Icon } from './Icon';
 import { focusRing } from './focus';
 
+/** Where a library item stands in this profile's collection; see `plusAction`. */
+export function usePlus(id: string, through: readonly (string | undefined)[] = []): PlusAction {
+  return plusAction(id, useCollectionIndex(), through);
+}
+
 /**
  * The row's "+ Add to my collection" (F86): only on a library item this profile does not hold yet
  * (itself, or through `through`: a song's album and artists, an album's artists). Nothing shows
- * while the collection is unknown or once the item is the profile's. One tap files it at once.
+ * while the collection is unknown; once the item is the profile's, a row says so in its subtitle
+ * and a page header (`label`) says "In your collection" here. One tap files it at once, with Undo.
  */
 export function AddToMine({
   id,
@@ -23,12 +29,20 @@ export function AddToMine({
   id: string;
   title: string;
   through?: readonly (string | undefined)[];
-  /** Show the words beside the "+" (an album page's header); a row shows the glyph alone. */
+  /** Show the words beside the "+" (an album or artist page's header); a row shows the glyph alone. */
   label?: boolean;
 }) {
   const { t } = useTranslation();
-  const index = useStoreSlice(collectionStore, (s) => s.index);
-  if (plusAction(id, index, through) !== 'add') return null;
+  const plus = usePlus(id, through);
+  if (plus === 'mine' && label) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-caption text-muted-foreground">
+        <Icon name="check" className="size-4 text-success" />
+        {t('catalogue.mine')}
+      </span>
+    );
+  }
+  if (plus !== 'add') return null;
   const add = (event: React.MouseEvent): void => {
     event.stopPropagation();
     void addToMine(id, title, t);

@@ -334,6 +334,40 @@ function previewWhileFetching(row: CatalogueRow): void {
   void playSample(row.item);
 }
 
+/**
+ * The "+" on a library row of the search box (F86): files the song or album, which the server
+ * already has, in this profile's collection at once, with Undo. A song then plays (or goes next),
+ * as the catalogue's instant add does. Shell strings only: the search box is in the shell.
+ */
+export async function addLibraryItem(
+  id: string,
+  title: string,
+  t: TFunction,
+  track?: Track,
+): Promise<void> {
+  const client = hubStore.get().client;
+  if (!client) {
+    toast(t('catalogue.toastFailed', { title }), { tone: 'danger' });
+    return;
+  }
+  // Still inside the tap: iPhone Safari refuses sound that starts after the round trip.
+  if (track) unlockAudio();
+  try {
+    const entry = await client.addToCollection(id);
+    collectionStore.put(entry);
+    if (track) playOrQueue(track, t);
+    toast(t('catalogue.toastAddedMine', { title }), {
+      undo: () =>
+        void client
+          .removeFromCollection(entry.id)
+          .then(() => collectionStore.drop(entry.item))
+          .catch(() => toast(t('catalogue.toastUndoFailed'), { tone: 'danger' })),
+    });
+  } catch {
+    toast(t('catalogue.toastFailed', { title }), { tone: 'danger' });
+  }
+}
+
 export async function addRow(row: CatalogueRow, t: TFunction): Promise<AddState> {
   const { client, userId } = hubStore.get();
   if (!client) {

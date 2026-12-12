@@ -28,7 +28,6 @@ import {
 import type { RequestScope } from '../lib/house-requests';
 import {
   cancelRequest,
-  collectionStore,
   hubStore,
   playRequest,
   requestList,
@@ -38,6 +37,7 @@ import {
 } from '../lib/hub';
 import { libraryStore, refreshLibrary } from '../lib/library';
 import { swallow } from '../lib/log';
+import { useCollectionIndex } from '../lib/useCollectionIndex';
 import { effectiveMode, settingsStore } from '../lib/settings';
 import { toast } from '../lib/toast';
 import { useStoreSlice, useStoreValue } from '../lib/useStore';
@@ -179,7 +179,7 @@ function RequestRow({
   const name = request.matched ?? { title: request.title, artist: request.artist };
   const ready = request.status === 'ready';
   // F86: a Ready song is filed in the collection of everyone who asked for it.
-  const index = useStoreSlice(collectionStore, (s) => s.index);
+  const index = useCollectionIndex();
   const me = useStoreSlice(hubStore, (s) => s.userId);
   const asked = request.requestedBy === me || (!!me && !!request.watchers?.includes(me));
   const inCollection = asked && ready && !!track && !!index && ownsTrack(index, track);

@@ -221,6 +221,15 @@ describe('GET, POST and DELETE /collection (F86)', () => {
     expect((house.json() as CollectionItem[]).map((c) => c.profile).sort()).toEqual(
       [mom.id, sahil.id].sort(),
     );
+    // Each row says whose it is by name, not only by profile id.
+    expect(
+      (house.json() as CollectionItem[]).map((c) => [c.profile, c.profileName]).sort(),
+    ).toEqual(
+      [
+        [mom.id, mom.name],
+        [sahil.id, sahil.name],
+      ].sort(),
+    );
     const member = await app.inject({ url: '/collection?scope=house', headers: auth('tok-mom') });
     expect(member.statusCode).toBe(403);
     expect(member.json().error).toBe('forbidden');
