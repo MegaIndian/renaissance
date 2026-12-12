@@ -269,6 +269,7 @@ export function createSpotifyClient({
 }: SpotifyClientOptions): SpotifyClient {
   const base = apiUrl.replace(/\/+$/, '');
   const origin = new URL(base).origin;
+  const prefix = new URL(base).pathname.replace(/\/+$/, '');
   const resolve = (pathOrUrl: string): string => {
     const url = pathOrUrl.startsWith('/') ? `${base}${pathOrUrl}` : pathOrUrl;
     // The token goes to the Web API and nowhere else, whatever a `next` link says.
@@ -278,7 +279,9 @@ export function createSpotifyClient({
     } catch {
       throw new SpotifyError('server');
     }
-    if (parsed.origin !== origin || !parsed.pathname.startsWith(new URL(base).pathname)) {
+    // `/v1` or below it: `/v1evil` on the same host is not the Web API.
+    const inside = parsed.pathname === prefix || parsed.pathname.startsWith(`${prefix}/`);
+    if (parsed.origin !== origin || !inside) {
       throw new SpotifyError('server');
     }
     return parsed.toString();

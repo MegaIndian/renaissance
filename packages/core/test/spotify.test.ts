@@ -222,6 +222,9 @@ describe('the Web API reader', () => {
     await expect(client.get('https://api.spotify.com/elsewhere')).rejects.toMatchObject({
       reason: 'server',
     });
+    await expect(client.get('https://api.spotify.com/v1evil/me')).rejects.toMatchObject({
+      reason: 'server',
+    });
     await expect(client.get('::nonsense')).rejects.toMatchObject({ reason: 'server' });
     expect(fetch).not.toHaveBeenCalled();
   });
