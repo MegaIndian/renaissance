@@ -272,6 +272,8 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     enqueue: (id, opts) => runner.enqueue(id, opts),
     promote: (id) => runner.promote(id),
     abandon: (req) => pipeline.abandon(req),
+    // A song needs slskd and Lidarr, an album Lidarr (the pipeline's own `not_configured`).
+    canFetch: (kind) => (kind === 'album' ? !!lidarr : !!slskd && !!lidarr),
   });
 
   if (config.corsOrigins.length > 0) {

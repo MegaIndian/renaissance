@@ -1,6 +1,5 @@
 {
   "utterance": "play monkeys",
-  "aliases": ["monkeys vagad"],
   "note": "play: the first library track the hub found for the words (Monkeys Spinning Monkeys on the demo server).",
   "response": {
     "stop_reason": "tool_use",

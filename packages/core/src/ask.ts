@@ -23,9 +23,17 @@ export const askTools = [
 export const AskTool = z.enum(askTools);
 export type AskTool = z.infer<typeof AskTool>;
 
+/** A client's id for one ask: the same id twice is the same ask, answered once (StrictMode, retries). */
+export const ASK_REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
 export const AskRequest = z.object({
   text: z.string().trim().min(1).max(2000),
   language: z.enum(['en', 'gu']).optional(),
+  /**
+   * Makes the ask idempotent: a second `POST /ask` from the same person with the same id joins the
+   * first one's answer (its events so far, then the rest) and runs nothing again.
+   */
+  requestId: z.string().regex(ASK_REQUEST_ID).optional(),
 });
 export type AskRequest = z.infer<typeof AskRequest>;
 
@@ -104,6 +112,29 @@ export const AskResponse = z.object({
 });
 export type AskResponse = z.infer<typeof AskResponse>;
 
+/**
+ * What the hub is doing while the answer is not ready, streamed as `progress` events: searching the
+ * library, asking the catalogue, waiting on the assistant, running the actions.
+ */
+export const AskStep = z.enum(['library', 'catalogue', 'thinking', 'acting']);
+export type AskStep = z.infer<typeof AskStep>;
+
+/** The stream's events before `answer`, each as soon as it is known. */
+export interface AskHandlers {
+  onInstant?: (instant: InstantResults) => void;
+  onCatalogue?: (catalogue: CatalogueSearch) => void;
+  onProgress?: (step: AskStep) => void;
+  /** One action, as soon as the hub has run (or worded) it; the answer repeats them all. */
+  onAction?: (action: AskAction) => void;
+}
+
+/** A fresh id for `AskRequest.requestId`; random enough, and works outside secure contexts. */
+export function newAskRequestId(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export const BudgetDay = z.object({
   day: z.iso.date(),
   calls: z.number().int(),
@@ -153,14 +184,17 @@ export function createAskClient(options: AskClientOptions) {
 
   return {
     /**
-     * `POST /ask` as a stream: `onInstant` fires with the hub's library hits at once; the promise
-     * resolves with the answer once the model (or the deterministic layer) is done.
+     * `POST /ask` as a stream: the handlers fire with the hub's library hits, the catalogue rows,
+     * each step and each action as they come (a bare function is `onInstant`); the promise resolves
+     * with the answer once the model (or the deterministic layer) is done.
      */
     async ask(
       input: AskRequest,
-      onInstant?: (instant: InstantResults) => void,
+      handlers?: AskHandlers | ((instant: InstantResults) => void),
       signal?: AbortSignal,
     ): Promise<AskResponse> {
+      const on: AskHandlers =
+        typeof handlers === 'function' ? { onInstant: handlers } : (handlers ?? {});
       const res = await doFetch(`${base}/ask?stream=1`, {
         method: 'POST',
         headers: { ...auth, 'content-type': 'application/json', accept: 'text/event-stream' },
@@ -179,8 +213,15 @@ export function createAskClient(options: AskClientOptions) {
         const { events, rest } = parseSseChunk(buffer);
         buffer = rest;
         for (const e of events) {
-          if (e.event === 'instant') onInstant?.(InstantResults.parse(JSON.parse(e.data)));
+          if (e.event === 'instant') on.onInstant?.(InstantResults.parse(JSON.parse(e.data)));
+          else if (e.event === 'catalogue')
+            on.onCatalogue?.(CatalogueSearch.parse(JSON.parse(e.data)));
+          else if (e.event === 'progress') {
+            const step = AskStep.safeParse(JSON.parse(e.data));
+            if (step.success) on.onProgress?.(step.data);
+          } else if (e.event === 'action') on.onAction?.(AskAction.parse(JSON.parse(e.data)));
           else if (e.event === 'answer') answer = AskResponse.parse(JSON.parse(e.data));
+          else if (e.event === 'error') throw new HubError(502, 'ask_failed');
         }
       }
       if (!answer) throw new HubError(502, 'stream_ended');

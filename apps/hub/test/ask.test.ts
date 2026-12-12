@@ -18,6 +18,7 @@ import { createBudget, priceFor, sampleFrom } from '../src/ask/budget.js';
 import {
   MAX_ACTIONS,
   MAX_RULES,
+  detectLanguage,
   ground,
   hasWords,
   sourceUrl,
@@ -35,7 +36,7 @@ import {
 } from '../src/ask/recorded.js';
 import { toolDefinitions } from '../src/ask/tools.js';
 import { staticAuthenticator } from '../src/auth/authenticator.js';
-import { perProfileLimit } from '../src/routes/ask.js';
+import { MAX_RUNS, askRuns, perProfileLimit } from '../src/routes/ask.js';
 import { loadConfig } from '../src/config.js';
 import { fakeCatalogue, fakeLibrary, fakeLidarr, fakeSlskd, firemanSong } from './fakes.js';
 import { buildApp, memoryStores, mom, sahil } from './helpers.js';
@@ -326,13 +327,16 @@ describe('POST /ask with recorded answers', () => {
     expect(invented.rejected).toEqual([{ tool: 'play', reason: 'ungrounded_id' }]);
     // The model's own line ("Playing last night's song.") is not shown for a refused call.
     expect(invented.why).not.toContain('Playing');
+    // Each refusal says its own cause, not "check the spelling" (judge F).
+    expect(invented.why).toBe("I couldn't tell which song that is. Say its name or the artist's");
     const broken = (await ask('play the broken one')).body;
     expect(broken.rejected).toEqual([{ tool: 'play', reason: 'invalid_input' }]);
-    expect(broken.why).toBe(
-      "Nothing in your library or the catalogue matches that. Check the spelling or try the artist's name",
-    );
+    expect(broken.why).toBe("I couldn't work out what to do with that. Say it another way");
     const unknown = (await ask('delete my library')).body;
     expect(unknown.rejected).toEqual([{ tool: 'delete_library', reason: 'unknown_tool' }]);
+    expect(unknown.why).toBe(
+      "That isn't something I can do. I can play, queue, make a playlist, request a song, save a rule or explain one",
+    );
   });
 
   it('says so on a refusal, an outage and words with no recording, and counts only real calls', async () => {
@@ -680,6 +684,210 @@ describe('the recorded fixtures', () => {
     ).toEqual({
       ids: ['a', '$library.nope.0'],
       n: 1,
+    });
+  });
+});
+
+describe('rework r1: what the judge found', () => {
+  /** The events of a streamed ask, in order, with their data parsed. */
+  function events(body: string): { event: string; data: unknown }[] {
+    return body
+      .split('\n\n')
+      .filter(Boolean)
+      .map((chunk) => {
+        const event = /^event: (.*)$/m.exec(chunk)?.[1] ?? '';
+        const data = /^data: (.*)$/m.exec(chunk)?.[1] ?? 'null';
+        return { event, data: JSON.parse(data) as unknown };
+      });
+  }
+
+  it('C: with nothing set up to fetch, the card says so, writes no request and offers no undo', async () => {
+    // No slskd and no Lidarr: the pipeline would fail the request at once (not_configured).
+    const { ask, stores } = await recorded();
+    const { body } = await ask('get me fireman by lil wayne');
+    expect(body.actions[0]).toMatchObject({
+      tool: 'request',
+      undoable: false,
+      result: { notFetchable: true },
+      summary: "Couldn't request Fireman by Lil Wayne: fetching isn't set up on this hub",
+    });
+    expect(body.actions[0]?.undo).toBeUndefined();
+    expect(body.why).toBe(
+      "Fetching new music isn't set up on this hub yet. Whoever runs it can connect the download services",
+    );
+    expect(stores.requests.listMine(sahil.id)).toEqual([]);
+  });
+
+  it('C: a song already on the server says so instead of the model claiming it asked', async () => {
+    const { ask, stores } = await recorded(
+      {},
+      {
+        ...waiting(),
+        library: {
+          ...demoLibrary().library,
+          find: async () => ({
+            item: { Id: 'jf-fireman', Name: 'Fireman' },
+            hit: { artist: 'Lil Wayne' },
+          }),
+        } as never,
+      },
+    );
+    const { body } = await ask('get me fireman by lil wayne');
+    expect(body.actions[0]).toMatchObject({
+      undoable: false,
+      summary: 'Fireman by Lil Wayne is already on the server',
+    });
+    expect(body.why).toBe('');
+    expect(stores.requests.listMine(sahil.id)).toEqual([]);
+  });
+
+  it('D: the same request id twice runs the actions once and answers both the same', async () => {
+    const { app, stores } = await recorded();
+    const post = (payload: object, token = 'tok-sahil', url = '/ask') =>
+      app.inject({ method: 'POST', url, headers: auth(token), payload });
+    const once = { text: 'no live versions please', requestId: 'strict-mode-1' };
+    const [a, b] = await Promise.all([post(once), post(once, 'tok-sahil', '/ask?stream=1')]);
+    expect(stores.rules.list(sahil.id)).toHaveLength(1);
+    expect(a.statusCode).toBe(200);
+    const streamed = events(b.body);
+    expect(streamed.at(-1)?.event).toBe('answer');
+    expect((streamed.at(-1)?.data as AskResponse).actions[0]?.undo).toEqual(
+      (a.json() as AskResponse).actions[0]?.undo,
+    );
+    // Later, after the first finished: still the same ask, still one rule, one model call.
+    await post(once);
+    expect(stores.rules.list(sahil.id)).toHaveLength(1);
+    expect(stores.usage.callsToday(sahil.id)).toBe(1);
+    // The id is per person: Mom's ask with the same id is her own.
+    await post(once, 'tok-mom');
+    expect(stores.rules.list(mom.id)).toHaveLength(1);
+    // Other words under a used id are refused, not answered with the first ask's answer.
+    const reused = await post({ text: 'play monkeys', requestId: 'strict-mode-1' });
+    expect(reused.statusCode).toBe(409);
+    expect(reused.json()).toEqual({ error: 'request_id_reused' });
+    // No id: every ask is its own (the old behaviour).
+    await post({ text: 'no live versions please' });
+    expect(stores.rules.list(sahil.id)).toHaveLength(2);
+    // A malformed id is a bad request.
+    expect((await post({ text: 'x', requestId: 'no spaces!' })).statusCode).toBe(400);
+  });
+
+  it('D: the run cache forgets the oldest past its size', async () => {
+    let calls = 0;
+    const engine = {
+      ask: async () => {
+        calls += 1;
+        return {} as AskResponse;
+      },
+    };
+    const runs = askRuns(engine as never, () => 0);
+    const input = { profile: sahil, token: 't', text: 'x' };
+    for (let i = 0; i < MAX_RUNS + 1; i++) runs.start(input, `request-${i}`, () => undefined);
+    runs.start(input, 'request-1', () => undefined);
+    expect(calls).toBe(MAX_RUNS + 1);
+    runs.start(input, 'request-0', () => undefined);
+    expect(calls).toBe(MAX_RUNS + 2);
+  });
+
+  it('E: a lookup that found nothing says so, not what the model claimed', async () => {
+    const { ask } = await recorded({}, { catalogue: fakeCatalogue({ song: firemanSong }) });
+    const { body } = await ask('albums by lil wayne');
+    expect(body.actions[0]).toMatchObject({
+      tool: 'lookup_catalogue',
+      summary: 'Looked up "lil wayne" in the catalogue: 0 results',
+    });
+    expect(body.why).toBe('No albums for "lil wayne" in the catalogue');
+  });
+
+  it('G: Gujarati typed gets a Gujarati answer, in the English app too', async () => {
+    const { ask, stores } = await recorded({}, waiting());
+    const latin = (await ask('monkeys vagad', 'tok-sahil', 'en')).body;
+    expect(latin.language).toBe('gu');
+    expect(latin.actions[0]).toMatchObject({
+      input: { itemId: 'jf-monkeys' },
+      summary: 'Monkeys Spinning Monkeys વગાડો',
+    });
+    expect(latin.why).toBe('તમારી લાઇબ્રેરીમાંથી Monkeys Spinning Monkeys વગાડું છું.');
+    const script = (await ask('monkeys વગાડો', 'tok-sahil', 'en')).body;
+    expect(script.language).toBe('gu');
+    expect(script.actions[0]?.input).toEqual({ itemId: 'jf-monkeys', kind: 'track' });
+    const request = (await ask('lil wayne nu fireman lavo', 'tok-sahil', 'en')).body;
+    expect(request.language).toBe('gu');
+    expect(request.actions[0]).toMatchObject({ tool: 'request', undoable: true });
+    expect(request.why).toBe('Fireman લાઇબ્રેરીમાં નથી, એટલે મેં માગ્યું.');
+    const rule = (await ask('live gaana nahi joie', 'tok-sahil', 'en')).body;
+    expect(rule.language).toBe('gu');
+    expect(stores.rules.list(sahil.id).map((r) => r.text)).toEqual(['live gaana nahi']);
+    // English typed in the English app stays English; a bare title follows the app.
+    expect(detectLanguage('play monkeys', 'en', mom)).toBe('en');
+    expect(detectLanguage('Monkeys Spinning Monkeys', 'gu', sahil)).toBe('gu');
+    expect(detectLanguage('no live versions please', undefined, sahil)).toBe('en');
+  });
+
+  it('H: the stream sends each step, the rows and each action before the whole answer', async () => {
+    const { app } = await recorded({}, waiting());
+    const res = await app.inject({
+      method: 'POST',
+      url: '/ask?stream=1',
+      headers: auth(),
+      payload: { text: 'get me fireman by lil wayne' },
+    });
+    const names = events(res.body).map((e) =>
+      e.event === 'progress' ? `progress:${String(e.data)}` : e.event,
+    );
+    expect(names).toEqual([
+      'progress:library',
+      'instant',
+      'progress:catalogue',
+      'catalogue',
+      'progress:thinking',
+      'progress:acting',
+      'action',
+      'answer',
+    ]);
+    const action = events(res.body).find((e) => e.event === 'action')?.data as AskAction;
+    expect(action).toMatchObject({ tool: 'request', summary: 'Requested Fireman by Lil Wayne' });
+  });
+
+  it('H: the core client hands each event to its handler', async () => {
+    const { app } = await recorded({}, waiting());
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = app.server.address() as { port: number };
+    const client = createAskClient({ url: `http://127.0.0.1:${port}`, token: 'tok-sahil' });
+    const seen: string[] = [];
+    const answer = await client.ask(
+      { text: 'get me fireman by lil wayne', requestId: 'client-events-1' },
+      {
+        onProgress: (step) => seen.push(step),
+        onInstant: () => seen.push('instant'),
+        onCatalogue: (c) => seen.push(`catalogue:${c.songs.length}`),
+        onAction: (a) => seen.push(`action:${a.tool}`),
+      },
+    );
+    expect(seen).toEqual([
+      'library',
+      'instant',
+      'catalogue',
+      'catalogue:1',
+      'thinking',
+      'acting',
+      'action:request',
+    ]);
+    expect(answer.actions).toHaveLength(1);
+  });
+
+  it('I: explain carries the facts the hub holds for a library song', async () => {
+    const { ask } = await recorded();
+    const explain = (await ask('find monkeys')).body.actions[0];
+    expect(explain?.result).toMatchObject({
+      facts: {
+        kind: 'track',
+        title: 'Monkeys Spinning Monkeys',
+        artist: 'Kevin MacLeod',
+        album: 'Demo',
+        duration: 120,
+        inLibrary: true,
+      },
     });
   });
 });

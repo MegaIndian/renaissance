@@ -33,6 +33,21 @@ export function hasGujarati(text: string): boolean {
   return /[઀-૿]/.test(text);
 }
 
+/**
+ * Gujarati words in Latin letters that English never uses ("monkeys vagad", "mane fireman lavo"):
+ * the asker typed Gujarati, so the answer is in Gujarati. Words English shares ("no", "na") are out.
+ */
+const LATIN_GUJARATI = new Set(
+  'vagad vagado vagadi chalavo chalu lavo aapo apo mane gaan gaano gaanu geet geeto gaana sambhalavo kaik nathi joie joiye'.split(
+    ' ',
+  ),
+);
+
+/** True when the words are Gujarati: its script, or its words in Latin letters. */
+export function typesGujarati(text: string): boolean {
+  return hasGujarati(text) || tokens(text).some((t) => LATIN_GUJARATI.has(t));
+}
+
 /** Lucene special characters, for MusicBrainz queries. */
 export function luceneEscape(text: string): string {
   return text.replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, '\\$&');

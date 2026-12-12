@@ -17,7 +17,7 @@ import type { i18n as I18n } from 'i18next';
 
 import type { CatalogueSearch, InstantResults, NewRequest, Profile } from '@renaissance/core';
 import { askTools } from '@renaissance/core/ask';
-import type { AskAction, AskResponse } from '@renaissance/core/ask';
+import type { AskAction, AskResponse, AskStep } from '@renaissance/core/ask';
 import { catalogs, createI18n } from '@renaissance/core/i18n';
 
 import { LimiterBusyError } from '../catalogue/rate-limiter.js';
@@ -28,7 +28,7 @@ import type { Stores } from '../db/index.js';
 import type { JellyfinLibrary } from '../jellyfin/library.js';
 import type { Logger } from '../log.js';
 import type { RequestService } from '../requests/service.js';
-import { COMMAND, COMMAND_END, hasGujarati, normalize } from '../text.js';
+import { COMMAND, COMMAND_END, normalize, typesGujarati } from '../text.js';
 import type { BudgetMeter } from './budget.js';
 import { NotRecordedError } from './recorded.js';
 import { SYSTEM_PROMPT, userMessage } from './prompt.js';
@@ -59,9 +59,18 @@ export interface AskInput {
   token: string;
   text: string;
   language?: 'en' | 'gu';
-  /** Called with the instant results before the model runs (the streaming route sends them). */
-  onInstant?: (instant: InstantResults) => void;
+  /**
+   * Called as the answer takes shape (the streaming route sends each as an event): the library
+   * hits, the catalogue rows, each step, and each action once it has run.
+   */
+  emit?: (event: AskEvent) => void;
 }
+
+export type AskEvent =
+  | { event: 'instant'; data: InstantResults }
+  | { event: 'catalogue'; data: CatalogueSearch }
+  | { event: 'progress'; data: AskStep }
+  | { event: 'action'; data: AskAction };
 
 export const MAX_TOKENS = 1024;
 /** Actions one answer may run; a model asking for more gets the rest refused (`too_many`). */
@@ -69,14 +78,17 @@ export const MAX_ACTIONS = 4;
 /** Standing rules one person may hold; `set_rule` past it is refused (`too_many_rules`). */
 export const MAX_RULES = 50;
 
+/**
+ * The language of the answer: Gujarati when the words are Gujarati (its script, or its words in
+ * Latin letters) whatever the app's language; else the app's language, else the profile's.
+ */
 export function detectLanguage(
   text: string,
   asked: 'en' | 'gu' | undefined,
   profile: Profile,
 ): 'en' | 'gu' {
-  if (asked) return asked;
-  if (hasGujarati(text)) return 'gu';
-  return profile.language;
+  if (typesGujarati(text)) return 'gu';
+  return asked ?? profile.language;
 }
 
 /** "play X" / "X vagad" → "x": the title the words ask for, without the command around it. */
@@ -324,7 +336,21 @@ export function createEngine(deps: EngineDeps) {
           if (album.releaseGroupId) newRequest.releaseGroupId = album.releaseGroupId;
           if (album.artistId) newRequest.artistId = album.artistId;
         }
-        const created = await requests.create(input.profile, newRequest);
+        const created = await requests.create(input.profile, newRequest, { needsFetching: true });
+        if (created.kind === 'unavailable') {
+          // Nothing here can fetch it: the card says so, and there is nothing to undo (judge C).
+          return {
+            tool,
+            input: grounded.input,
+            ranBy: 'hub',
+            result: { notFetchable: true },
+            undoable: false,
+            summary: t(language, 'answer.hub.summary.cannotFetch', {
+              title: newRequest.title,
+              artist: newRequest.artist,
+            }),
+          };
+        }
         if (created.kind === 'duplicate') {
           // Someone already asked: nothing new to undo. The asker is a watcher now (design W).
           const mine = created.request.requestedBy === input.profile.id;
@@ -396,7 +422,8 @@ export function createEngine(deps: EngineDeps) {
           tool,
           input: grounded.input,
           ranBy: 'hub',
-          result: { subject, source },
+          // The facts the hub holds for it (kind, artist, album, year, length), for the card.
+          result: { subject, facts: factsAbout(ctx, subjectId), source },
           undoable: false,
           summary: t(language, 'answer.hub.summary.explain', { title: subject?.title ?? '' }),
         };
@@ -447,6 +474,8 @@ export function createEngine(deps: EngineDeps) {
     async ask(input: AskInput): Promise<AskResponse> {
       const language = detectLanguage(input.text, input.language, input.profile);
       const base = { language, rejected: [] as AskResponse['rejected'], tools: [...askTools] };
+      const emit = input.emit ?? (() => undefined);
+      emit({ event: 'progress', data: 'library' });
       // The instant layer: the words as typed and the title inside them ("play carefree",
       // "carefree vagad"), so a command around a library title still finds it.
       const empty: InstantResults = { tracks: [], albums: [], artists: [] };
@@ -464,30 +493,31 @@ export function createEngine(deps: EngineDeps) {
         stripped && stripped !== normalize(input.text) ? searchLibrary(stripped) : empty,
       ]);
       const instant = unionInstant(raw, byTitle);
-      input.onInstant?.(instant);
+      emit({ event: 'instant', data: instant });
 
       // Deterministic first (ADR 0007 point 3): an exact title in the library plays at once, and
       // the catalogue is not asked (one MusicBrainz slot saved per such ask).
       const exact = exactTrack(input.text, instant);
       if (exact) {
+        const play: AskAction = {
+          tool: 'play',
+          input: { itemId: exact.id, kind: 'track' },
+          ranBy: 'app',
+          undoable: true,
+          summary: t(language, 'answer.hub.summary.play', { title: exact.title }),
+          doneSummary: t(language, 'answer.hub.summary.played', { title: exact.title }),
+        };
+        emit({ event: 'action', data: play });
         return {
           ...base,
           model: 'off',
           reason: 'deterministic',
           instant,
-          actions: [
-            {
-              tool: 'play',
-              input: { itemId: exact.id, kind: 'track' },
-              ranBy: 'app',
-              undoable: true,
-              summary: t(language, 'answer.hub.summary.play', { title: exact.title }),
-              doneSummary: t(language, 'answer.hub.summary.played', { title: exact.title }),
-            },
-          ],
+          actions: [play],
           why: t(language, 'answer.hub.why.exact', { title: exact.title }),
         };
       }
+      emit({ event: 'progress', data: 'catalogue' });
       // The catalogue rows are the add path with or without the model (design A). They are asked
       // about the title inside the words ("get me fireman by lil wayne" asks about "fireman lil
       // wayne"), and the rows that do not answer those words are pruned (design Q). When the
@@ -540,6 +570,7 @@ export function createEngine(deps: EngineDeps) {
         ? { ...merged, exact: !merged.busy && isSongTyped(query, merged) }
         : undefined;
       const withCatalogue = cat ? { catalogue: cat } : {};
+      if (cat) emit({ event: 'catalogue', data: cat });
       // Without a key (and no recorded answers) the model is off: the rows and hits stand alone.
       if (!deps.client || !budget.enabled())
         return {
@@ -574,6 +605,7 @@ export function createEngine(deps: EngineDeps) {
         catalogue: cat,
         rules: stores.rules.list(input.profile.id),
       };
+      emit({ event: 'progress', data: 'thinking' });
       let message: Anthropic.Message;
       try {
         message = await deps.client.messages.create({
@@ -643,8 +675,11 @@ export function createEngine(deps: EngineDeps) {
             log.warn({ tool: grounded.tool, reason: grounded.reason }, 'tool call rejected');
             continue;
           }
+          if (actions.length === 0) emit({ event: 'progress', data: 'acting' });
           try {
-            actions.push(await execute(grounded, ctx, input, language));
+            const action = await execute(grounded, ctx, input, language);
+            actions.push(action);
+            emit({ event: 'action', data: action });
           } catch (error) {
             base.rejected.push({
               tool: grounded.tool,
@@ -660,21 +695,7 @@ export function createEngine(deps: EngineDeps) {
           }
         }
       }
-      // The model's line speaks for its actions: when the hub refused every one, the line would
-      // claim what never happened ("Playing last night's song"), so the hub's own line stands,
-      // and it says why: a limit or a failure is not "nothing matches".
-      if (actions.length === 0 && (base.rejected.length > 0 || !why)) {
-        const reasons = new Set(base.rejected.map((r) => r.reason));
-        why = t(
-          language,
-          reasons.has('too_many_rules')
-            ? 'answer.hub.why.tooManyRules'
-            : reasons.has('failed')
-              ? 'answer.hub.why.failed'
-              : 'answer.hub.why.nothing',
-          { count: MAX_RULES },
-        );
-      }
+      why = hubLine(why, actions, base.rejected, { instant, catalogue: cat }, language);
       return {
         ...base,
         ...withCatalogue,
@@ -688,6 +709,116 @@ export function createEngine(deps: EngineDeps) {
   };
 }
 export type Engine = ReturnType<typeof createEngine>;
+
+/** Results a search action found: library hits or catalogue rows. */
+export function resultCount(action: AskAction): number | undefined {
+  if (action.tool !== 'search_library' && action.tool !== 'lookup_catalogue') return undefined;
+  const r = (action.result ?? {}) as Record<string, unknown>;
+  const keys =
+    action.tool === 'search_library'
+      ? ['tracks', 'albums', 'artists']
+      : ['songs', 'albums', 'artists'];
+  return keys.reduce((n, k) => n + (Array.isArray(r[k]) ? (r[k] as unknown[]).length : 0), 0);
+}
+
+/**
+ * The answer's line. The model's line speaks for its actions, so the hub's own line stands when
+ * the model's could claim what did not happen: every call refused ("Playing last night's song"),
+ * a request that was not written (already here, already on its way, nothing can fetch it), or a
+ * search that found nothing ("Here are Lil Wayne's albums" over no rows). The hub's line says why,
+ * by cause: a refused tool is not a misspelling, and a limit is not "nothing matches" (judge E, F).
+ */
+export function hubLine(
+  modelLine: string,
+  actions: AskAction[],
+  rejected: AskResponse['rejected'],
+  found: { instant: InstantResults; catalogue: CatalogueSearch | undefined },
+  language: 'en' | 'gu',
+): string {
+  if (actions.length > 0) {
+    const notWritten = actions.find(
+      (a) => a.tool === 'request' && a.result !== undefined && !a.undoable,
+    );
+    if (notWritten)
+      return (notWritten.result as { notFetchable?: boolean }).notFetchable
+        ? t(language, 'answer.hub.why.cannotFetch')
+        : '';
+    const searches = actions.map(resultCount);
+    if (searches.every((n) => n === 0)) {
+      const first = actions[0]!;
+      const query = typeof first.input.query === 'string' ? first.input.query : '';
+      const kind = typeof first.input.kind === 'string' ? first.input.kind : 'any';
+      return first.tool === 'search_library'
+        ? t(language, 'answer.hub.why.libraryEmpty', { query })
+        : t(language, `answer.hub.why.catalogueEmpty.${kind}`, { query });
+    }
+    return modelLine;
+  }
+  if (modelLine && rejected.length === 0) return modelLine;
+  const reasons = new Set(rejected.map((r) => r.reason));
+  if (reasons.has('too_many_rules'))
+    return t(language, 'answer.hub.why.tooManyRules', { count: MAX_RULES });
+  if (reasons.has('failed')) return t(language, 'answer.hub.why.failed');
+  if (reasons.has('unknown_tool')) return t(language, 'answer.hub.why.cannotDo');
+  if (reasons.has('ungrounded_id') || reasons.has('ungrounded_name'))
+    return t(language, 'answer.hub.why.notFound');
+  if (reasons.has('invalid_input')) return t(language, 'answer.hub.why.unclear');
+  const anything =
+    found.instant.tracks.length + found.instant.albums.length + found.instant.artists.length > 0 ||
+    (found.catalogue?.songs.length ?? 0) + (found.catalogue?.albums.length ?? 0) > 0;
+  return t(language, anything ? 'answer.hub.why.matches' : 'answer.hub.why.nothing');
+}
+
+/** What the hub knows about an explain subject, from this call's context only (judge I). */
+export interface ExplainFacts {
+  kind: 'track' | 'album' | 'artist' | 'song';
+  title: string;
+  artist?: string;
+  album?: string;
+  year?: number;
+  /** Seconds. */
+  duration?: number;
+  inLibrary: boolean;
+}
+
+export function factsAbout(ctx: GroundingContext, id: string): ExplainFacts | undefined {
+  const hit = [...ctx.instant.tracks, ...ctx.instant.albums, ...ctx.instant.artists].find(
+    (x) => x.id === id,
+  );
+  if (hit) {
+    const facts: ExplainFacts = { kind: hit.kind, title: hit.title, inLibrary: true };
+    if (hit.artist && hit.kind !== 'artist') facts.artist = hit.artist;
+    if (hit.album) facts.album = hit.album;
+    if (hit.duration !== undefined) facts.duration = hit.duration;
+    return facts;
+  }
+  const song = ctx.catalogue?.songs.find((x) => x.id === id);
+  if (song) {
+    const facts: ExplainFacts = {
+      kind: 'song',
+      title: song.title,
+      artist: song.artist,
+      inLibrary: !!song.libraryId,
+    };
+    if (song.album) facts.album = song.album;
+    if (song.year !== undefined) facts.year = song.year;
+    if (song.duration !== undefined) facts.duration = song.duration;
+    return facts;
+  }
+  const album = ctx.catalogue?.albums.find((x) => x.id === id);
+  if (album) {
+    const facts: ExplainFacts = {
+      kind: 'album',
+      title: album.title,
+      artist: album.artist,
+      inLibrary: !!album.libraryId,
+    };
+    if (album.year !== undefined) facts.year = album.year;
+    return facts;
+  }
+  const artist = ctx.catalogue?.artists.find((x) => x.id === id);
+  return artist ? { kind: 'artist', title: artist.name, inLibrary: false } : undefined;
+}
 
 class TooManyRules extends Error {}
 

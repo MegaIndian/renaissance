@@ -1,0 +1,29 @@
+{
+  "utterance": "lil wayne nu fireman lavo",
+  "aliases": ["lil wayne નું fireman લાવો"],
+  "note": "request, asked in Gujarati: the first catalogue song for the words.",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "text",
+        "text": "Fireman લાઇબ્રેરીમાં નથી, એટલે મેં માગ્યું."
+      },
+      {
+        "type": "tool_use",
+        "name": "request",
+        "input": {
+          "kind": "track",
+          "title": "$catalogue.songs.0.title",
+          "artist": "$catalogue.songs.0.artist",
+          "catalogueId": "$catalogue.songs.0.catalogueId"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}

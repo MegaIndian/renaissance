@@ -42,7 +42,8 @@
         "lookupCatalogue_one": "Looked up \"{{query}}\" in the catalogue: {{count, number}} result",
         "lookupCatalogue_other": "Looked up \"{{query}}\" in the catalogue: {{count, number}} results",
         "alreadyRequested": "{{title}} by {{artist}} is already on its way, asked by {{name}}",
-        "alreadyRequestedMine": "{{title}} by {{artist}} is already on its way"
+        "alreadyRequestedMine": "{{title}} by {{artist}} is already on its way",
+        "cannotFetch": "Couldn't request {{title}} by {{artist}}: fetching isn't set up on this hub"
       },
       "why": {
         "exact": "{{title}} is in your library",
@@ -54,8 +55,49 @@
         "refusal": "I can't help with that one. Try a song, an artist or a mood",
         "nothing": "Nothing in your library or the catalogue matches that. Check the spelling or try the artist's name",
         "tooManyRules": "You have {{count, number}} rules saved, the most the hub keeps. This one was not saved",
-        "failed": "That didn't go through. Try again"
+        "failed": "That didn't go through. Try again",
+        "cannotFetch": "Fetching new music isn't set up on this hub yet. Whoever runs it can connect the download services",
+        "libraryEmpty": "Nothing in your library for \"{{query}}\"",
+        "catalogueEmpty": {
+          "any": "Nothing in the catalogue for \"{{query}}\"",
+          "song": "No songs for \"{{query}}\" in the catalogue",
+          "album": "No albums for \"{{query}}\" in the catalogue",
+          "artist": "No artist called \"{{query}}\" in the catalogue"
+        },
+        "cannotDo": "That isn't something I can do. I can play, queue, make a playlist, request a song, save a rule or explain one",
+        "notFound": "I couldn't tell which song that is. Say its name or the artist's",
+        "unclear": "I couldn't work out what to do with that. Say it another way",
+        "matches": "Here's what matched in your library and the catalogue"
       }
+    },
+    "step": {
+      "library": "Searching your library…",
+      "catalogue": "Looking in the catalogue…",
+      "thinking": "Thinking…",
+      "acting": "Doing it…"
+    },
+    "inLibrary": "In your library",
+    "toAdd": "Not on the server yet",
+    "openAlbum": "Open album {{title}}",
+    "openArtist": "Open artist {{title}}",
+    "playTrack": "Play {{title}} by {{artist}}",
+    "facts": {
+      "track": "Song in your library",
+      "album": "Album in your library",
+      "artist": "Artist in your library",
+      "song": "Song in the catalogue",
+      "catalogueAlbum": "Album in the catalogue",
+      "catalogueArtist": "Artist in the catalogue",
+      "year": "Released {{year}}"
+    },
+    "explainNeedsKey": "That's what the hub knows. A fuller note needs the assistant's key on the hub",
+    "details": {
+      "label": "Details",
+      "tool": "Tool: {{tool}}",
+      "model": "Answered by: {{model}}",
+      "tokens": "{{count, number}} tokens, ${{cost}}",
+      "sources": "Sources",
+      "rejected": "Left out: {{tool}} ({{reason}})"
     }
   }
 }

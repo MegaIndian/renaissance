@@ -21,7 +21,12 @@ export type CreateResult =
    * watcher of that request, so Ready and the item reach them too.
    */
   | { kind: 'duplicate'; request: MusicRequest }
-  | { kind: 'already'; already: AlreadyHere };
+  | { kind: 'already'; already: AlreadyHere }
+  /**
+   * Nothing on this hub can fetch this kind (no slskd and Lidarr for a song, no Lidarr for an
+   * album): no request was written. Only with `needsFetching`, which the Ask answer passes.
+   */
+  | { kind: 'unavailable' };
 
 /** The same recording or release group, or the same title and artist when there are no ids. */
 export function sameItem(a: NewRequest, b: MusicRequest): boolean {
@@ -46,6 +51,8 @@ export function createRequestService(deps: {
   abandon?: (request: MusicRequest) => Promise<string | undefined>;
   /** The clock a new request's createdAt comes from; tests pass the same one as discoverJobs. */
   now?: () => number;
+  /** Whether this hub can fetch the kind at all; absent means it can. */
+  canFetch?: (kind: NewRequest['kind']) => boolean;
 }) {
   const { stores, library, bus } = deps;
   const now = deps.now ?? Date.now;
@@ -64,7 +71,7 @@ export function createRequestService(deps: {
     async create(
       profile: Profile,
       input: NewRequest,
-      options: { origin?: 'discover' } = {},
+      options: { origin?: 'discover'; needsFetching?: boolean } = {},
     ): Promise<CreateResult> {
       const discover = options.origin === 'discover';
       const findInput: Parameters<JellyfinLibrary['find']>[0] = {
@@ -124,6 +131,9 @@ export function createRequestService(deps: {
           bus.publish(profile.id, { type: 'request', request: watched });
         return { kind: 'duplicate', request: watched };
       }
+      // Asked from the Ask bar on a hub that cannot fetch: no row that fails at once, nothing to undo.
+      if (options.needsFetching && deps.canFetch && !deps.canFetch(input.kind))
+        return { kind: 'unavailable' };
       const request = stores.requests.create(
         input,
         profile.id,
@@ -133,6 +143,11 @@ export function createRequestService(deps: {
       bus.publish(profile.id, { type: 'request', request });
       deps.enqueue(request.id, discover ? { background: true } : undefined);
       return { kind: 'request', request };
+    },
+
+    /** Whether this hub can fetch the kind at all (download services set up). */
+    canFetch(kind: NewRequest['kind']): boolean {
+      return deps.canFetch ? deps.canFetch(kind) : true;
     },
 
     /** The caller's own requests and the ones they watch, newest first. */

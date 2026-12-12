@@ -1,0 +1,26 @@
+{
+  "utterance": "live gaana nahi joie",
+  "aliases": ["લાઇવ ગીતો નહીં જોઈએ"],
+  "note": "set_rule, asked in Gujarati: the rule is kept in the person's own words.",
+  "response": {
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "text",
+        "text": "નિયમ સાચવ્યો: લાઇવ ગીતો નહીં."
+      },
+      {
+        "type": "tool_use",
+        "name": "set_rule",
+        "input": {
+          "text": "live gaana nahi"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 320,
+      "output_tokens": 90,
+      "cache_read_input_tokens": 1650
+    }
+  }
+}
