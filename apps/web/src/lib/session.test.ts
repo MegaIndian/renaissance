@@ -279,4 +279,24 @@ describe('a Subsonic server (F6)', () => {
     await expect(adapter.me(signedIn)).rejects.toMatchObject({ status: 401 });
     expect(expired).toHaveBeenCalledOnce();
   });
+  it('a Subsonic session whose adapter cannot be fetched at start is kept and restored once online', async () => {
+    const stored = { server: subsonic, userId: 'mom', userName: 'mom', token: 'token:s:t' };
+    await saveSession(stored);
+    vi.doMock('@renaissance/core/subsonic', () => {
+      throw new Error('offline');
+    });
+    resetSessionForTests();
+    await restoreSession();
+    expect(sessionStore.get().status).toBe('signedOut');
+    vi.doUnmock('@renaissance/core/subsonic');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ 'subsonic-response': { status: 'ok', version: '1.16.1' } })),
+      ),
+    );
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(sessionStore.get().status).toBe('signedIn'));
+    expect(sessionStore.get().session?.userName).toBe('mom');
+    await clearSession();
+  });
 });

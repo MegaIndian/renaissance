@@ -19,6 +19,22 @@ export const SUBSONIC_API_VERSION = '1.16.1';
 
 type Probe = 'kind' | 'other' | 'unreachable';
 
+/**
+ * Either signal aborting aborts the result: `AbortSignal.any` where the runtime has it (Safari 17.4
+ * and up), linked by hand where it does not, so neither the caller's signal nor the timeout is lost.
+ */
+export function anySignal(...signals: (AbortSignal | undefined)[]): AbortSignal | undefined {
+  const present = signals.filter((s): s is AbortSignal => !!s);
+  if (present.length <= 1) return present[0];
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any(present);
+  const controller = new AbortController();
+  for (const each of present) {
+    if (each.aborted) controller.abort(each.reason);
+    else each.addEventListener('abort', () => controller.abort(each.reason), { once: true });
+  }
+  return controller.signal;
+}
+
 async function probe(
   doFetch: typeof fetch,
   url: string,
@@ -60,10 +76,7 @@ export async function detectServerKind(
     typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
       ? AbortSignal.timeout(options.timeout ?? 6_000)
       : undefined;
-  const signal =
-    options.signal && timer && typeof AbortSignal.any === 'function'
-      ? AbortSignal.any([options.signal, timer])
-      : (options.signal ?? timer);
+  const signal = anySignal(options.signal, timer);
   const ping = new URL(`${base}/rest/ping.view`);
   ping.searchParams.set('f', 'json');
   ping.searchParams.set('v', SUBSONIC_API_VERSION);
@@ -87,7 +100,7 @@ export async function detectServerKind(
   const subsonic = await subsonicProbe;
   if (subsonic === 'kind') return 'subsonic';
   if (jellyfin === 'unreachable' && subsonic === 'unreachable') {
-    throw new UnreachableError('/System/Info/Public', 'network');
+    throw new UnreachableError('/System/Info/Public', timer?.aborted ? 'timeout' : 'network');
   }
   throw new Error(`Neither Jellyfin nor Subsonic answered at ${base}`);
 }

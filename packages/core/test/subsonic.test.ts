@@ -15,7 +15,7 @@ import {
 import { MemoryLibraryStore, syncLibrary } from '../src/library-cache';
 import type { Server } from '../src/models';
 import { ServerError, UnreachableError } from '../src/server-adapter';
-import { detectServerKind } from '../src/server-detect';
+import { anySignal, detectServerKind } from '../src/server-detect';
 import { createFakeSubsonic } from './subsonic-fake';
 import type { FakeSubsonicOptions } from './subsonic-fake';
 
@@ -427,7 +427,8 @@ describe('SubsonicAdapter favourites, playlists, playback', () => {
     const made = await adapter.playlists.create(session, 'Road trip', ['tr-1', 'tr-2']);
     expect(made).toMatchObject({ name: 'Road trip', trackCount: 2 });
     // Navidrome takes the form body (formPost), so a long playlist fits.
-    expect(fake.state.requests.at(-1)?.search).toBe('');
+    const create = fake.state.requests.find((u) => u.pathname.endsWith('createPlaylist.view'));
+    expect(create?.search).toBe('');
     await adapter.playlists.rename(session, made.id, 'Road trip 2');
     await adapter.playlists.addTracks(session, made.id, ['tr-3', 'tr-4']);
     const library = adapter.library(session);
@@ -504,8 +505,9 @@ describe('SubsonicAdapter favourites, playlists, playback', () => {
       trackId: 'tr-1',
       synced: true,
       lines: [
-        { text: 'First line', start: 100 },
-        { text: 'Second line', start: 2100 },
+        // A positive offset shows every line sooner.
+        { text: 'First line', start: 0 },
+        { text: 'Second line', start: 1900 },
       ],
     });
     expect(await adapter.lyrics(session, 'tr-2')).toBeNull();
@@ -527,6 +529,113 @@ describe('SubsonicAdapter favourites, playlists, playback', () => {
     await expect(adapter.quickConnect.authenticate('x')).rejects.toMatchObject({ status: 404 });
     const stop = adapter.subscribe(session, { onLibraryChanged: vi.fn() });
     expect(stop()).toBeUndefined();
+  });
+});
+
+describe('SubsonicAdapter edge cases from review', () => {
+  it('an LDAP user on a server with API keys still signs in with the password', async () => {
+    const fake = createFakeSubsonic({ apiKey: 'key-123', tokenAuth: false });
+    const adapter = new SubsonicAdapter(server, { fetch: fake.fetch });
+    const session = await adapter.signIn({ userName: 'demo', password: 'sesame' });
+    expect(decodeAuth(session.token)).toEqual({ kind: 'password', hex: '736573616d65' });
+  });
+
+  it('stars an album by albumId on a server that keeps id for songs', async () => {
+    const { fake, adapter, session } = await signedIn({ strictStar: true });
+    await adapter.favorites.set(session, 'al-2', true);
+    expect(fake.state.starred.has('al-2')).toBe(true);
+    await adapter.favorites.set(session, 'ar-1', true);
+    expect(fake.state.starred.has('ar-1')).toBe(true);
+    await adapter.favorites.set(session, 'tr-2', true);
+    expect(fake.state.starred.has('tr-2')).toBe(true);
+    await expect(adapter.favorites.set(session, 'nothing', true)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('writes a long playlist in chunks when the server takes no form body', async () => {
+    const { fake, adapter, session } = await signedIn({ openSubsonic: false });
+    fake.state.data.songs.push(
+      ...Array.from({ length: 230 }, (_, i) => ({
+        ...(fake.state.data.songs[3] as (typeof fake.state.data.songs)[number]),
+        id: `tr-x${i}`,
+      })),
+    );
+    const ids = fake.state.data.songs.map((s) => s.id);
+    const made = await adapter.playlists.create(session, 'Long', ids);
+    expect(made.trackCount).toBe(ids.length);
+    for (const url of fake.state.requests) {
+      expect(url.searchParams.getAll('songId').length).toBeLessThanOrEqual(100);
+      expect(url.searchParams.getAll('songIdToAdd').length).toBeLessThanOrEqual(100);
+    }
+    const entries = await adapter.library(session).playlistTracks(made.id);
+    const last = entries.at(-1);
+    const moved = await adapter.playlists.move(session, made.id, last?.entryId ?? '', 0);
+    expect(moved.ok).toBe(true);
+    expect(moved.entries[0]?.id).toBe(last?.id);
+    expect(moved.entries).toHaveLength(ids.length);
+  });
+
+  it('musicByIds tries an id as an album whatever error getSong gives', async () => {
+    const fake = createFakeSubsonic();
+    const odd: typeof fetch = (input, init) =>
+      new URL(String(input)).pathname.endsWith('getSong.view') &&
+      new URL(String(input)).searchParams.get('id')?.startsWith('al-')
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                'subsonic-response': { status: 'failed', version: '1.16.1', error: { code: 0 } },
+              }),
+            ),
+          )
+        : fake.fetch(input, init);
+    const adapter = new SubsonicAdapter(server, { fetch: odd, salt: () => 's' });
+    const session = await adapter.signIn({ userName: 'demo', password: 'sesame' });
+    const found = await adapter.library(session).musicByIds(['al-1', 'tr-1']);
+    expect(found.albums.map((a) => a.id)).toEqual(['al-1']);
+    expect(found.tracks.map((t) => t.id)).toEqual(['tr-1']);
+  });
+
+  it('a cancelled album walk is asked again, not kept', async () => {
+    const { adapter, session } = await signedIn({ searchAll: false });
+    const library = adapter.library(session);
+    const controller = new AbortController();
+    const first = library.tracks({ start: 0, limit: 10, signal: controller.signal });
+    controller.abort();
+    await expect(first).rejects.toMatchObject({ name: 'CancelledError' });
+    expect((await library.tracks({ start: 0, limit: 10 })).items).toHaveLength(4);
+  });
+
+  it('dates a scrobble by when the song started', async () => {
+    const { fake, adapter, session } = await signedIn();
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    await adapter.reportPlayback(session, { trackId: 'tr-1', position: 0, state: 'started' });
+    spy.mockReturnValue(1_400_000);
+    await adapter.reportPlayback(session, { trackId: 'tr-1', position: 400, state: 'stopped' });
+    const submitted = fake.state.requests.filter(
+      (u) => u.pathname.endsWith('scrobble.view') && u.searchParams.get('submission') === 'true',
+    );
+    expect(submitted[0]?.searchParams.get('time')).toBe('1000000');
+    spy.mockRestore();
+  });
+
+  it('anySignal links signals by hand where AbortSignal.any is missing', () => {
+    const original = AbortSignal.any;
+    Object.defineProperty(AbortSignal, 'any', { value: undefined, configurable: true });
+    try {
+      const a = new AbortController();
+      const b = new AbortController();
+      const linked = anySignal(a.signal, b.signal);
+      expect(linked?.aborted).toBe(false);
+      b.abort();
+      expect(linked?.aborted).toBe(true);
+      const done = new AbortController();
+      done.abort();
+      expect(anySignal(done.signal, a.signal)?.aborted).toBe(true);
+    } finally {
+      Object.defineProperty(AbortSignal, 'any', { value: original, configurable: true });
+    }
+    expect(anySignal(undefined, undefined)).toBeUndefined();
   });
 });
 
@@ -559,6 +668,15 @@ describe('detectServerKind', () => {
     await expect(
       detectServerKind('http://x.local', { fetch: () => Promise.reject(new TypeError('down')) }),
     ).rejects.toBeInstanceOf(UnreachableError);
+    await expect(
+      detectServerKind('http://x.local', {
+        timeout: 5,
+        fetch: (_input, init) =>
+          new Promise((_resolve, reject) =>
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+          ),
+      }),
+    ).rejects.toMatchObject({ reason: 'timeout' });
     await expect(
       detectServerKind('http://x.local', {
         fetch: () => Promise.resolve(new Response('<html>', { status: 200 })),

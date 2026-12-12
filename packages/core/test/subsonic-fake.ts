@@ -17,6 +17,8 @@ export interface FakeSubsonicOptions {
   tokenAuth?: boolean;
   /** Off: `search3` with an empty query finds nothing, as some servers do. */
   searchAll?: boolean;
+  /** On: `star`/`unstar` take `id` for songs only, as the Subsonic spec reads (albums by `albumId`). */
+  strictStar?: boolean;
   /** Extensions to advertise; default Navidrome's. */
   extensions?: string[];
 }
@@ -377,6 +379,14 @@ export function createFakeSubsonic(options: FakeSubsonicOptions = {}) {
         });
       case 'star':
       case 'unstar': {
+        const known = (each: string, list: { id: string }[]) => list.some((x) => x.id === each);
+        if (options.strictStar) {
+          const ok =
+            params.getAll('id').every((each) => known(each, data.songs)) &&
+            params.getAll('albumId').every((each) => known(each, data.albums)) &&
+            params.getAll('artistId').every((each) => known(each, data.artists));
+          if (!ok) return fail(70, 'Not found');
+        }
         const ids = [
           ...params.getAll('id'),
           ...params.getAll('albumId'),

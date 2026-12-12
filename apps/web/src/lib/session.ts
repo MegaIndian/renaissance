@@ -6,6 +6,7 @@
  */
 import { JellyfinAdapter, ServerError, createStore } from '@renaissance/core';
 import type { Credentials, Server, ServerAdapter, Session } from '@renaissance/core';
+import type * as SubsonicModule from '@renaissance/core/subsonic';
 
 import { swallow } from './log';
 import { clearSession, loadSession, saveSession } from './vault';
@@ -110,6 +111,18 @@ export function createAdapter(server: Server, onUnauthorized?: () => void): Jell
   return adapter;
 }
 
+/** The Subsonic chunk, asked for again after a failed fetch (a flaky network at startup). */
+async function importSubsonic(): Promise<typeof SubsonicModule> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await import('@renaissance/core/subsonic');
+    } catch (error) {
+      if (attempt >= 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+    }
+  }
+}
+
 /**
  * The adapter for a server of either kind: Jellyfin at once, Subsonic after its chunk loads. The
  * Subsonic adapter sees a refused signature itself (Subsonic answers HTTP 200 with an error code),
@@ -120,7 +133,7 @@ export async function loadAdapter(
   onUnauthorized?: () => void,
 ): Promise<ServerAdapter> {
   if (server.kind !== 'subsonic') return createAdapter(server, onUnauthorized);
-  const { SubsonicAdapter } = await import('@renaissance/core/subsonic');
+  const { SubsonicAdapter } = await importSubsonic();
   const adapter: ServerAdapter = new SubsonicAdapter(server, {
     onUnauthorized: () => {
       if (onUnauthorized && sessionStore.get().adapter === adapter) onUnauthorized();
@@ -311,7 +324,16 @@ export function restoreSession(): Promise<void> {
         sessionStore.set(signedOut());
         return;
       }
-      const adapter = await loadAdapter(stored.session.server, expireSession);
+      let adapter: ServerAdapter;
+      try {
+        adapter = await loadAdapter(stored.session.server, expireSession);
+      } catch {
+        // The Subsonic adapter could not be fetched (offline right after an update): the session
+        // stays in the vault and is restored when the network comes back.
+        sessionStore.set(signedOut());
+        retryRestoreWhenOnline();
+        return;
+      }
       sessionStore.set({
         status: 'signedIn',
         session: stored.session,
@@ -331,6 +353,19 @@ export function restoreSession(): Promise<void> {
       sessionStore.set(signedOut());
     });
   return restoring;
+}
+
+function retryRestoreWhenOnline(): void {
+  if (typeof window === 'undefined') return;
+  window.addEventListener(
+    'online',
+    () => {
+      if (sessionStore.get().status !== 'signedOut') return;
+      restoring = null;
+      void restoreSession();
+    },
+    { once: true },
+  );
 }
 
 /** For tests: forget the restore so the next call reads the vault again. */

@@ -45,7 +45,7 @@ import type {
   StreamQuality,
 } from '../server-adapter';
 import { CancelledError, ServerError, UnreachableError } from '../server-adapter';
-import { SUBSONIC_API_VERSION } from '../server-detect';
+import { SUBSONIC_API_VERSION, anySignal } from '../server-detect';
 import { trimTrailingSlashes } from '../url';
 import { md5 } from './md5';
 import {
@@ -342,6 +342,8 @@ export class SubsonicAdapter implements ServerAdapter {
   private infoPromise: Promise<SubsonicServerInfo> | undefined;
   /** Song durations seen by `streamUrl`, so a stop can tell whether the play counts as a scrobble. */
   private readonly durations = new Map<string, number>();
+  /** When each song started, so its scrobble is dated by the listen, not by the stop. */
+  private readonly startedAt = new Map<string, number>();
 
   constructor(server: Server, options: SubsonicAdapterOptions = {}) {
     if (server.kind !== 'subsonic') {
@@ -403,8 +405,7 @@ export class SubsonicAdapter implements ServerAdapter {
       typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
         ? AbortSignal.timeout(this.timeouts[timeout])
         : undefined;
-    const both = signal && timer && typeof AbortSignal.any === 'function';
-    const chosen = both ? AbortSignal.any([signal, timer]) : (timer ?? signal);
+    const chosen = anySignal(signal, timer);
     const init: RequestInit = {
       method: post ? 'POST' : 'GET',
       headers: { Accept: 'application/json' },
@@ -546,7 +547,8 @@ export class SubsonicAdapter implements ServerAdapter {
           return await this.signInWithKey(credentials.password);
         } catch (keyError) {
           if (!(keyError instanceof SubsonicError) || keyError.status !== 401) throw keyError;
-          throw error;
+          // Not a key: a refused password stays refused; a refused mechanism tries the next one.
+          if (error.code !== 41 && error.code !== 42) throw error;
         }
       }
       if (error.code !== 41 && error.code !== 42) throw error;
@@ -649,6 +651,7 @@ export class SubsonicAdapter implements ServerAdapter {
      * a sync); a server that answers that with nothing is walked album by album instead.
      */
     let walkByAlbums: Promise<SsChild[]> | undefined;
+    let searchFindsAll = true;
     const songsByAlbums = (signal?: AbortSignal) =>
       (walkByAlbums ??= (async () => {
         const albums = await filled(0, Number.MAX_SAFE_INTEGER, (offset, size) =>
@@ -656,13 +659,17 @@ export class SubsonicAdapter implements ServerAdapter {
         );
         const full = await mapLimit(albums, (a) => album(a.id, signal));
         return full.flatMap((a) => a.song ?? []);
-      })());
+      })().catch((error: unknown) => {
+        // A cancelled or failed walk is asked again next time, not kept.
+        walkByAlbums = undefined;
+        throw error;
+      }));
     const songPage = async (
       start: number,
       limit: number,
       signal?: AbortSignal,
     ): Promise<SsChild[]> => {
-      if (walkByAlbums) return (await songsByAlbums(signal)).slice(start, start + limit);
+      if (!searchFindsAll) return (await songsByAlbums(signal)).slice(start, start + limit);
       const songs = await filled(
         start,
         limit,
@@ -678,7 +685,10 @@ export class SubsonicAdapter implements ServerAdapter {
       );
       if (start === 0 && songs.length === 0) {
         const anyAlbum = await albumPage('alphabeticalByName', 0, 1, {}, signal);
-        if (anyAlbum.length) return (await songsByAlbums(signal)).slice(start, start + limit);
+        if (anyAlbum.length) {
+          searchFindsAll = false;
+          return (await songsByAlbums(signal)).slice(start, start + limit);
+        }
       }
       return songs;
     };
@@ -914,7 +924,8 @@ export class SubsonicAdapter implements ServerAdapter {
             tracks.push(toTrack((await get('getSong', SsSongOne, { id })).song));
             return;
           } catch (error) {
-            if (!notFound(error)) throw error;
+            // Servers answer an album id given to getSong with 70, 10 or 0: try it as an album.
+            if (!(error instanceof SubsonicError) || error.status === 401) throw error;
           }
           try {
             albums.push(toAlbum(await album(id)));
@@ -928,12 +939,22 @@ export class SubsonicAdapter implements ServerAdapter {
     return library;
   }
 
+  /**
+   * `id` names a song (Navidrome takes any id there); a server that keeps `id` for files and
+   * refuses it is asked again with the id as an album, then as an artist.
+   */
   readonly favorites: Favorites = {
     set: async (session, itemId, favorite) => {
-      await this.call(favorite ? 'star' : 'unstar', z.unknown(), {
-        session,
-        params: { id: itemId },
-      });
+      const endpoint = favorite ? 'star' : 'unstar';
+      for (const key of ['id', 'albumId', 'artistId']) {
+        try {
+          await this.call(endpoint, z.unknown(), { session, params: { [key]: itemId } });
+          return;
+        } catch (error) {
+          const retry = error instanceof SubsonicError && (error.code === 70 || error.code === 10);
+          if (!retry || key === 'artistId') throw error;
+        }
+      }
     },
   };
 
@@ -943,11 +964,33 @@ export class SubsonicAdapter implements ServerAdapter {
     return this.call(endpoint, SsPlaylistMaybe, { session, params, post });
   }
 
+  /**
+   * `createPlaylist` with songs: a new playlist (`name`) or one whose songs are replaced
+   * (`playlistId`). Without `formPost` the songs travel in the URL, so past 100 they go in chunks:
+   * the first with the create, the rest as adds, keeping every URL short of proxy limits.
+   */
+  private async writePlaylist(
+    session: Session,
+    target: { name: string } | { playlistId: string },
+    songIds: readonly string[],
+  ): Promise<z.infer<typeof SsPlaylistMaybe>> {
+    const whole = (await this.has('formPost')) || songIds.length <= 100;
+    const first = whole ? songIds : songIds.slice(0, 100);
+    const created = SsPlaylistMaybe.parse(
+      await this.edit(session, 'createPlaylist', { ...target, songId: first }),
+    );
+    if (whole) return created;
+    const playlistId =
+      'playlistId' in target ? target.playlistId : (created.playlist?.id ?? undefined);
+    if (!playlistId) throw new ServerError(502, 'createPlaylist');
+    await this.playlists.addTracks(session, playlistId, songIds.slice(100));
+    return created;
+  }
+
   readonly playlists: Playlists = {
     create: async (session, name, trackIds) => {
-      const created = await this.edit(session, 'createPlaylist', { name, songId: trackIds });
-      const parsed = SsPlaylistMaybe.parse(created);
-      if (parsed.playlist) return toPlaylist(parsed.playlist);
+      const parsed = await this.writePlaylist(session, { name }, trackIds);
+      if (parsed.playlist) return this.library(session).playlist(parsed.playlist.id);
       // Before 1.14 the answer is empty: the newest playlist with this name is the one just made.
       const all = (await this.library(session).playlists()).items.filter((p) => p.name === name);
       const newest = all.sort((a, b) => (b.dateAdded ?? '').localeCompare(a.dateAdded ?? ''))[0];
@@ -998,7 +1041,7 @@ export class SubsonicAdapter implements ServerAdapter {
     const wanted = entries.map((e) => e.id);
     const [moved] = wanted.splice(from, 1);
     wanted.splice(to, 0, moved as string);
-    await this.edit(session, 'createPlaylist', { playlistId, songId: wanted });
+    await this.writePlaylist(session, { playlistId }, wanted);
     const after = await library.playlistTracks(playlistId);
     const ok = after.length === wanted.length && after.every((e, i) => e.id === wanted[i]);
     return { entries: after, ok, calls: 3 };
@@ -1052,6 +1095,7 @@ export class SubsonicAdapter implements ServerAdapter {
         const all = result.lyricsList?.structuredLyrics ?? [];
         const best = all.find((l) => l.synced && l.line?.length) ?? all.find((l) => l.line?.length);
         if (!best?.line?.length) return null;
+        // OpenSubsonic: a positive offset shows every line that much sooner.
         const offset = best.offset ?? 0;
         return {
           trackId,
@@ -1059,7 +1103,7 @@ export class SubsonicAdapter implements ServerAdapter {
           lines: best.line.map((l) => ({
             text: l.value,
             ...(best.synced && typeof l.start === 'number'
-              ? { start: Math.max(0, l.start + offset) }
+              ? { start: Math.max(0, l.start - offset) }
               : {}),
           })),
         };
@@ -1089,6 +1133,7 @@ export class SubsonicAdapter implements ServerAdapter {
   async reportPlayback(session: Session, report: PlaybackReport): Promise<void> {
     if (report.state === 'progress') return;
     if (report.state === 'started') {
+      this.startedAt.set(report.trackId, Date.now() - report.position * 1000);
       await this.call('scrobble', z.unknown(), {
         session,
         params: { id: report.trackId, submission: false },
@@ -1100,7 +1145,11 @@ export class SubsonicAdapter implements ServerAdapter {
     if (report.position < needed) return;
     await this.call('scrobble', z.unknown(), {
       session,
-      params: { id: report.trackId, submission: true, time: Date.now() },
+      params: {
+        id: report.trackId,
+        submission: true,
+        time: this.startedAt.get(report.trackId) ?? Date.now() - report.position * 1000,
+      },
     });
   }
 

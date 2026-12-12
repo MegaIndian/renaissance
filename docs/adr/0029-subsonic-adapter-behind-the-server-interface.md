@@ -42,9 +42,13 @@ sorted, paged listing; and there is no push channel.
    devices arrive through `getStarred2`, which stands in for `userDataChangedSince`.
 7. Playback. Direct play is `stream?format=raw`; otherwise `format=mp3` with `maxBitRate` in kbps.
    `started` sends a now-playing scrobble; `stopped` submits the play once half the song or four
-   minutes has played. Lyrics use OpenSubsonic `getLyricsBySongId` when the server lists
-   `songLyrics`, synced lines first, else the classic `getLyrics` by artist and title.
-8. What Subsonic has no equivalent for: Quick Connect (the screen says it is Jellyfin's), the push
+   minutes has played, dated by when the song started. Lyrics use OpenSubsonic
+   `getLyricsBySongId` when the server lists `songLyrics`, synced lines first, else the classic
+   `getLyrics` by artist and title.
+8. Favourites send `id` (a song, and any item on Navidrome); a server that refuses it is asked
+   again with `albumId`, then `artistId`. Without OpenSubsonic `formPost`, a playlist write past
+   100 songs goes in chunks so no URL passes proxy limits.
+9. What Subsonic has no equivalent for: Quick Connect (the screen says it is Jellyfin's), the push
    channel (`subscribe` is a no-op; the next refresh catches up), the year list (empty), Instant Mix
    (`getSimilarSongs`, empty when the server has no similarity source), and moving a playlist entry
    (the playlist is written again in its new order with `createPlaylist`, then read back).
@@ -54,6 +58,9 @@ sorted, paged listing; and there is no push channel.
 - Screens, the cache and the player are unchanged; anything new a screen needs from a server goes on
   `ServerAdapter` and into both adapters.
 - A Subsonic library's first sync reads every song through `search3`; a server without empty-query
-  search is walked album by album (one request per album).
+  search is walked album by album (one request per album). Album totals are never exact, so every
+  refresh lists album ids (one request per 500 albums); song totals are exact where the server
+  reports `getScanStatus.count`, and without it every refresh lists song ids too, by album on a
+  server without empty-query search.
 - The hub's server-side features (requests, the Ask bar's library tools) still talk to Jellyfin; a
   Subsonic household has the app without them until the hub gains the same adapter.
