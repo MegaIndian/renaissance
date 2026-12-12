@@ -8,6 +8,7 @@
  * and each item carries the song's title, artist, album and artwork for the lock screen.
  */
 import type { AudioEvent, AudioPort } from '@renaissance/core';
+import { Platform } from 'react-native';
 import TrackPlayer, {
   AppKilledPlaybackBehavior,
   Capability,
@@ -30,7 +31,9 @@ let setup: Promise<void> | null = null;
 
 /** Set the native player up once per process; a second call (a reload in development) is fine. */
 export function setupPlayer(): Promise<void> {
-  setup ??= TrackPlayer.setupPlayer({ autoHandleInterruptions: true })
+  // Android needs RNTP to hold audio focus (another app's sound pauses or lowers this one). On iOS
+  // the remote controls decide the resume after a call (`remote.ts`), so RNTP does not resume itself.
+  setup ??= TrackPlayer.setupPlayer({ autoHandleInterruptions: Platform.OS === 'android' })
     .catch((error: unknown) => {
       // "The player has already been initialized" after a JS reload: carry on with it.
       if (!(error instanceof Error && /already been initialized/i.test(error.message))) throw error;
@@ -42,7 +45,8 @@ export function setupPlayer(): Promise<void> {
 /**
  * What the lock screen, Control Center and the media notification offer (F25): play and pause,
  * Next, Previous and a seek bar. The compact Android notification shows the three buttons. Closing
- * the app from recents on Android pauses, and the notification stays to resume from.
+ * the app from recents on Android stops the song and removes the notification: the queue lives in
+ * the app, so a notification left behind would have nothing to play.
  */
 export const PLAYER_OPTIONS = {
   progressUpdateEventInterval: 1,
@@ -62,7 +66,9 @@ export const PLAYER_OPTIONS = {
     Capability.SeekTo,
   ],
   compactCapabilities: [Capability.SkipToPrevious, Capability.Play, Capability.SkipToNext],
-  android: { appKilledPlaybackBehavior: AppKilledPlaybackBehavior.PausePlayback },
+  android: {
+    appKilledPlaybackBehavior: AppKilledPlaybackBehavior.StopPlaybackAndRemoveNotification,
+  },
 };
 
 export class RntpAudioPort implements AudioPort {
