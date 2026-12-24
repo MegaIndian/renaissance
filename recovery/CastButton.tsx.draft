@@ -1,0 +1,57 @@
+import { useTranslation } from 'react-i18next';
+
+import { castStore } from '../lib/cast/state';
+import { reportError } from '../lib/errors';
+import { withStrings } from '../lib/i18n';
+import { useStoreValue } from '../lib/useStore';
+import { Icon } from './Icon';
+import { focusRing } from './focus';
+
+/** The rest of casting arrives on the first press, so the page never pays for Google's script. */
+function toggleCast(on: boolean): void {
+  void withStrings(() => import('../lib/cast/session'), ['cast'])()
+    .then((m) => (on ? m.stopCasting() : m.startCasting()))
+    .catch((error: unknown) => reportError('cast', 'the cast code would not load', {}, error));
+}
+
+/**
+ * The cast button (F51), in its own chunk with the `cast` strings: an icon in the player bar
+ * (`icon`), or an icon over a label in the now-playing action row (`action`). Blue while casting,
+ * named for the TV it plays on; pressing it then brings the sound back to this device.
+ */
+export function CastControl({ variant }: { variant: 'icon' | 'action' }) {
+  const { t } = useTranslation();
+  const { status, device } = useStoreValue(castStore);
+  const on = status === 'on';
+  const label = on
+    ? t('cast.stop', { device: device ?? t('cast.aTv') })
+    : status === 'connecting'
+      ? t('cast.connecting')
+      : t('cast.start');
+  const tone = on
+    ? 'text-primary'
+    : variant === 'icon'
+      ? 'text-muted-foreground'
+      : 'text-foreground';
+  const shape =
+    variant === 'icon'
+      ? 'grid size-8 place-items-center rounded-pill hover:text-foreground'
+      : 'flex flex-col items-center gap-1 rounded-sm px-2 py-1 text-caption';
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={on}
+      aria-busy={status === 'connecting'}
+      disabled={status === 'connecting'}
+      title={label}
+      onClick={() => toggleCast(on)}
+      className={`min-h-6 min-w-6 shrink-0 disabled:cursor-progress ${shape} ${tone} ${focusRing}`}
+    >
+      <Icon name="cast" className={variant === 'icon' ? 'size-4' : 'size-5'} />
+      {variant === 'action' ? (
+        <span className="max-w-24 truncate">{on && device ? device : t('cast.label')}</span>
+      ) : null}
+    </button>
+  );
+}
